@@ -156,10 +156,10 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
     throw new Error("Current asset lines require a ledger account");
   }
 
-  // M4 (النموذج B): سطر نقدي (صندوق/بنك) يحمل عملته وسعره ومبلغه الأصلي.
+  // M4 (النموذج B / H-7): أي سطر نقدي (CASH/BANK) يجب أن يحمل عملته صراحةً حتى بلا وعاء محدد.
   const cashboxId = optionalString(field(line, "cashbox_id", "cashboxId"));
   const bankAccountId = optionalString(field(line, "bank_account_id", "bankAccountId"));
-  const isCashLine = (section === "CASH" || section === "BANK") && (cashboxId || bankAccountId);
+  const isCashLine = section === "CASH" || section === "BANK";
   const currencyCode =
     optionalString(field(line, "currency_code", "currencyCode"))
       ?.trim()

@@ -8,6 +8,7 @@ import {
   ValidationError,
 } from "../../../core/errors/domain-error";
 import { HrAuthService } from "./hr-auth.service";
+import { readBaseCurrency } from "../../../common/money/money";
 import { PayrollRepository } from "../infrastructure/payroll.repository";
 import { LoansRepository } from "../infrastructure/loans.repository";
 import {
@@ -169,14 +170,15 @@ export class PayrollService {
     const { rows } = await tx.query(
       "SELECT working_days, weekend_days, proration_basis FROM public.hr_settings WHERE id = 1",
     );
+    const baseCurrency = await readBaseCurrency(tx);
     const { rows: company } = await tx.query(
-      "SELECT currency, currency_symbol FROM public.company_settings WHERE id = 1",
+      "SELECT currency_symbol FROM public.company_settings WHERE id = 1",
     );
     return {
       weekendDays: (rows[0]?.weekend_days as string[]) ?? ["friday"],
       prorationBasis: (rows[0]?.proration_basis as ProrationBasis) ?? "WORKING_DAYS",
-      currency: (company[0]?.currency as string) ?? "YER",
-      currencySymbol: (company[0]?.currency_symbol as string) ?? "﷼",
+      currency: baseCurrency,
+      currencySymbol: (company[0]?.currency_symbol as string) ?? "",
     };
   }
 

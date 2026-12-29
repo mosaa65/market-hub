@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
-import { ServerSession } from "../../../core/auth/session-context";
+import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
@@ -11,10 +11,10 @@ import {
 import { businessTodayKey } from "../../../core/database/business-time";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
+import { CurrencyService } from "../../currency/services/currency.service";
 import { TreasuryService } from "./treasury.service";
 import { lockAndReadVesselCurrencyBalance } from "./vessel-balance";
-import { roundMoney } from "../../../common/money";
-import { readBaseCurrency } from "../../../common/money";
+import { CurrencyPrecision, readBaseCurrency, roundMoney } from "../../../common/money";
 import type { CreateOwnerDrawingInput, ReverseOwnerDrawingInput } from "../dto/owner-drawings.dto";
 
 const PURPOSE_LABEL_AR: Record<string, string> = {
@@ -46,6 +46,7 @@ export class OwnerDrawingsService {
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
     private readonly treasuryService: TreasuryService,
+    private readonly currencyService?: CurrencyService,
   ) {}
 
   private async assertFinanceRole(tx: PoolClient, session: ServerSession): Promise<void> {
@@ -115,6 +116,22 @@ export class OwnerDrawingsService {
 
   private overdraftColumnsKnown: boolean | null = null;
 
+  private currencyColumnsKnown: boolean | null = null;
+
+  /** هل طُبّق ترحيل أعمدة العملات على owner_drawings؟ */
+  private async hasCurrencyColumns(tx: PoolClient): Promise<boolean> {
+    if (this.currencyColumnsKnown !== null) return this.currencyColumnsKnown;
+    const { rows } = await tx.query(
+      `SELECT count(*)::int AS n
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'owner_drawings'
+          AND column_name IN ('currency_code', 'exchange_rate', 'original_amount', 'base_currency_code')`,
+    );
+    const known = Number(rows[0]?.n ?? 0) === 4;
+    if (known) this.currencyColumnsKnown = true;
+    return known;
+  }
+
   /** هل طُبّق ترحيل أعمدة السحب بالسالب؟ (يُفحص مرة واحدة لكل عملية تشغيل). */
   private async hasOverdraftColumns(tx: PoolClient): Promise<boolean> {
     if (this.overdraftColumnsKnown !== null) return this.overdraftColumnsKnown;
@@ -180,24 +197,55 @@ export class OwnerDrawingsService {
           "لا تُسجّل مسحوبات المالك بشيك تحت التحصيل — اختر صندوقًا أو بنكًا",
         );
       }
-      // Y5/Y8: جدول owner_drawings لا يحمل عملة بعد؛ السحب يُسجَّل بالعملة الأساسية صراحةً،
-      // ويُرفض الصرف من حساب بنكي/محفظة بعملة أخرى بدل خلط العملات بصمت.
+      // H-5: دعم العملات المتعددة لمسحوبات المالك مع مطابقة عملة الحساب البنكي/المحفظة.
       const baseCurrency = await readBaseCurrency(tx as any);
+      let vesselCurrency: string | null = null;
       if (input.bankAccountId) {
         const { rows: bk } = await tx.query<{ c: string | null }>(
           "SELECT currency_code::text AS c FROM public.company_bank_accounts WHERE id = $1::uuid",
           [input.bankAccountId],
         );
         const vc = (bk[0]?.c ?? "").trim().toUpperCase();
-        if (vc && vc !== baseCurrency) {
+        vesselCurrency = vc || null;
+      }
+      const drawingCurrency =
+        (input.currencyCode ?? "").trim().toUpperCase() || vesselCurrency || baseCurrency;
+      if (vesselCurrency && vesselCurrency !== drawingCurrency) {
+        throw new BusinessRuleError(
+          `عملة السحب (${drawingCurrency}) لا تطابق عملة الحساب البنكي/المحفظة (${vesselCurrency})`,
+        );
+      }
+      let exchangeRate = 1;
+      if (drawingCurrency !== baseCurrency) {
+        if (input.exchangeRate != null && input.exchangeRate > 0) {
+          exchangeRate = input.exchangeRate;
+        } else if (this.currencyService && typeof this.currencyService.resolveRateInner === "function") {
+          const resolved = await this.currencyService.resolveRateInner(
+            tx,
+            drawingCurrency,
+            baseCurrency,
+            drawingDate,
+            resolveCompanyContext(session).companyId,
+          );
+          exchangeRate = resolved.rate;
+        } else {
           throw new BusinessRuleError(
-            `مسحوبات المالك تُسجَّل حالياً بالعملة الأساسية ${baseCurrency} فقط — الحساب المختار بعملة ${vc}`,
+            `يجب تحديد سعر الصرف للعملة ${drawingCurrency} — لا يمكن افتراض السعر 1`,
           );
         }
+        if (!(exchangeRate > 0)) {
+          throw new BusinessRuleError(`سعر الصرف للعملة ${drawingCurrency} يجب أن يكون موجباً`);
+        }
       }
-      // السحب بالسالب: المالك يسحب حتى لو لم يكفِ رصيد الوعاء (صندوق أو بنك أو محفظة)،
-      // فيصبح الوعاء مكشوفًا (رصيد سالب)، وأول إيداع لاحق يغطي العجز أولًا ثم يزيد الرصيد.
-      // غير المالك (المدير/المحاسب) يبقى ممنوعًا من تجاوز الرصيد كما كان.
+      const prec = new CurrencyPrecision(tx as any);
+      const originalAmount = await prec.round(amount, drawingCurrency);
+      const baseAmount =
+        drawingCurrency === baseCurrency
+          ? originalAmount
+          : await prec.round(originalAmount * exchangeRate, baseCurrency);
+
+      // السحب بالسالب: المالك يسحب حتى لو لم يكفِ رصيد الوعاء بعملة السحب،
+      // وغير المالك يبقى ممنوعًا من تجاوز الرصيد بعملة السحب.
       let balanceBefore: number | null = null;
       let overdraftAmount = 0;
       if (input.cashboxId || input.bankAccountId) {
@@ -205,14 +253,16 @@ export class OwnerDrawingsService {
           cashboxId: input.cashboxId ?? null,
           bankAccountId: input.bankAccountId ?? null,
           accountCode: creditCode,
-          currencyCode: baseCurrency,
+          currencyCode: drawingCurrency,
         });
-        overdraftAmount = roundMoney(Math.min(amount, Math.max(0, amount - balanceBefore)));
+        overdraftAmount = roundMoney(
+          Math.min(originalAmount, Math.max(0, originalAmount - balanceBefore)),
+        );
         if (overdraftAmount > 0.005) {
           const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
           if (!isOwner) {
             throw new BusinessRuleError(
-              `مسحوبات المالك: رصيد الوعاء بعملة ${baseCurrency} (${balanceBefore}) لا يكفي لصرف ${amount} — ` +
+              `مسحوبات المالك: رصيد الوعاء بعملة ${drawingCurrency} (${balanceBefore}) لا يكفي لصرف ${originalAmount} — ` +
                 "السحب بالسالب متاح لحساب المالك فقط",
             );
           }
@@ -237,29 +287,34 @@ export class OwnerDrawingsService {
         lines: [
           {
             account_code: account.code,
-            debit: amount,
+            debit: baseAmount,
             credit: 0,
             memo,
             currency_code: baseCurrency,
             exchange_rate: 1,
-            original_debit: amount,
+            original_debit: baseAmount,
           },
           {
             account_code: creditCode,
             debit: 0,
-            credit: amount,
-            currency_code: baseCurrency,
-            exchange_rate: 1,
-            original_credit: amount,
+            credit: baseAmount,
+            currency_code: drawingCurrency,
+            exchange_rate: exchangeRate,
+            original_credit: originalAmount,
             memo:
               `صرف مسحوبات ${drawingNumber}${vesselName ? ` من ${vesselName}` : ""}` +
-              (overdraftAmount > 0 ? ` — سحب بالسالب: تجاوز الرصيد بمبلغ ${overdraftAmount}` : ""),
+              (overdraftAmount > 0
+                ? ` — سحب بالسالب: تجاوز الرصيد بمبلغ ${overdraftAmount} ${drawingCurrency}`
+                : ""),
           },
         ],
       });
 
-      // السحب بالسالب يُوثَّق على السند نفسه (الرصيد قبل السحب ومقدار التجاوز) إن وُجد العمودان.
-      const overdraftCols = await this.hasOverdraftColumns(tx);
+      // السحب بالسالب والعملة يُوثَّقان على السند نفسه إن وُجدت الأعمدة.
+      const [overdraftCols, currencyCols] = await Promise.all([
+        this.hasOverdraftColumns(tx),
+        this.hasCurrencyColumns(tx),
+      ]);
       await tx.query(
         `INSERT INTO public.owner_drawings (
            id, drawing_number, drawing_date, amount, purpose, description,
@@ -273,7 +328,7 @@ export class OwnerDrawingsService {
           drawingId,
           drawingNumber,
           drawingDate,
-          amount,
+          baseAmount,
           input.purpose,
           input.description.trim(),
           input.beneficiaryName?.trim() || null,
@@ -302,15 +357,30 @@ export class OwnerDrawingsService {
           [drawingId, balanceBefore, overdraftAmount],
         );
       }
+      if (currencyCols) {
+        await tx.query(
+          `UPDATE public.owner_drawings
+              SET currency_code = $2::char(3),
+                  exchange_rate = $3::numeric,
+                  original_amount = $4::numeric,
+                  base_currency_code = $5::char(3)
+            WHERE id = $1::uuid`,
+          [drawingId, drawingCurrency, exchangeRate, originalAmount, baseCurrency],
+        );
+      }
 
       return {
         drawingId,
         drawingNumber,
         journalEntryNumber: journal.entryNumber,
         duplicate: false,
+        currencyCode: drawingCurrency,
+        exchangeRate,
+        originalAmount,
+        baseAmount,
         balanceBefore,
         overdraftAmount,
-        balanceAfter: balanceBefore == null ? null : roundMoney(balanceBefore - amount),
+        balanceAfter: balanceBefore == null ? null : roundMoney(balanceBefore - originalAmount),
       };
     });
   }

@@ -1,16 +1,12 @@
 /**
  * الحسابات البنكية والمحافظ الإلكترونية (عملة ثابتة لكل حساب).
  *
- * E4: كل كتابة تمر من عقد يونس (Y10) `treasury/vessels/*` بدل الكتابة المباشرة
- * من المتصفح (ADR-002). الخادم يرفض تغيير عملة الحساب أو حسابه المحاسبي بعد
- * أول حركة، ويبدّل الافتراضي ذرياً لكل (فرع، نوع).
- *
- * القراءة ما زالت من `company_bank_accounts` لأن قائمة الخادم لا تُرجع بعد هوية
- * المحفظة (`brand_key`) — [طلب-عقد] ليونس لإضافتها ثم نقل القراءة.
+ * E4: كل قراءة وكتابة تمر من عقد `treasury/vessels/*` في الخادم (ADR-002).
+ * الخادم يرفض تغيير عملة الحساب أو حسابه المحاسبي بعد أول حركة،
+ * ويبدّل الافتراضي ذرياً لكل (فرع، نوع)، ويحفظ هوية المحفظة (`brand_key`).
  */
 import { useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { nestApi } from "@/lib/api/nest-client";
 import type { CompanyBankAccount, BankAccountKind } from "@/lib/payments/treasury-types";
 import { resolveCurrencyForWrite } from "@/lib/currency/base-currency-settings";
@@ -18,33 +14,16 @@ import { compactPatch, normalizeIso, planVesselSteps } from "@/lib/treasury/vess
 
 export const COMPANY_BANK_ACCOUNTS_QUERY_KEY = ["treasury", "company_bank_accounts"] as const;
 
-const db = supabase as any;
-
 export function useCompanyBankAccounts(kind?: BankAccountKind) {
   const query = useQuery({
     queryKey: [...COMPANY_BANK_ACCOUNTS_QUERY_KEY, kind ?? "ALL"],
     queryFn: async (): Promise<CompanyBankAccount[]> => {
       try {
-        let q = db
-          .from("company_bank_accounts")
-          .select("*, account:accounts(id, code, name_ar)")
-          .order("is_default", { ascending: false })
-          .order("name_ar", { ascending: true });
-
-        if (kind) {
-          q = q.eq("kind", kind);
-        }
-
-        const { data, error } = await q;
-
-        if (error) {
-          console.warn("Could not fetch company bank accounts from db:", error.message);
-          return [];
-        }
-
-        return (data ?? []) as CompanyBankAccount[];
+        const res = await nestApi.treasuryVessels.listBankAccounts({ includeInactive: true });
+        const rows = (res.accounts ?? []) as unknown as CompanyBankAccount[];
+        return kind ? rows.filter((a) => a.kind === kind) : rows;
       } catch (err) {
-        console.warn("Company bank accounts table not yet ready:", err);
+        console.warn("Company bank accounts API unreachable:", err);
         return [];
       }
     },
@@ -94,15 +73,6 @@ function invalidateVessels(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["accounting"] });
 }
 
-/** هوية المحفظة/البنك (شعار العرض) — حقل عرض بلا أثر محاسبي لا يحمله عقد Y10 بعد. */
-async function saveBrandKey(id: string, brandKey: string | null) {
-  const { error } = await db
-    .from("company_bank_accounts")
-    .update({ brand_key: brandKey, updated_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) console.warn("Could not save bank account brand:", error.message);
-}
-
 function cachedAccounts(queryClient: ReturnType<typeof useQueryClient>): CompanyBankAccount[] {
   return queryClient
     .getQueriesData<CompanyBankAccount[]>({ queryKey: COMPANY_BANK_ACCOUNTS_QUERY_KEY })
@@ -114,7 +84,6 @@ export function useCreateCompanyBankAccount() {
 
   return useMutation({
     mutationFn: async (input: CreateCompanyBankAccountInput) => {
-      // عملة البنك/المحفظة ثابتة وإلزامية: المُدخلة أو العملة الأساسية من الإعدادات.
       const currencyCode = await resolveCurrencyForWrite(input.currency_code || input.currency);
       const res = await nestApi.treasuryVessels.createBankAccount({
         nameAr: input.name_ar.trim(),
@@ -124,12 +93,12 @@ export function useCreateCompanyBankAccount() {
         accountNumber: input.account_number?.trim() || null,
         iban: input.iban?.trim() || null,
         currencyCode,
+        brandKey: input.brand_key ?? null,
         branchId: input.branch_id || null,
         accountId: input.account_id || null,
         isDefault: input.is_default ?? false,
         notes: input.notes?.trim() || null,
       });
-      if (input.brand_key) await saveBrandKey(res.id, input.brand_key);
       return { id: res.id, account_id: res.accountId, currency_code: res.currencyCode };
     },
     onSuccess: () => invalidateVessels(queryClient),
@@ -163,8 +132,11 @@ export function useUpdateCompanyBankAccount() {
         accountNumber:
           rest.account_number === undefined ? undefined : rest.account_number?.trim() || null,
         iban: rest.iban === undefined ? undefined : rest.iban?.trim() || null,
-        // نرسل العملة فقط عند تغييرها فعلاً: الخادم يرفض تغييرها لحساب له حركات.
         currencyCode: nextCurrency && nextCurrency !== currentCurrency ? nextCurrency : undefined,
+        brandKey:
+          brand_key !== undefined && brand_key !== (current?.brand_key ?? null)
+            ? brand_key
+            : undefined,
         branchId: rest.branch_id === undefined ? undefined : rest.branch_id || null,
         accountId:
           rest.account_id && rest.account_id !== current?.account_id ? rest.account_id : undefined,
@@ -184,9 +156,6 @@ export function useUpdateCompanyBankAccount() {
             isActive: step.isActive,
           });
         else await nestApi.treasuryVessels.setDefault({ type: "bank_account", id });
-      }
-      if (brand_key !== undefined && brand_key !== (current?.brand_key ?? null)) {
-        await saveBrandKey(id, brand_key);
       }
       return { id };
     },

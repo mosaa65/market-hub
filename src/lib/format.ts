@@ -168,8 +168,10 @@ export function splitAmountAndCurrency(
   const str = stripBidiMarks(String(input))
     .replace(/\u00A0/g, " ")
     .trim();
-  // Match common currency words/symbols: ر.ي, YER, USD, $, ريال, etc.
-  const currencyMatch = str.match(/(?:ر\.?ي|YER|USD|\$|ريال|SAR|EUR)/i);
+  // Match common currency words/symbols: ر.ي, ر.س, د.إ, د.ك, ج.م, ISO codes, $, €, £, ريال, etc.
+  const currencyMatch = str.match(
+    /(?:ر\.?ي|ر\.?س|د\.?إ|د\.?ك|د\.?ب|ر\.?ع|ر\.?ق|د\.?أ|ج\.?م|ريال|\b(?:YER|SAR|USD|EUR|GBP|AED|KWD|QAR|OMR|BHD|JOD|EGP|TRY|INR|CNY|JPY)\b|\$|€|£)/i,
+  );
   if (currencyMatch) {
     const symbol = currencyMatch[0];
     const cleaned = str.replace(symbol, "").trim();

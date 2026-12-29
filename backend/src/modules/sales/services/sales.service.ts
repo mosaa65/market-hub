@@ -1319,10 +1319,68 @@ export class SalesService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      const editBaseCurrency =
+        header.base_currency_code?.trim().toUpperCase() ||
+        (typeof this.salesRepo.getBaseCurrency === "function"
+          ? await this.salesRepo.getBaseCurrency(tx)
+          : header.currency_code ?? null);
+      const directPaymentCurrency = (input.paymentCurrencyCode ?? "").trim().toUpperCase();
+      let directPaymentRate: number | undefined =
+        input.paymentExchangeRate != null && input.paymentExchangeRate > 0
+          ? input.paymentExchangeRate
+          : undefined;
+      if (tenderSplits.length === 0 && cashPaid > 0 && directPaymentCurrency && !directPaymentRate) {
+        if (directPaymentCurrency === (header.currency_code ?? "").trim().toUpperCase()) {
+          directPaymentRate = fxRate;
+        } else if (editBaseCurrency && directPaymentCurrency === editBaseCurrency) {
+          directPaymentRate = 1;
+        } else if (this.currencyService && editBaseCurrency) {
+          const resolved = await this.currencyService.resolveRateInner(
+            tx,
+            directPaymentCurrency,
+            editBaseCurrency,
+            targetSaleDate ?? businessTodayKey(),
+            resolveCompanyContext(session).companyId,
+          );
+          directPaymentRate = resolved.rate;
+        } else {
+          throw new BusinessRuleError(
+            `يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency}`,
+          );
+        }
+      }
+      const directTenderSplits =
+        tenderSplits.length === 0 && cashPaid > 0 && directPaymentCurrency
+          ? [
+              {
+                method: input.paymentMethod,
+                amount: cashPaid,
+                paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+                cashboxId: input.cashboxId ?? null,
+                bankAccountId: input.bankAccountId ?? null,
+                reference: input.paymentReference ?? null,
+                currencyCode: directPaymentCurrency,
+                exchangeRate: directPaymentRate ?? 1,
+                originalAmount:
+                  input.paymentOriginalAmount ?? round2(cashPaid / (directPaymentRate ?? 1)),
+              },
+            ]
+          : [];
+      const recordedTenderSplits = tenderSplits.length > 0 ? tenderSplits : directTenderSplits;
+      if (
+        tenderSplits.length === 0 &&
+        cashPaid > 0 &&
+        !directPaymentCurrency &&
+        (input.cashboxId || input.bankAccountId)
+      ) {
+        throw new BusinessRuleError(
+          "كل دفعة نقدية يجب أن تحدد عملتها صراحةً (عملة الصندوق/البنك أو غيرها) — أعد اختيار العملة في شاشة الدفع",
+        );
+      }
       // M3: عملة الدفع إلزامية على كل قسط نقدي (النموذج B — الصندوق متعدد العملات).
-      this.assertTenderCurrencyPresent(tenderSplits);
-      // بند 1.5: عملة الدفع لكل قسط يجب أن تطابق عملة وعائه.
-      await this.assertTenderVesselCurrency(tx, tenderSplits);
+      this.assertTenderCurrencyPresent(recordedTenderSplits);
+      // بند 1.5: عملة الدفع لكل قسط (مجزأ أو مباشر) يجب أن تطابق عملة وعائه.
+      await this.assertTenderVesselCurrency(tx, recordedTenderSplits);
 
       // لقطة الحالة الأصلية قبل العكس
       const [oldItems, oldSplits] = await Promise.all([
@@ -1621,10 +1679,12 @@ export class SalesService {
           journalLines.push({
             account_code: cashAccount,
             debit: cashPaid,
-            // M2: نفس قاعدة الدفع المباشر في createSale.
-            currency_code: input.paymentCurrencyCode ?? undefined,
-            exchange_rate: input.paymentExchangeRate ?? undefined,
-            original_debit: input.paymentOriginalAmount ?? undefined,
+            // M2: نفس قاعدة الدفع المباشر في createSale مع استخدام السعر المحلول.
+            currency_code: directPaymentCurrency || undefined,
+            exchange_rate: directPaymentRate ?? input.paymentExchangeRate ?? undefined,
+            original_debit:
+              input.paymentOriginalAmount ??
+              (directPaymentRate ? round2(cashPaid / directPaymentRate) : undefined),
             memo: `تحصيل فاتورة مبيعات معدّلة ${header.invoice_number} (v${nextRevision})`,
           });
         }
@@ -1688,7 +1748,14 @@ export class SalesService {
         // M2 (إصلاح C2) في مسار التعديل — نفس قواعد createSale:
         // سطر بعملة صريحة (دفع) يُحترم كما هو؛ COGS بالأساسي بسعر 1؛
         // البقية بعملة الفاتورة وسعرها.
-        const baseCode = header.base_currency_code?.trim().toUpperCase() || "YER";
+        const baseCode =
+          editBaseCurrency ||
+          (typeof this.salesRepo.getBaseCurrency === "function"
+            ? await this.salesRepo.getBaseCurrency(tx)
+            : "");
+        if (!baseCode) {
+          throw new BusinessRuleError("العملة الأساسية للمنشأة غير مضبوطة في إعدادات الشركة");
+        }
         const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
         const taggedLines = journalLines.map((l) => {
           if (l.currency_code != null) return l;

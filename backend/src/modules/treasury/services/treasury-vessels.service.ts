@@ -78,6 +78,8 @@ const CASHBOX_MOVES = [
   "purchase_returns",
   "hr_payroll_payments",
   "owner_drawings",
+  "landed_cost_items",
+  "cashier_sessions",
 ];
 const BANK_MOVES = [
   "customer_payments",
@@ -87,6 +89,8 @@ const BANK_MOVES = [
   "expense_payments",
   "sales_invoices",
   "purchase_invoices",
+  "landed_cost_items",
+  "owner_drawings",
 ];
 
 @Injectable()
@@ -188,36 +192,47 @@ export class TreasuryVesselsService {
 
   /* ───────────── القراءة ───────────── */
 
-  async listCashboxes(session: ServerSession, includeInactive = false) {
+  async listCashboxes(
+    session: ServerSession,
+    includeInactive = false,
+    branchId: string | null = null,
+  ) {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertRole(tx, session, READ_ROLES);
       const { rows } = await tx.query(
-        `SELECT c.id, c.name_ar, c.name_en, c.code, c.account_id, c.warehouse_id, c.branch_id,
+        `SELECT c.id, c.name_ar, c.name_en, c.code, c.currency_code::text AS currency_code,
+                c.account_id, c.warehouse_id, c.branch_id,
                 c.is_default, c.is_active, c.notes,
                 json_build_object('id', a.id, 'code', a.code, 'name_ar', a.name_ar) AS account
            FROM public.cashboxes c
            LEFT JOIN public.accounts a ON a.id = c.account_id
           WHERE ($1::boolean OR c.is_active)
+            AND ($2::uuid IS NULL OR c.branch_id IS NULL OR c.branch_id = $2::uuid)
           ORDER BY c.is_default DESC, c.name_ar ASC`,
-        [includeInactive],
+        [includeInactive, branchId],
       );
       return rows;
     });
   }
 
-  async listBankAccounts(session: ServerSession, includeInactive = false) {
+  async listBankAccounts(
+    session: ServerSession,
+    includeInactive = false,
+    branchId: string | null = null,
+  ) {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertRole(tx, session, READ_ROLES);
       const { rows } = await tx.query(
         `SELECT b.id, b.name_ar, b.name_en, b.kind, b.bank_name, b.account_number, b.iban,
-                b.currency_code::text AS currency_code, b.account_id, b.branch_id,
+                b.currency_code::text AS currency_code, b.brand_key, b.account_id, b.branch_id,
                 b.is_default, b.is_active, b.notes,
                 json_build_object('id', a.id, 'code', a.code, 'name_ar', a.name_ar) AS account
            FROM public.company_bank_accounts b
            LEFT JOIN public.accounts a ON a.id = b.account_id
           WHERE ($1::boolean OR b.is_active)
+            AND ($2::uuid IS NULL OR b.branch_id IS NULL OR b.branch_id = $2::uuid)
           ORDER BY b.kind, b.is_default DESC, b.name_ar ASC`,
-        [includeInactive],
+        [includeInactive, branchId],
       );
       return rows;
     });
@@ -232,16 +247,21 @@ export class TreasuryVesselsService {
         ? (await this.assertVesselAccount(tx, input.accountId), input.accountId)
         : await this.ensureDedicatedAccount(tx, input.nameAr.trim(), "1101");
       if (input.isDefault) await this.clearDefault(tx, "cashbox", input.branchId ?? null, null);
+      const suggestedCurrency = input.currencyCode
+        ? input.currencyCode.trim().toUpperCase()
+        : await readBaseCurrency(tx as any);
+      if (input.currencyCode) await this.assertActiveCurrency(tx, suggestedCurrency);
       try {
         const { rows } = await tx.query<{ id: string }>(
           `INSERT INTO public.cashboxes
-             (name_ar, name_en, code, warehouse_id, branch_id, account_id, is_default, is_active, notes)
-           VALUES ($1, $2, $3, $4::uuid, $5::uuid, $6::uuid, $7, true, $8)
+             (name_ar, name_en, code, currency_code, warehouse_id, branch_id, account_id, is_default, is_active, notes)
+           VALUES ($1, $2, $3, $4::char(3), $5::uuid, $6::uuid, $7::uuid, $8, true, $9)
            RETURNING id::text AS id`,
           [
             input.nameAr.trim(),
             this.clean(input.nameEn),
             input.code.trim(),
+            suggestedCurrency,
             input.warehouseId ?? null,
             input.branchId ?? null,
             accountId,
@@ -250,7 +270,7 @@ export class TreasuryVesselsService {
           ],
         );
         this.invalidate();
-        return { id: rows[0].id, accountId };
+        return { id: rows[0].id, accountId, currencyCode: suggestedCurrency };
       } catch (e) {
         this.mapDbError(e);
       }
@@ -274,6 +294,8 @@ export class TreasuryVesselsService {
           );
         }
       }
+      const suggestedCurrency = input.currencyCode?.trim().toUpperCase() ?? null;
+      if (suggestedCurrency) await this.assertActiveCurrency(tx, suggestedCurrency);
       try {
         await tx.query(
           `UPDATE public.cashboxes SET
@@ -283,6 +305,7 @@ export class TreasuryVesselsService {
               warehouse_id = CASE WHEN $6::boolean THEN $7::uuid ELSE warehouse_id END,
               branch_id = CASE WHEN $8::boolean THEN $9::uuid ELSE branch_id END,
               account_id = coalesce($10::uuid, account_id),
+              currency_code = CASE WHEN $13::boolean THEN $14::char(3) ELSE currency_code END,
               notes = CASE WHEN $11::boolean THEN $12 ELSE notes END,
               updated_at = now()
             WHERE id = $1::uuid`,
@@ -299,6 +322,8 @@ export class TreasuryVesselsService {
             input.accountId ?? null,
             input.notes !== undefined,
             this.clean(input.notes),
+            input.currencyCode !== undefined,
+            suggestedCurrency,
           ],
         );
       } catch (e) {
@@ -329,8 +354,8 @@ export class TreasuryVesselsService {
         const { rows } = await tx.query<{ id: string }>(
           `INSERT INTO public.company_bank_accounts
              (name_ar, name_en, kind, bank_name, account_number, iban, currency, currency_code,
-              branch_id, account_id, is_default, is_active, notes)
-           VALUES ($1, $2, $3, $4, $5, $6, $7::text, $7::char(3), $8::uuid, $9::uuid, $10, true, $11)
+              brand_key, branch_id, account_id, is_default, is_active, notes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::text, $7::char(3), $8, $9::uuid, $10::uuid, $11, true, $12)
            RETURNING id::text AS id`,
           [
             input.nameAr.trim(),
@@ -340,6 +365,7 @@ export class TreasuryVesselsService {
             this.clean(input.accountNumber),
             this.clean(input.iban),
             currency,
+            this.clean(input.brandKey),
             input.branchId ?? null,
             accountId,
             Boolean(input.isDefault),
@@ -390,6 +416,7 @@ export class TreasuryVesselsService {
               branch_id = CASE WHEN $11::boolean THEN $12::uuid ELSE branch_id END,
               account_id = coalesce($13::uuid, account_id),
               notes = CASE WHEN $14::boolean THEN $15 ELSE notes END,
+              brand_key = CASE WHEN $16::boolean THEN $17 ELSE brand_key END,
               updated_at = now()
             WHERE id = $1::uuid`,
           [
@@ -408,6 +435,8 @@ export class TreasuryVesselsService {
             input.accountId ?? null,
             input.notes !== undefined,
             this.clean(input.notes),
+            input.brandKey !== undefined,
+            this.clean(input.brandKey),
           ],
         );
       } catch (e) {
@@ -485,18 +514,32 @@ export class TreasuryVesselsService {
       if (!input.isActive) {
         const shared = await this.isSharedAccount(tx, rows[0].account_id);
         if (!shared) {
-          const { rows: bal } = await tx.query<{ currency_code: string; balance: string }>(
+          const { rows: bal } = await tx.query<{
+            currency_code: string;
+            balance: string;
+            base_balance: string;
+          }>(
             `SELECT jl.currency_code::text AS currency_code,
-                    sum(jl.original_debit - jl.original_credit)::text AS balance
+                    sum(jl.original_debit - jl.original_credit)::text AS balance,
+                    sum(jl.debit - jl.credit)::text AS base_balance
                FROM public.journal_lines jl
                JOIN public.journal_entries je ON je.id = jl.entry_id
               WHERE jl.account_id = $1::uuid AND je.status IN ('POSTED', 'REVERSED')
               GROUP BY jl.currency_code
-             HAVING abs(sum(jl.original_debit - jl.original_credit)) >= 0.005`,
+             HAVING abs(sum(jl.original_debit - jl.original_credit)) >= 0.005
+                 OR abs(sum(jl.debit - jl.credit)) >= 0.005`,
             [rows[0].account_id],
           );
           if (bal.length > 0) {
-            const list = bal.map((b) => `${roundMoney(Number(b.balance))} ${b.currency_code}`).join("، ");
+            const list = bal
+              .map((b) => {
+                const orig = roundMoney(Number(b.balance));
+                const base = roundMoney(Number(b.base_balance));
+                return Math.abs(orig) >= 0.005
+                  ? `${orig} ${b.currency_code}`
+                  : `${base} (قيمة أساسية متبقية لـ ${b.currency_code})`;
+              })
+              .join("، ");
             throw new BusinessRuleError(
               `لا يمكن تعطيل وعاء رصيده غير صفري (${list}) — حوّل الرصيد أولاً`,
             );

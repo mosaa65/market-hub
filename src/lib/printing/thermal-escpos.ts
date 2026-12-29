@@ -215,7 +215,14 @@ export function renderThermalEscPos(
     if (payments.length > 1 || payments.some((p) => p.account)) {
       for (const p of payments) {
         const label = [p.method, p.account].filter(Boolean).join(" - ");
-        blocks.push({ text: `${label}: ${money(p.amount, currency, true)}`, align: "right" });
+        const isForeignPay =
+          Boolean(p.currencyCode && doc.currencyCode) &&
+          p.currencyCode!.toUpperCase() !== doc.currencyCode!.toUpperCase();
+        const payText =
+          isForeignPay && p.originalAmount != null
+            ? `${money(p.originalAmount, p.currencyCode, true)} (${money(p.amount, currency, true)})`
+            : money(p.amount, p.currencyCode && isForeignPay ? p.currencyCode : currency, true);
+        blocks.push({ text: `${label}: ${payText}`, align: "right" });
       }
     }
     if (doc.paid !== undefined) {

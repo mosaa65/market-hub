@@ -21,6 +21,11 @@ export interface ExpenseRow {
   supplier_id: string | null;
   created_by: string;
   version: number;
+  currency_code?: string | null;
+  exchange_rate?: string | null;
+  base_currency_code?: string | null;
+  original_total?: string | null;
+  original_tax?: string | null;
 }
 // ملاحظة: total_amount وtax_amount يُحسبان من السطور وليس من رأس القيد
 // (عقد القاعدة: total_amount = sum(expense_lines.gross_amount) عند الترحيل)
@@ -59,6 +64,11 @@ export class ExpensesRepository {
       createdBy: string;
       /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
       companyId?: string | null;
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      baseCurrencyCode?: string | null;
+      originalTotal?: number | null;
+      originalTax?: number | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
@@ -66,7 +76,8 @@ export class ExpensesRepository {
          (reference, expense_date, due_date, status, entry_type, payee_type, payee_name,
           tax_mode, tax_recoverable, create_idempotency_key, supplier_id, employee_id,
           warehouse_id, cost_center_id, project_id, description, note,
-          total_amount, created_by, company_id)
+          total_amount, created_by, company_id,
+          currency_code, exchange_rate, base_currency_code, original_total, original_tax)
        VALUES ($1, $2::date, $3::date, $4,
                coalesce($15::text, 'DIRECT')::public.expense_entry_type,
                coalesce($16::text, 'NONE')::public.expense_payee_type, $17,
@@ -74,7 +85,8 @@ export class ExpensesRepository {
                coalesce($19::boolean, false), nullif(btrim($20::text), ''),
                $5::uuid, $6::uuid,
                $7::uuid, $8::uuid, $9::uuid, $10, $11,
-               $12::numeric, $13::uuid, $14::uuid)
+               $12::numeric, $13::uuid, $14::uuid,
+               $21::char(3), $22::numeric, $23::char(3), $24::numeric, $25::numeric)
        RETURNING id::text AS id`,
       [
         e.entryNumber,
@@ -97,6 +109,11 @@ export class ExpensesRepository {
         e.taxMode ?? null,
         e.taxRecoverable ?? null,
         e.idempotencyKey ?? null,
+        e.currencyCode ?? null,
+        e.exchangeRate != null ? String(e.exchangeRate) : null,
+        e.baseCurrencyCode ?? null,
+        e.originalTotal != null ? String(e.originalTotal) : null,
+        e.originalTax != null ? String(e.originalTax) : null,
       ],
     );
     return rows[0].id;
@@ -153,6 +170,11 @@ export class ExpensesRepository {
               coalesce(e.tax_recoverable, false) AS tax_recoverable,
               e.payee_type::text AS payee_type,
               e.due_date::text AS due_date,
+              e.currency_code::text AS currency_code,
+              e.exchange_rate::text AS exchange_rate,
+              e.base_currency_code::text AS base_currency_code,
+              e.original_total::text AS original_total,
+              e.original_tax::text AS original_tax,
               e.supplier_id::text, e.created_by::text, e.version
          FROM public.expense_entries e WHERE e.id = $1::uuid FOR UPDATE`,
       [entryId],

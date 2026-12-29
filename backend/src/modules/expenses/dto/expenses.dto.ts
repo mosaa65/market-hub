@@ -39,6 +39,16 @@ export const createExpenseSchema = z.object({
   supplierInvoiceNumber: z.string().nullable().optional(),
   taxRecoverable: z.boolean().optional(),
   idempotencyKey: z.string().nullable().optional(),
+  currencyCode: z
+    .string()
+    .regex(/^[A-Za-z]{3}$/, { message: "رمز العملة يجب أن يكون 3 أحرف (ISO 4217)" })
+    .nullable()
+    .optional(),
+  exchangeRate: z
+    .number()
+    .positive({ message: "سعر الصرف يجب أن يكون موجباً" })
+    .nullable()
+    .optional(),
 });
 
 export class CreateExpenseDto extends createZodDto(createExpenseSchema) {}
@@ -151,6 +161,16 @@ export const updateExpenseSchema = z.object({
   description: z.string().nullable().optional(),
   note: z.string().nullable().optional(),
   supplierInvoiceNumber: z.string().nullable().optional(),
+  currencyCode: z
+    .string()
+    .regex(/^[A-Za-z]{3}$/, { message: "رمز العملة يجب أن يكون 3 أحرف (ISO 4217)" })
+    .nullable()
+    .optional(),
+  exchangeRate: z
+    .number()
+    .positive({ message: "سعر الصرف يجب أن يكون موجباً" })
+    .nullable()
+    .optional(),
 });
 
 export class UpdateExpenseDto extends createZodDto(updateExpenseSchema) {}

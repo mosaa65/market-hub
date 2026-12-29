@@ -29,7 +29,10 @@ export class TreasuryVesselsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "قائمة الصناديق (مع المعطّلة اختيارياً)" })
   async listCashboxes(@CurrentUser() session: ServerSession, @Body() dto: ListVesselsDto) {
-    return { ok: true, cashboxes: await this.vessels.listCashboxes(session, dto.includeInactive) };
+    return {
+      ok: true,
+      cashboxes: await this.vessels.listCashboxes(session, dto.includeInactive, dto.branchId ?? null),
+    };
   }
 
   @Post("cashboxes")
@@ -50,7 +53,14 @@ export class TreasuryVesselsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "قائمة الحسابات البنكية والمحافظ" })
   async listBankAccounts(@CurrentUser() session: ServerSession, @Body() dto: ListVesselsDto) {
-    return { ok: true, accounts: await this.vessels.listBankAccounts(session, dto.includeInactive) };
+    return {
+      ok: true,
+      accounts: await this.vessels.listBankAccounts(
+        session,
+        dto.includeInactive,
+        dto.branchId ?? null,
+      ),
+    };
   }
 
   @Post("bank-accounts")

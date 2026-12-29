@@ -11,19 +11,35 @@
 --  حتى تمر عبر createJournalEntryInner وتحصل على ترقيم وتدقيق.
 -- ============================================================================
 
--- 1) سطور بيع فيها original × rate ≠ base (توقيع C2 المباشر)
-SELECT je.entry_number, je.entry_date, jl.account_code, jl.currency_code,
+-- 1) سطور فيها original × rate ≠ base (توقيع C2 المباشر)
+SELECT je.entry_number, je.entry_date, je.source_type, a.code AS account_code, jl.currency_code,
        jl.exchange_rate, jl.original_debit, jl.original_credit,
        jl.debit, jl.credit,
        abs(coalesce(jl.original_debit, 0) * jl.exchange_rate - jl.debit) AS debit_gap,
        abs(coalesce(jl.original_credit, 0) * jl.exchange_rate - jl.credit) AS credit_gap
   FROM public.journal_lines jl
   JOIN public.journal_entries je ON je.id = jl.entry_id
- WHERE je.source_type = 'sales_invoice'
+  JOIN public.accounts a ON a.id = jl.account_id
+ WHERE je.source_type IN (
+         'sales_invoice',
+         'sales_return',
+         'purchase_invoice',
+         'purchase_return',
+         'customer_payment',
+         'supplier_payment'
+       )
+   AND je.status = 'POSTED'
    AND je.reversal_of_id IS NULL          -- القيود النشطة فقط
+   AND jl.reval_currency_code IS NULL
    AND jl.exchange_rate IS NOT NULL
    AND (abs(coalesce(jl.original_debit, 0) * jl.exchange_rate - jl.debit) > 0.01
      OR abs(coalesce(jl.original_credit, 0) * jl.exchange_rate - jl.credit) > 0.01)
+   AND NOT EXISTS (
+     SELECT 1 FROM public.journal_entries c
+      WHERE c.source_type = 'c2_correction'
+        AND c.source_id = je.id
+        AND c.status IN ('DRAFT', 'POSTED')
+   )
  ORDER BY je.entry_date, je.entry_number;
 
 -- 2) أقساط دفع موسومة YER بسعر 1 بينما فاتورتها أجنبية (توقيع C2 الخفي)

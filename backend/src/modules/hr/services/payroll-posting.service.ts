@@ -9,6 +9,7 @@ import {
   ValidationError,
 } from "../../../core/errors/domain-error";
 import { AccountingService } from "../../accounting/services/accounting.service";
+import { readBaseCurrency } from "../../../common/money/money";
 import { HrAuthService } from "./hr-auth.service";
 import {
   PayrollAccountingRepository,
@@ -177,12 +178,15 @@ export class PayrollPostingService {
         };
       }
 
+      const baseCurrency = (run.currency ?? "").trim().toUpperCase() || (await readBaseCurrency(tx));
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: `استحقاق رواتب ${run.run_number ?? ""} — ${run.period_code ?? ""}`.trim(),
         entryDate,
         sourceType: "hr_payroll_run",
         sourceId: run.id,
         isSystem: true,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
         lines: built.lines.map((l) => ({
           account_code: l.account_code,
           debit: l.debit,
@@ -191,6 +195,10 @@ export class PayrollPostingService {
           partner_type: l.partner_type,
           partner_id: l.partner_id,
           cost_center_id: l.cost_center_id,
+          currency_code: baseCurrency,
+          exchange_rate: 1,
+          original_debit: l.debit ?? 0,
+          original_credit: l.credit ?? 0,
         })),
       });
 
@@ -319,12 +327,15 @@ export class PayrollPostingService {
         throw new BusinessRuleError("قيد التسوية غير متوازن");
       }
 
+      const baseCurrency = await readBaseCurrency(tx);
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: `تسوية مستحقات رواتب لدى الجهات — ${input.run_id}`,
         entryDate,
         sourceType: "hr_statutory_remittance",
         sourceId: input.run_id,
         isSystem: true,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
         lines: built.lines.map((l) => ({
           account_code: l.account_code,
           debit: l.debit,
@@ -333,6 +344,10 @@ export class PayrollPostingService {
           partner_type: l.partner_type,
           partner_id: l.partner_id,
           cost_center_id: l.cost_center_id,
+          currency_code: baseCurrency,
+          exchange_rate: 1,
+          original_debit: l.debit ?? 0,
+          original_credit: l.credit ?? 0,
         })),
       });
 
@@ -384,12 +399,15 @@ export class PayrollPostingService {
         throw new BusinessRuleError("قيد صرف القرض غير متوازن");
       }
 
+      const baseCurrency = await readBaseCurrency(tx);
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: `صرف قرض/سلفة — ${employee.full_name_ar}`,
         entryDate: input.entry_date ?? null,
         sourceType: "hr_loan_disbursement",
         sourceId: input.loan_id ?? null,
         isSystem: true,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
         lines: built.lines.map((l) => ({
           account_code: l.account_code,
           debit: l.debit,
@@ -398,6 +416,10 @@ export class PayrollPostingService {
           partner_type: l.partner_type,
           partner_id: l.partner_id,
           cost_center_id: l.cost_center_id,
+          currency_code: baseCurrency,
+          exchange_rate: 1,
+          original_debit: l.debit ?? 0,
+          original_credit: l.credit ?? 0,
         })),
       });
 
@@ -436,12 +458,15 @@ export class PayrollPostingService {
         throw new BusinessRuleError("قيد المخصص غير متوازن");
       }
 
+      const baseCurrency = await readBaseCurrency(tx);
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: input.memo ?? "مخصص مكافأة نهاية الخدمة",
         entryDate: input.entry_date ?? null,
         sourceType: "hr_eos_provision",
         sourceId: null,
         isSystem: true,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
         lines: built.lines.map((l) => ({
           account_code: l.account_code,
           debit: l.debit,
@@ -450,6 +475,10 @@ export class PayrollPostingService {
           partner_type: l.partner_type,
           partner_id: l.partner_id,
           cost_center_id: l.cost_center_id,
+          currency_code: baseCurrency,
+          exchange_rate: 1,
+          original_debit: l.debit ?? 0,
+          original_credit: l.credit ?? 0,
         })),
       });
 
@@ -489,12 +518,15 @@ export class PayrollPostingService {
         throw new BusinessRuleError("قيد تسوية نهاية الخدمة غير متوازن");
       }
 
+      const baseCurrency = await readBaseCurrency(tx);
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: `تسوية مكافأة نهاية الخدمة — ${employee.full_name_ar}`,
         entryDate: input.entry_date ?? null,
         sourceType: "hr_eos_settlement",
         sourceId: null,
         isSystem: true,
+        currencyCode: baseCurrency,
+        exchangeRate: 1,
         lines: built.lines.map((l) => ({
           account_code: l.account_code,
           debit: l.debit,
@@ -503,6 +535,10 @@ export class PayrollPostingService {
           partner_type: l.partner_type,
           partner_id: l.partner_id,
           cost_center_id: l.cost_center_id,
+          currency_code: baseCurrency,
+          exchange_rate: 1,
+          original_debit: l.debit ?? 0,
+          original_credit: l.credit ?? 0,
         })),
       });
 

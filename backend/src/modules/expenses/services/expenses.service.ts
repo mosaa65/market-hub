@@ -143,6 +143,33 @@ export class ExpensesService {
 
     const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
 
+    const baseCurrency = await this.getBaseCurrency(tx);
+    const requestedDocCurrency = (input.currencyCode ?? "").trim().toUpperCase();
+    const docCurrency = requestedDocCurrency || baseCurrency;
+    const docFx =
+      docCurrency === baseCurrency
+        ? { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency }
+        : await this.resolveExpenseCurrency(tx, {
+            currencyCode: docCurrency,
+            exchangeRate: input.exchangeRate ?? null,
+            date: expenseDate,
+            context: "إنشاء المصروف",
+          });
+    const prec = new CurrencyPrecision(tx);
+    const originalTotal = await prec.round(totalAmount, docFx.currencyCode);
+    const originalTax = await prec.round(computed.totalTax, docFx.currencyCode);
+    const convertedLines =
+      docFx.exchangeRate === 1
+        ? computed
+        : computeExpenseLines(
+            input.lines.map((l) => ({
+              ...l,
+              unit_price: round2((l.unit_price ?? 0) * docFx.exchangeRate),
+            })),
+          );
+    const baseTotalAmount = convertedLines.totalAmount;
+    const baseTaxAmount = convertedLines.totalTax;
+
     const entryId = await this.expensesRepo.insertExpenseEntry(tx, {
       entryNumber,
       expenseDate,
@@ -161,11 +188,16 @@ export class ExpensesService {
       projectId: input.projectId ?? null,
       description: input.description ?? null,
       note: input.note ?? null,
-      totalAmount,
-      taxAmount: computed.totalTax,
+      totalAmount: baseTotalAmount,
+      taxAmount: baseTaxAmount,
       createdBy: session.userId,
       // سياق الشركة (المرحلة 10): توسم رأس المصروف بشركة الجلسة إن وُجدت (NULL = مشترك).
       companyId: resolveCompanyContext(session).companyId,
+      currencyCode: docFx.currencyCode,
+      exchangeRate: docFx.exchangeRate,
+      baseCurrencyCode: docFx.baseCurrencyCode,
+      originalTotal,
+      originalTax,
     });
 
     // supplier_invoice_number وحقول أخرى كانت تُقبل في DTO ثم تُهمل — تُحفظ الآن.
@@ -189,7 +221,7 @@ export class ExpensesService {
       });
     }
 
-    await this.insertComputedLines(tx, entryId, computed);
+    await this.insertComputedLines(tx, entryId, convertedLines);
 
     if (input.submit) {
       await this.expensesRepo.logExpenseAction(tx, {
@@ -201,7 +233,7 @@ export class ExpensesService {
       });
     }
 
-    return { entryId, entryNumber, totalAmount, status: initialStatus, version: 1 };
+    return { entryId, entryNumber, totalAmount: baseTotalAmount, status: initialStatus, version: 1 };
   }
 
   /** يحوّل سطور الطلب إلى صفوف سطور ويجمع الإجمالي والضريبة (مصدر واحد للحقيقة). */
@@ -478,6 +510,21 @@ export class ExpensesService {
         }
       }
     }
+    const expenseCurrency =
+      (expense.currency_code ?? "").trim().toUpperCase() || baseCurrency;
+    const expenseRateRaw = Number(expense.exchange_rate ?? 1);
+    const expenseRate = expenseRateRaw > 0 ? expenseRateRaw : 1;
+    const expenseOriginalTotal =
+      expense.original_total != null && Number(expense.original_total) > 0
+        ? Number(expense.original_total)
+        : expenseCurrency === baseCurrency
+          ? total
+          : await new CurrencyPrecision(tx).round(total / expenseRate, expenseCurrency);
+
+    const creditCurrency = input.payNow ? payFx.currencyCode : expenseCurrency;
+    const creditRate = input.payNow ? payFx.exchangeRate : expenseRate;
+    const creditOriginal = input.payNow ? payOriginal : expenseOriginalTotal;
+
     for (const l of lines) {
       l.currency_code = baseCurrency;
       l.exchange_rate = 1;
@@ -487,9 +534,9 @@ export class ExpensesService {
       account_code: creditAccount,
       credit: total,
       memo: `استحقاق مصروف ${expense.entry_number}`,
-      currency_code: payFx.currencyCode,
-      exchange_rate: payFx.exchangeRate,
-      original_credit: payOriginal,
+      currency_code: creditCurrency,
+      exchange_rate: creditRate,
+      original_credit: creditOriginal,
     });
 
     const todayStr = businessTodayKey();
@@ -736,7 +783,9 @@ export class ExpensesService {
         action: "payment",
         actorId: session.userId,
         fromStatus: expense.status,
-        notes: input.note?.trim() || `سداد بمبلغ ‎${round2(input.amount).toFixed(2)}`,
+        notes:
+          input.note?.trim() ||
+          `سداد بمبلغ ‎${originalAmount.toFixed(2)} ${currency.currencyCode}`,
       });
 
       // قيد تسوية السداد: Dr ذمم موردين 2111 (للمورد) أو مصروفات مستحقة 2221 (لغير المورد) / Cr الوعاء المحلول
@@ -757,7 +806,70 @@ export class ExpensesService {
         context: `سداد مصروف ${expense.entry_number}`,
         entryId: input.entryId,
       });
-      // Y3: الذمة تُقاس بالأساسي، والوعاء يُخصم بعملة السداد وسعره ومبلغه الأصلي.
+      // H-3: عند سداد مصروف بعملة أجنبية بسعر صرف مختلف عن سعر الاستحقاق، يُسجّل فرق الصرف المحقق (4913/5711).
+      const expenseCurrency =
+        (expense.currency_code ?? "").trim().toUpperCase() || currency.baseCurrencyCode;
+      const expenseRateRaw = Number(expense.exchange_rate ?? 1);
+      const expenseRate = expenseRateRaw > 0 ? expenseRateRaw : 1;
+      const sameForeignCurrency =
+        expenseCurrency !== currency.baseCurrencyCode &&
+        currency.currencyCode === expenseCurrency &&
+        Math.abs(currency.exchangeRate - expenseRate) > 1e-6;
+      const settledBookBase = sameForeignCurrency
+        ? round2(originalAmount * expenseRate)
+        : amountInBase;
+      const fxDiff = sameForeignCurrency ? round2(settledBookBase - amountInBase) : 0;
+
+      const journalLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo: string;
+        currency_code: string;
+        exchange_rate: number;
+        original_debit?: number;
+        original_credit?: number;
+      }> = [
+        {
+          account_code: debitAccount,
+          debit: settledBookBase,
+          memo: `سداد ذمة مصروف ${expense.entry_number}`,
+          currency_code: sameForeignCurrency ? expenseCurrency : currency.baseCurrencyCode,
+          exchange_rate: sameForeignCurrency ? expenseRate : 1,
+          original_debit: sameForeignCurrency ? originalAmount : settledBookBase,
+        },
+        {
+          account_code: creditAccount,
+          credit: amountInBase,
+          memo: `صرف لسداد مصروف ${expense.entry_number}`,
+          currency_code: currency.currencyCode,
+          exchange_rate: currency.exchangeRate,
+          original_credit: originalAmount,
+        },
+      ];
+      if (fxDiff > 0) {
+        // انخفضت القيمة الأساسية للالتزام عند السداد => ربح فرق عملة محقق (4913 دائن)
+        journalLines.push({
+          account_code: "4913",
+          credit: fxDiff,
+          memo: `ربح فرق عملة محقق — سداد مصروف ${expense.entry_number}`,
+          currency_code: currency.baseCurrencyCode,
+          exchange_rate: 1,
+          original_credit: fxDiff,
+        });
+      } else if (fxDiff < 0) {
+        // ارتفعت القيمة الأساسية للالتزام عند السداد => خسارة فرق عملة محققة (5711 مدين)
+        journalLines.push({
+          account_code: "5711",
+          debit: Math.abs(fxDiff),
+          memo: `خسارة فرق عملة محققة — سداد مصروف ${expense.entry_number}`,
+          currency_code: currency.baseCurrencyCode,
+          exchange_rate: 1,
+          original_debit: Math.abs(fxDiff),
+        });
+      }
+
+      // Y3: الذمة تُطفأ بقيمتها الدفترية، والوعاء يُخصم بعملة السداد وسعره ومبلغه الأصلي.
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سداد مصروف ${expense.entry_number}`,
         entryDate: paymentDate,
@@ -766,24 +878,7 @@ export class ExpensesService {
         isSystem: true,
         currencyCode: currency.baseCurrencyCode,
         exchangeRate: 1,
-        lines: [
-          {
-            account_code: debitAccount,
-            debit: amountInBase,
-            memo: `سداد ذمة مصروف ${expense.entry_number}`,
-            currency_code: currency.baseCurrencyCode,
-            exchange_rate: 1,
-            original_debit: amountInBase,
-          },
-          {
-            account_code: creditAccount,
-            credit: amountInBase,
-            memo: `صرف لسداد مصروف ${expense.entry_number}`,
-            currency_code: currency.currencyCode,
-            exchange_rate: currency.exchangeRate,
-            original_credit: originalAmount,
-          },
-        ],
+        lines: journalLines,
       });
 
       return { paymentId };

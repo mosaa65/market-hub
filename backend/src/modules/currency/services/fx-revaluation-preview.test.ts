@@ -113,4 +113,47 @@ test("previewRevaluation flags unclassified accounts and treats them as assets",
   assert.equal(res.items[0].unclassified, true);
   assert.equal(res.items[0].side, "ASSET");
   assert.equal(res.items[0].gain_loss, 1000);
+  assert.deepEqual(res.missingRateCurrencies, []);
+});
+
+test("previewRevaluation reports currencies missing an exchange rate", async () => {
+  const txRunner = {
+    withTransaction: (fn: (tx: any) => Promise<any>) =>
+      fn({
+        query: async (sql: string) => {
+          if (sql.includes("company_settings")) return { rows: [{ currency: "YER" }] };
+          if (sql.includes("FROM public.journal_lines")) {
+            return {
+              rows: [
+                {
+                  account_code: "1211",
+                  account_name: "ذمم العملاء",
+                  account_type: "ASSET",
+                  partner_type: null,
+                  partner_id: null,
+                  currency_code: "EUR",
+                  foreign_balance: "100.00",
+                  base_balance: "280000.00",
+                },
+              ],
+            };
+          }
+          return { rows: [] };
+        },
+      }),
+  };
+  const currencyService = {
+    resolveRateInner: async () => {
+      throw new Error("no rate");
+    },
+  };
+  const service = new FxService(
+    txRunner as never,
+    currencyService as never,
+    {} as never,
+    { hasRole: async () => true } as never,
+  );
+  const res = await service.previewRevaluation(session, { revaluationDate: "2026-12-31" });
+  assert.equal(res.items.length, 0);
+  assert.deepEqual(res.missingRateCurrencies, ["EUR"]);
 });

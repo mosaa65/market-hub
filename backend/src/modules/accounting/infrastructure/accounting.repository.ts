@@ -27,6 +27,8 @@ export interface JournalLineInput {
   original_debit?: number | null;
   /** المبلغ الدائن بالعملة الأصلية (اختياري — يُشتق من credit/rate إن غاب). */
   original_credit?: number | null;
+  /** يُملأ فقط على سطور قيود إعادة التقييم لربط التعديل الأساسي بالعملة الأجنبية دون تشويه رصيدها الأصلي. */
+  reval_currency_code?: string | null;
 }
 
 export function roundN(value: number, digits: number): number {
@@ -124,7 +126,8 @@ export class AccountingRepository {
     const { rowCount } = await tx.query(
       `INSERT INTO public.journal_lines
          (entry_id, account_id, debit, credit, memo, partner_type, partner_id,
-          cost_center_id, project_id, currency_code, exchange_rate, original_debit, original_credit)
+          cost_center_id, project_id, currency_code, exchange_rate, original_debit, original_credit,
+          reval_currency_code)
        SELECT $1::uuid, a.id,
               coalesce(l.debit, 0)::numeric,
               coalesce(l.credit, 0)::numeric,
@@ -136,8 +139,9 @@ export class AccountingRepository {
               coalesce(l.currency_code, (SELECT je.base_currency_code FROM public.journal_entries je WHERE je.id = $1::uuid))::char(3),
               coalesce(l.exchange_rate, 1)::numeric,
               coalesce(l.original_debit, l.debit, 0)::numeric,
-              coalesce(l.original_credit, l.credit, 0)::numeric
-         FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid, cost_center_id uuid, project_id uuid, currency_code text, exchange_rate numeric, original_debit numeric, original_credit numeric)
+              coalesce(l.original_credit, l.credit, 0)::numeric,
+              nullif(upper(btrim(coalesce(l.reval_currency_code, ''))), '')::char(3)
+         FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid, cost_center_id uuid, project_id uuid, currency_code text, exchange_rate numeric, original_debit numeric, original_credit numeric, reval_currency_code text)
          JOIN public.accounts a ON a.code = l.account_code AND a.is_active AND a.is_postable
         WHERE l.debit IS DISTINCT FROM 0 OR l.credit IS DISTINCT FROM 0`,
       [entryId, JSON.stringify(lines)],

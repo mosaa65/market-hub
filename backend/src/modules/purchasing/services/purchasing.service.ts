@@ -389,13 +389,32 @@ export class PurchasingService {
       const tenderSplits = splitSettlement?.tenders ?? [];
       const directPaymentCurrency =
         (input.paymentCurrencyCode ?? "").trim().toUpperCase() || effective.currencyCode;
-      const directPaymentRate =
-        input.paymentExchangeRate ??
-        (directPaymentCurrency === effective.currencyCode
-          ? fxRate
-          : directPaymentCurrency === baseCurrency
-            ? 1
-            : 1);
+      let directPaymentRate: number;
+      if (input.paymentExchangeRate != null && input.paymentExchangeRate > 0) {
+        directPaymentRate = input.paymentExchangeRate;
+      } else if (directPaymentCurrency === effective.currencyCode) {
+        directPaymentRate = fxRate;
+      } else if (directPaymentCurrency === baseCurrency) {
+        directPaymentRate = 1;
+      } else if (this.currencyService && typeof this.currencyService.resolveRateInner === "function") {
+        const resolved = await this.currencyService.resolveRateInner(
+          tx,
+          directPaymentCurrency,
+          baseCurrency,
+          input.purchaseDate ?? businessTodayKey(),
+          resolveCompanyContext(session).companyId,
+        );
+        directPaymentRate = resolved.rate;
+      } else {
+        throw new BusinessRuleError(
+          `يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency} — لا يمكن افتراض السعر 1`,
+        );
+      }
+      if (!(directPaymentRate > 0)) {
+        throw new BusinessRuleError(
+          `سعر صرف الدفعة للعملة ${directPaymentCurrency} يجب أن يكون أكبر من صفر`,
+        );
+      }
       const directTenderSplits =
         tenderSplits.length === 0 && paid > 0 && directPaymentCurrency
           ? [
@@ -409,7 +428,7 @@ export class PurchasingService {
                 currencyCode: directPaymentCurrency,
                 exchangeRate: directPaymentRate,
                 originalAmount:
-                  input.paymentOriginalAmount ?? round2(paid / (directPaymentRate || 1)),
+                  input.paymentOriginalAmount ?? round2(paid / directPaymentRate),
               },
             ]
           : [];

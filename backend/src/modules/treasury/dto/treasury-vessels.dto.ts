@@ -12,6 +12,7 @@ const text = (max: number) => z.string().trim().max(max);
 
 export const listVesselsSchema = z.object({
   includeInactive: z.boolean().optional().default(false),
+  branchId: z.string().uuid().nullable().optional(),
 });
 export class ListVesselsDto extends createZodDto(listVesselsSchema) {}
 
@@ -27,6 +28,7 @@ export const createCashboxSchema = z.object({
    */
   accountId: z.string().uuid().nullable().optional(),
   isDefault: z.boolean().optional().default(false),
+  currencyCode: iso.nullable().optional(),
   notes: text(1000).nullable().optional(),
 });
 export class CreateCashboxDto extends createZodDto(createCashboxSchema) {}
@@ -40,6 +42,7 @@ export const updateCashboxSchema = z.object({
   branchId: z.string().uuid().nullable().optional(),
   /** يُرفض لوعاء له حركات (trigger الحماية + فحص مسبق برسالة واضحة). */
   accountId: z.string().uuid().optional(),
+  currencyCode: iso.nullable().optional(),
   notes: text(1000).nullable().optional(),
 });
 export class UpdateCashboxDto extends createZodDto(updateCashboxSchema) {}
@@ -59,6 +62,7 @@ export const createBankAccountSchema = z.object({
   /** إن لم يُمرَّر يُنشأ حساب فرعي مستقل تحت 1111 (بنك/نقاط بيع) أو 1131 (محفظة). */
   accountId: z.string().uuid().nullable().optional(),
   isDefault: z.boolean().optional().default(false),
+  brandKey: text(60).nullable().optional(),
   notes: text(1000).nullable().optional(),
 });
 export class CreateBankAccountDto extends createZodDto(createBankAccountSchema) {}
@@ -75,6 +79,7 @@ export const updateBankAccountSchema = z.object({
   branchId: z.string().uuid().nullable().optional(),
   /** يُرفض لحساب له حركات. */
   accountId: z.string().uuid().optional(),
+  brandKey: text(60).nullable().optional(),
   notes: text(1000).nullable().optional(),
 });
 export class UpdateBankAccountDto extends createZodDto(updateBankAccountSchema) {}
