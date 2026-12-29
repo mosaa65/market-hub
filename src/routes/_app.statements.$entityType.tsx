@@ -18,8 +18,6 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   WalletCards,
-  Filter as FilterIcon,
-  ArrowDownUp,
   X,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -35,6 +33,10 @@ import { printStatementDocument } from "@/lib/statements/print";
 import { exportStatementToCsv, statementFilename } from "@/lib/statements/export";
 import { Ltr } from "@/components/ltr-value";
 import { detailCellText, directionLabel, fmtAmount, fmtOrDash } from "@/lib/statements/format";
+import {
+  formatStatementDescription,
+  formatStatementDescriptionText,
+} from "@/lib/statements/format-description";
 import {
   hideEmptyStatementColumns,
   scopeStatementColumnVisibility,
@@ -66,7 +68,6 @@ import {
   type TreasuryAccountKind,
   type TreasuryAccountOption,
 } from "@/components/treasury/treasury-account-picker";
-import { ToolbarAction } from "@/components/ui/table-toolbar";
 import { describeDateRange } from "@/components/ui/records-date-range";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type {
@@ -667,6 +668,7 @@ export function StatementPage() {
       rows = rows.filter((r) => {
         const ref = (r.reference || "").toLowerCase();
         const desc = (r.description || "").toLowerCase();
+        const formattedDesc = formatStatementDescriptionText(r, partyType, lang).toLowerCase();
         const kind = kindLabel(r.kind, partyType, lang).toLowerCase();
         const pm = String(r.meta?.paymentMethod ?? "").toLowerCase();
         const deb = String(r.debit ?? "");
@@ -674,6 +676,7 @@ export function StatementPage() {
         return (
           ref.includes(q) ||
           desc.includes(q) ||
+          formattedDesc.includes(q) ||
           kind.includes(q) ||
           pm.includes(q) ||
           deb.includes(q) ||
@@ -1158,8 +1161,18 @@ export function StatementPage() {
         return (
           <Ltr className="font-mono text-xs text-primary font-medium">{row.reference ?? "—"}</Ltr>
         );
-      case "description":
-        return <span className="text-xs text-muted-foreground">{row.description ?? "—"}</span>;
+      case "description": {
+        const desc = formatStatementDescription(row, partyType, lang);
+        const fullTitle = desc.secondary ? `${desc.primary} — ${desc.secondary}` : desc.primary;
+        return (
+          <div className="flex max-w-[20rem] flex-col py-0.5" title={fullTitle}>
+            <span className="truncate text-xs font-medium text-foreground">{desc.primary}</span>
+            {desc.secondary ? (
+              <span className="truncate text-[11px] text-muted-foreground">{desc.secondary}</span>
+            ) : null}
+          </div>
+        );
+      }
       case "debit":
         return (
           <div>
@@ -1508,80 +1521,29 @@ export function StatementPage() {
       />
 
       <div className="space-y-4">
-        {/*
-         * صف الحساب: القائمة الموحدة ممتدة على كامل عرض الحاوية، ثم الفهرس
-         * (للعملاء والموردين) والفلترة والفرز في نهاية الصف بنفس أزرار السجلات.
-         */}
-        <div className="panel-elevated space-y-2 p-2.5 sm:p-3">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-            <div className="min-w-0 flex-1">
-              {partyType === "customer" || partyType === "supplier" ? (
-                <PartyPicker
-                  kind={partyType}
-                  options={selectedAccountOptions}
-                  value={partyId}
-                  onChange={setPartyId}
-                  lang={lang}
-                  label={selectedAccountLabel}
-                  emptyLabel={
-                    ar ? `اختر ${selectedAccountLabel}` : `Select ${selectedAccountLabel}`
-                  }
-                  className="h-10 w-full min-w-0"
-                />
-              ) : (
-                <TreasuryAccountPicker
-                  options={treasuryPickerOptions}
-                  value={partyId}
-                  onChange={setPartyId}
-                  lang={lang}
-                  loading={loadingParties && partyList.length === 0}
-                />
-              )}
-            </div>
-
-            <ToolbarAction
-              label={ar ? "فلترة" : "Filter"}
-              icon={<FilterIcon />}
-              badge={statementFilterCount}
-              active={filtersOpen || statementFilterCount > 0}
-              onClick={() => setFiltersOpen(true)}
-              controls="statement-filter-panel"
+        {/* صف الحساب: القائمة الموحدة ممتدة على كامل عرض الحاوية؛ الفلترة والترتيب انتقلا إلى شريط الأدوات فوق رأس الجدول كما في شاشة المبيعات والفواتير. */}
+        <div className="panel-elevated p-2.5 sm:p-3">
+          {partyType === "customer" || partyType === "supplier" ? (
+            <PartyPicker
+              kind={partyType}
+              options={selectedAccountOptions}
+              value={partyId}
+              onChange={setPartyId}
+              lang={lang}
+              label={selectedAccountLabel}
+              emptyLabel={
+                ar ? `اختر ${selectedAccountLabel}` : `Select ${selectedAccountLabel}`
+              }
+              className="h-10 w-full min-w-0"
             />
-            <ToolbarAction
-              label={ar ? "ترتيب" : "Sort"}
-              icon={<ArrowDownUp />}
-              active={sortOpen || sortValue !== "date-desc"}
-              onClick={() => setSortOpen(true)}
-              controls="statement-sort-panel"
+          ) : (
+            <TreasuryAccountPicker
+              options={treasuryPickerOptions}
+              value={partyId}
+              onChange={setPartyId}
+              lang={lang}
+              loading={loadingParties && partyList.length === 0}
             />
-          </div>
-
-          {statementFilterChips.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {statementFilterChips.map((chip) => (
-                <span
-                  key={chip.key}
-                  className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 py-0.5 pe-1 ps-2.5 text-[11px] font-medium text-primary"
-                >
-                  {chip.label}
-                  <button
-                    type="button"
-                    onClick={chip.onRemove}
-                    aria-label={ar ? `إزالة ${chip.label}` : `Remove ${chip.label}`}
-                    className="grid size-4 place-items-center rounded-full transition-colors hover:bg-primary/25"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </span>
-              ))}
-              <button
-                type="button"
-                onClick={resetOptions}
-                className="rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground"
-              >
-                {ar ? "مسح الكل" : "Clear all"}
-              </button>
-            </div>
           )}
         </div>
 
@@ -1817,7 +1779,35 @@ export function StatementPage() {
                     ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"
                   }
                   resultCount={statementRows.length}
-                  hideFilter
+                  activeFilterCount={statementFilterCount}
+                  onFilterOpen={() => setFiltersOpen(true)}
+                  filterLabel={ar ? "فلترة" : "Filter"}
+                  filterChips={
+                    statementFilterChips.length > 0 ? (
+                      <>
+                        {statementFilterChips.map((chip) => (
+                          <span
+                            key={chip.key}
+                            className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 py-0.5 pe-1 ps-2.5 text-[11px] font-medium text-primary"
+                          >
+                            {chip.label}
+                            <button
+                              type="button"
+                              onClick={chip.onRemove}
+                              aria-label={ar ? `إزالة ${chip.label}` : `Remove ${chip.label}`}
+                              className="grid size-4 place-items-center rounded-full transition-colors hover:bg-primary/25"
+                            >
+                              <X className="size-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </>
+                    ) : undefined
+                  }
+                  onClearFilters={statementFilterCount > 0 ? resetOptions : undefined}
+                  onSortOpen={() => setSortOpen(true)}
+                  sortActive={sortOpen || sortValue !== "date-desc"}
+                  sortLabel={ar ? "ترتيب" : "Sort"}
                   columns={statementColumnDefs}
                   columnVisibility={visibleColumns}
                   onToggleColumn={(key) =>

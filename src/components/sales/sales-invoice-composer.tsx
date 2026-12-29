@@ -967,11 +967,19 @@ export function SalesInvoiceComposer({
         id: line.product.unit_id,
         label: line.product.base_unit_label || (isRtl ? "الوحدة الأساسية" : "Base unit"),
         factor: 1,
+        price: Number(
+          (line.product.sale_uoms ?? []).find(
+            (uom) => (uom.unit_id || "") === (line.product.unit_id || ""),
+          )?.sale_price ??
+            line.product.sale_price ??
+            0,
+        ),
       };
       const sale = (line.product.sale_uoms ?? []).map((uom) => ({
         id: uom.unit_id,
         label: uom.label || uom.unit_id,
         factor: uom.factor_to_base,
+        price: Number(uom.sale_price ?? 0),
       }));
       const all = [base, ...sale.filter((uom) => uom.id !== base.id)];
       const currentId = line.uomId ?? base.id;

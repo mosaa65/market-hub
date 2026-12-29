@@ -186,6 +186,12 @@ export const VALUATION_SOURCE_LABELS: Record<string, string> = {
 /** قاموس كل عمود معروف بمفتاحه في السجل. */
 export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> = {
   attribution: { exclusive: "حصري", shared: "مشترك بين موردين" },
+  collection_status: {
+    settled: "مسدد بالكامل",
+    partial: "تحصيل جزئي",
+    unpaid: "غير مسدد",
+    no_balance: "بلا رصيد",
+  },
   status: INVOICE_STATUS_LABELS,
   stock_status: STOCK_STATUS_LABELS,
   invoice_status: INVOICE_STATUS_LABELS,
@@ -224,6 +230,10 @@ export const REPORT_BADGE_TONES: Record<string, ReportBadgeTone> = {
   completed: "success",
   posted: "success",
   paid: "success",
+  settled: "success",
+  partial: "warning",
+  unpaid: "danger",
+  no_balance: "neutral",
   cancelled: "danger",
   returned: "warning",
   partially_returned: "warning",

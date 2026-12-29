@@ -40,7 +40,11 @@ function useReportTotals(
             data: { ...request, sort: { field: "net_purchases", order: "desc" as const } },
           })
         : executeSalesGroupedReport({
-            data: { ...request, sort: { field: "net_sales", order: "desc" as const } },
+            data: {
+              ...request,
+              sort: { field: "net_sales", order: "desc" as const },
+              ...(domain === "customer_sales" ? { dimensions: ["customer" as const] } : {}),
+            },
           });
     };
     setLoading(true);

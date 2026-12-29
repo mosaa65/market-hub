@@ -202,7 +202,7 @@ const DEFS: Def[] = [
     key: "currency",
     labelAr: "العملة وسعر الصرف",
     labelEn: "Currency & rate",
-    defaultVisible: true,
+    defaultVisible: false,
     scope: "all",
     ...PAYMENT,
   },

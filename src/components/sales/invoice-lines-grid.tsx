@@ -7,6 +7,7 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
+import { LineUnitPicker } from "@/components/units/line-unit-picker";
 import {
   hasTrackedStock,
   lineUnitCost,
@@ -50,6 +51,8 @@ export interface UnitOption {
   id: string | null;
   label: string;
   factor: number;
+  /** سعر البيع المقترح لهذه الوحدة (يُعرض في قائمة الوحدات الموحدة). */
+  price?: number;
 }
 
 export interface InvoiceLinesGridProps {
@@ -200,21 +203,28 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
 
       <td className="px-2 py-2 align-middle text-center">
         {unitOptions.length > 1 && onUnitChange ? (
-          <select
-            value={line.uomId ?? unitOptions[0]?.id ?? ""}
-            onChange={(e) => onUnitChange(index, e.target.value || null)}
-            onKeyDown={(e) => handleLineCellNavigation(e)}
-            {...lineCellProps(index, "unit")}
-            data-form-nav
-            aria-label={isRtl ? `وحدة البند ${index + 1}` : `Unit of line ${index + 1}`}
-            className="h-8 w-full min-w-20 rounded-lg border border-border/70 bg-surface px-1 text-center text-[11px] font-semibold text-foreground outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
-          >
-            {unitOptions.map((unit) => (
-              <option key={unit.id ?? "base"} value={unit.id ?? ""}>
-                {unit.label}
-              </option>
-            ))}
-          </select>
+          <LineUnitPicker
+            options={unitOptions.map((unit) => ({
+              id: unit.id,
+              label: unit.label,
+              factor: unit.factor,
+              price: Number(unit.price ?? 0),
+            }))}
+            value={line.uomId ?? unitOptions[0]?.id ?? null}
+            onChange={(id) => onUnitChange(index, id)}
+            baseLabel={
+              unitOptions.find((unit) => Number(unit.factor) === 1)?.label ??
+              line.product.base_unit_label ??
+              ""
+            }
+            isRtl={isRtl}
+            title={isRtl ? "وحدة البيع" : "Sale unit"}
+            ariaLabel={isRtl ? `وحدة البند ${index + 1}` : `Unit of line ${index + 1}`}
+            priceLabel={isRtl ? "سعر البيع" : "Price"}
+            onTriggerKeyDown={(e) => handleLineCellNavigation(e)}
+            triggerProps={{ ...lineCellProps(index, "unit"), "data-form-nav": true }}
+            triggerClassName="min-w-20"
+          />
         ) : (
           <span className="inline-block rounded-md border border-border/60 bg-surface-2/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
             {line.uomLabel || line.product.base_unit_label || "—"}

@@ -27,6 +27,8 @@ import {
 } from "@/components/ui/picker-kit";
 import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 import type { ExpenseLookupCategory } from "@/lib/expenses/types";
+import type { CategoryLike } from "@/lib/expenses/category-catalog";
+import { expenseCategoryVisual } from "@/lib/expenses/category-visual";
 
 export interface ExpenseCategoryPickerProps {
   categories: ExpenseLookupCategory[];
@@ -79,7 +81,38 @@ function categoryDisplayName(category: ExpenseLookupCategory, isArabic: boolean)
   return (category.name || category.name_ar || "").trim();
 }
 
-export function CategoryAvatar({ name, className }: { name: string; className?: string }) {
+/**
+ * أفاتار البند الدائري: أيقونة ولون نوع المصروف (كهرباء، إيجار، وقود…) من
+ * `expenseCategoryVisual`، بنفس هوية أفاتار العملاء والموردين في النظام.
+ * بلا تصنيف معروف يبقى الحرف الأول بلون مشتق من الاسم.
+ */
+export function CategoryAvatar({
+  name,
+  category,
+  className,
+  iconClassName,
+}: {
+  name: string;
+  category?: CategoryLike | null;
+  className?: string;
+  iconClassName?: string;
+}) {
+  if (category) {
+    const visual = expenseCategoryVisual(category);
+    const Icon = visual.icon;
+    return (
+      <span
+        className={cn(
+          "grid shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br text-white shadow-sm ring-1 ring-black/5",
+          visual.gradient,
+          className,
+        )}
+        aria-hidden="true"
+      >
+        <Icon className={cn("size-[45%]", iconClassName)} strokeWidth={2.2} />
+      </span>
+    );
+  }
   return (
     <span
       className={cn(
@@ -229,7 +262,7 @@ export function ExpenseCategoryPicker({
             : "ring-transparent hover:bg-primary/[0.04]",
         )}
       >
-        <CategoryAvatar name={displayName} className="mt-0.5 size-8" />
+        <CategoryAvatar name={displayName} category={category} className="mt-0.5 size-8" />
         <span className="min-w-0 flex-1">
           <span className={cn("block truncate text-xs font-semibold", active && "text-primary")}>
             {displayName}

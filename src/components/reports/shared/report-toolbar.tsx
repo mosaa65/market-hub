@@ -38,6 +38,7 @@ import { useReportUrlState } from "./use-report-url-state";
 /** مجموعة الفلاتر التي يعرضها شيت الفلترة حسب مصدر التقرير. */
 export type ReportFilterSet =
   | "sales"
+  | "sales_by_customer"
   | "purchases"
   | "inventory"
   | "inventory_low_stock"
@@ -55,6 +56,14 @@ const PAYMENT_OPTIONS: FilterOption[] = Array.from(
     ]),
   ).values(),
 );
+
+const COLLECTION_STATUS_FILTER_OPTIONS: FilterOption[] = [
+  { value: "1", label: "عليه رصيد متبقٍ" },
+  { value: "2", label: "مسدد بالكامل" },
+  { value: "3", label: "تحصيل جزئي" },
+  { value: "4", label: "غير مسدد" },
+  { value: "5", label: "به مرتجعات" },
+];
 
 const INVOICE_STATUS_OPTIONS: FilterOption[] = [
   { value: "draft", label: "مسودة" },
@@ -124,6 +133,47 @@ function filterDefinitions(set: ReportFilterSet): FilterDefinition[] {
     loadOptions: LOADERS.products,
   };
   switch (set) {
+    case "sales_by_customer":
+      return [
+        {
+          key: "customers",
+          label: "العميل",
+          type: "multi-select",
+          loadOptions: LOADERS.customers,
+        },
+        {
+          key: "warehouses",
+          label: "المستودع",
+          type: "multi-select",
+          loadOptions: LOADERS.warehouses,
+        },
+        products,
+        { key: "pm", label: "طريقة الدفع", type: "multi-select", options: PAYMENT_OPTIONS },
+        {
+          key: "status",
+          label: "حالة الفاتورة",
+          type: "multi-select",
+          options: INVOICE_STATUS_OPTIONS,
+        },
+        {
+          key: "cs",
+          label: "حالة التحصيل / المرتجع",
+          type: "select",
+          options: COLLECTION_STATUS_FILTER_OPTIONS,
+          placeholder: "الكل",
+        },
+        {
+          key: "ms",
+          label: "الحد الأدنى لصافي المبيعات",
+          type: "text",
+          placeholder: "مثال: 50000",
+        },
+        {
+          key: "xw",
+          label: "استبعاد العميل النقدي العام",
+          type: "boolean",
+        },
+      ];
     case "sales":
     case "purchases":
       return [
@@ -274,6 +324,42 @@ function useChips(
         label: `الحالة: ${pick(statusOptions, state.statuses)}`,
         clear: () => update({ statuses: [] }),
       });
+    if (state.params?.cs) {
+      const label =
+        COLLECTION_STATUS_FILTER_OPTIONS.find((o) => o.value === String(state.params.cs))?.label ??
+        "محدد";
+      list.push({
+        key: "cs",
+        label: `التحصيل: ${label}`,
+        clear: () => {
+          const next = { ...(state.params ?? {}) };
+          delete next.cs;
+          update({ params: next });
+        },
+      });
+    }
+    if (typeof state.params?.ms === "number" && state.params.ms > 0) {
+      list.push({
+        key: "ms",
+        label: `أقل صافي: ${count(state.params.ms)}`,
+        clear: () => {
+          const next = { ...(state.params ?? {}) };
+          delete next.ms;
+          update({ params: next });
+        },
+      });
+    }
+    if (state.params?.xw === 1) {
+      list.push({
+        key: "xw",
+        label: "بدون العميل النقدي",
+        clear: () => {
+          const next = { ...(state.params ?? {}) };
+          delete next.xw;
+          update({ params: next });
+        },
+      });
+    }
     return list;
   }, [state, update, statusOptions]);
 }
@@ -331,12 +417,33 @@ export function ReportToolbar({
     set("categories", state.categoryIds ?? []);
     set("pm", state.paymentMethods);
     set("status", state.statuses);
+    if (state.params?.cs) values.cs = String(state.params.cs);
+    if (typeof state.params?.ms === "number" && state.params.ms > 0) {
+      values.ms = String(state.params.ms);
+    }
+    if (state.params?.xw === 1) values.xw = "true";
     return values;
   }, [state]);
 
   const applyPanel = (values: FilterValues) => {
     const keys = new Set(definitions.map((d) => d.key));
     const read = (key: string) => (keys.has(key) ? decodeMultiValue(values[key]) : []);
+    const nextParams: Record<string, number> = { ...(state.params ?? {}) };
+    if (keys.has("cs")) {
+      const csNum = Number(values.cs);
+      if (Number.isInteger(csNum) && csNum >= 1 && csNum <= 5) nextParams.cs = csNum;
+      else delete nextParams.cs;
+    }
+    if (keys.has("ms")) {
+      const rawMs = typeof values.ms === "string" ? values.ms.replace(/[,\s]/g, "") : "";
+      const msNum = Number(rawMs);
+      if (rawMs && Number.isFinite(msNum) && msNum > 0) nextParams.ms = msNum;
+      else delete nextParams.ms;
+    }
+    if (keys.has("xw")) {
+      if (values.xw === "true") nextParams.xw = 1;
+      else delete nextParams.xw;
+    }
     update({
       customerIds: read("customers"),
       supplierIds: read("suppliers"),
@@ -345,6 +452,7 @@ export function ReportToolbar({
       categoryIds: read("categories"),
       paymentMethods: read("pm"),
       statuses: read("status"),
+      params: nextParams,
     });
     setFiltersOpen(false);
   };
