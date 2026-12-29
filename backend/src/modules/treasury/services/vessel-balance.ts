@@ -13,7 +13,7 @@ import { roundMoney } from "../../../common/money";
 
 type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> };
 
-/** D6: منع للصناديق، تحذير للبنوك — قابل للتغيير بمتغيرات البيئة. */
+/** السماح بالسحب بالسالب افتراضياً في جميع الصناديق والبنوك والمحافظ — قابل للتغيير بمتغيرات البيئة. */
 export type NegativeBalancePolicy = "block" | "warn" | "allow";
 
 export function negativeBalancePolicy(kind: "cashbox" | "bank"): NegativeBalancePolicy {
@@ -25,7 +25,7 @@ export function negativeBalancePolicy(kind: "cashbox" | "bank"): NegativeBalance
     ?.trim()
     .toLowerCase();
   if (raw === "block" || raw === "warn" || raw === "allow") return raw;
-  return kind === "cashbox" ? "block" : "warn";
+  return "allow";
 }
 
 export interface VesselBalanceTarget {

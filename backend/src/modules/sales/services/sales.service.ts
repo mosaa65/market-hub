@@ -141,27 +141,15 @@ export class SalesService {
   }
 
   private async assertTenderVesselCurrency(
-    tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
-    tenders: ReadonlyArray<{
+    _tx: Parameters<SalesRepository["findZeroCostProducts"]>[0],
+    _tenders: ReadonlyArray<{
       currencyCode?: string | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
     }>,
   ): Promise<void> {
-    if (typeof this.salesRepo.resolveVesselCurrency !== "function") return;
-    for (const t of tenders) {
-      const ccy = (t.currencyCode ?? "").trim().toUpperCase();
-      if (!ccy || !(t.cashboxId || t.bankAccountId)) continue;
-      const vesselCcy = await this.salesRepo.resolveVesselCurrency(tx, {
-        cashboxId: t.cashboxId ?? null,
-        bankAccountId: t.bankAccountId ?? null,
-      });
-      if (vesselCcy && vesselCcy !== ccy) {
-        throw new BusinessRuleError(
-          `عملة الوعاء ${vesselCcy} لا تطابق عملة الدفع ${ccy}`,
-        );
-      }
-    }
+    // جميع الأوعية (صناديق، بنوك، ومحافظ إلكترونية) متعددة العملات.
+    return;
   }
 
   async createSale(

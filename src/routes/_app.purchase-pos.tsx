@@ -3387,12 +3387,10 @@ function PurchasePOSPage() {
               banks: companyBanks.map((account) => ({
                 id: account.id,
                 label: account.name_ar,
-                currencyCode: vesselCurrencyOf(account),
               })),
               wallets: companyWallets.map((account) => ({
                 id: account.id,
                 label: account.name_ar,
-                currencyCode: vesselCurrencyOf(account),
               })),
             }}
             defaultCashboxId={defaultCashbox?.id}

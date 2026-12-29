@@ -55,9 +55,8 @@ export function BankAccountFormDialog({
   const { currency: baseCurrency } = useCompanyCurrency();
   const create = useCreateTreasuryVessel();
   const update = useUpdateCompanyBankAccount();
-  // E4: عملة البنك/المحفظة ثابتة بعد أول حركة (الخادم يرفض تغييرها أيضاً).
-  const movements = useVesselHasMovements("bank_account", initial?.id, open && Boolean(initial));
-  const currencyLocked = Boolean(initial) && movements.data === true;
+  // الحساب البنكي متعدد العملات: العملة المختارة افتراضية/مقترحة للعرض فقط.
+  const currencyLocked = false;
 
   const [bankName, setBankName] = useState("");
   const [nameAr, setNameAr] = useState("");
@@ -247,13 +246,11 @@ export function BankAccountFormDialog({
             />
           </Field>
           <Field
-            label={isAr ? "عملة الحساب" : "Account currency"}
+            label={isAr ? "العملة الافتراضية" : "Default currency"}
             hint={
-              currencyLocked
-                ? isAr
-                  ? "مقفلة: للحساب حركات مسجلة — أنشئ حسابًا جديدًا لعملة أخرى"
-                  : "Locked: the account has movements — create a new account for another currency"
-                : undefined
+              isAr
+                ? "عملة مقترحة للعرض فقط — الحساب يقبل جميع العملات المفعّلة"
+                : "Suggested display currency — accepts all active currencies"
             }
           >
             <CurrencySelect

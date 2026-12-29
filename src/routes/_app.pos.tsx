@@ -2046,38 +2046,14 @@ function POSPage() {
         : singleVesselKind === "BANK" || singleVesselKind === "CARD"
           ? (companyBanks.find((acc) => acc.id === settlement.bankAccountId) ?? defaultBank ?? null)
           : null;
-  const singleVesselCurrency = singleVesselKind === "CASH" ? null : vesselCurrencyOf(singleVessel);
-  const paymentVesselMismatch =
-    !isSplitPayment && cashTender > 0 && isVesselCurrencyMismatch(effectiveCurrency, singleVessel);
+  // جميع الأوعية (صناديق، بنوك، ومحافظ إلكترونية) متعددة العملات ولا تفرض عملة ثابتة.
+  const singleVesselCurrency: string | null = null;
+  const paymentVesselMismatch = false;
 
-  // عند تغيّر الوعاء (اختيار صندوق/حساب آخر أو تحميل الافتراضي) تتبع عملة الدفع
-  // عملته الثابتة. لا يعمل عند تغيير العملة يدوياً، فذلك يعالجه handlePaymentCurrencyChange.
   const syncedVesselKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (isSplitPayment) return;
-    const key = singleVessel ? `${singleVessel.id}:${singleVesselCurrency ?? ""}` : null;
-    if (key === syncedVesselKeyRef.current) return;
-    syncedVesselKeyRef.current = key;
-    if (singleVesselCurrency && singleVesselCurrency !== effectiveCurrency) {
-      setCurrencyCode(singleVesselCurrency);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isSplitPayment, singleVessel?.id, singleVesselCurrency]);
-
   function handlePaymentCurrencyChange(code: string) {
     setCurrencyCode(code);
-    const next =
-      normalizeCurrencyCode(code) ?? normalizeCurrencyCode(baseCurrency) ?? FALLBACK_BASE_CURRENCY;
-    if (isSplitPayment || !singleVesselCurrency || next === singleVesselCurrency) return;
-    // الوعاء الحالي لا يستقبل هذه العملة: ننتقل لوعاء من نفس النوع بنفس العملة إن وُجد.
-    const match = findVesselForCurrency(singleVesselPool, next);
-    if (!match) return; // يبقى التنبيه ظاهراً ويُمنع الإصدار حتى يختار المستخدم.
-    syncedVesselKeyRef.current = `${match.id}:${next}`;
-    setSettlement((current) =>
-      singleVesselKind === "CASH"
-        ? { ...current, cashboxId: match.id, cashboxName: match.name_ar }
-        : { ...current, bankAccountId: match.id, bankAccountName: match.name_ar },
-    );
+    void syncedVesselKeyRef;
   }
   const checkoutHasCredit = isSplitPayment
     ? remainingDebt > 0
@@ -4177,12 +4153,10 @@ function POSPage() {
           banks: companyBanks.map((account) => ({
             id: account.id,
             label: account.name_ar,
-            currencyCode: vesselCurrencyOf(account),
           })),
           wallets: companyWallets.map((account) => ({
             id: account.id,
             label: account.name_ar,
-            currencyCode: vesselCurrencyOf(account),
           })),
         }}
         defaultCashboxId={defaultCashbox?.id}

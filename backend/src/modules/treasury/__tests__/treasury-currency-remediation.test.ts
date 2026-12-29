@@ -134,23 +134,22 @@ test("Y8: a transfer without explicit currencies is rejected (no silent base def
   assert.equal(captured.journal, undefined);
 });
 
-test("Y7: transfer exceeding the cashbox balance in that currency is blocked", async () => {
+test("Y7: transfer exceeding the cashbox balance in that currency is allowed (overdraft)", async () => {
   const { service, captured } = build({ balance: "50" });
-  await assert.rejects(
-    service.recordTreasuryTransfer(session, {
-      amount: 100,
-      fromCurrencyCode: "USD",
-      toCurrencyCode: "USD",
-      fromCashboxId: CASHBOX_A,
-      toCashboxId: CASHBOX_B,
-    }),
-    (e: unknown) => e instanceof BusinessRuleError && /لا يكفي/.test((e as Error).message),
-  );
-  assert.equal(captured.journal, undefined);
-  assert.ok(captured.balanceChecks[0].includes("USD"), "balance is read per currency");
+  await service.recordTreasuryTransfer(session, {
+    amount: 100,
+    fromCurrencyCode: "USD",
+    toCurrencyCode: "USD",
+    fromCashboxId: CASHBOX_A,
+    toCashboxId: CASHBOX_B,
+  });
+  assert.ok(captured.journal, "overdraft transfer posts journal entry");
+  const from = (captured.journal.lines as any[]).find((l) => l.account_code === "1101");
+  assert.equal(from.currency_code, "USD");
+  assert.equal(from.original_credit, 100);
 });
 
-test("Y9: sender-borne fee is expensed, credited from source, and counted in the balance check", async () => {
+test("Y9: sender-borne fee is expensed, credited from source, and allows overdraft when balance is low", async () => {
   const { service, captured } = build();
   await service.recordTreasuryTransfer(session, {
     amount: 100,
@@ -167,20 +166,18 @@ test("Y9: sender-borne fee is expensed, credited from source, and counted in the
   const credits = lines.filter((l) => l.account_code === "1101" && Number(l.credit) > 0);
   assert.equal(Math.round(credits.reduce((s, l) => s + Number(l.original_credit ?? 0), 0) * 100) / 100, 102);
   assert.equal(sum(lines, "debit"), sum(lines, "credit"));
-  // الرصيد المطلوب = المبلغ + العمولة بنفس العملة.
-  const { service: s2 } = build({ balance: "101" });
-  await assert.rejects(
-    s2.recordTreasuryTransfer(session, {
-      amount: 100,
-      fromCurrencyCode: "USD",
-      toCurrencyCode: "USD",
-      fromCashboxId: CASHBOX_A,
-      toCashboxId: CASHBOX_B,
-      feeAmount: 2,
-      feeBorneBy: "sender",
-    }),
-    /لا يكفي/,
-  );
+  // يُسمح بالسحب بالسالب حتى لو كان الرصيد أقل من (المبلغ + العمولة).
+  const { service: s2, captured: c2 } = build({ balance: "101" });
+  await s2.recordTreasuryTransfer(session, {
+    amount: 100,
+    fromCurrencyCode: "USD",
+    toCurrencyCode: "USD",
+    fromCashboxId: CASHBOX_A,
+    toCashboxId: CASHBOX_B,
+    feeAmount: 2,
+    feeBorneBy: "sender",
+  });
+  assert.ok(c2.journal, "overdraft transfer with sender fee posts journal entry");
 });
 
 test("Y9: third-party fee has no accounting effect but is stored on the transfer", async () => {

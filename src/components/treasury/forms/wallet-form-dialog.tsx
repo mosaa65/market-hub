@@ -41,9 +41,8 @@ export function WalletFormDialog({ open, onClose, initial, onSaved }: WalletForm
   const { currency: baseCurrency } = useCompanyCurrency();
   const create = useCreateTreasuryVessel();
   const update = useUpdateCompanyBankAccount();
-  // E4: عملة البنك/المحفظة ثابتة بعد أول حركة (الخادم يرفض تغييرها أيضاً).
-  const movements = useVesselHasMovements("bank_account", initial?.id, open && Boolean(initial));
-  const currencyLocked = Boolean(initial) && movements.data === true;
+  // المحفظة الإلكترونية متعددة العملات: العملة المختارة افتراضية/مقترحة للعرض فقط.
+  const currencyLocked = false;
 
   const [brandKey, setBrandKey] = useState("jaib");
   const [nameAr, setNameAr] = useState("");
@@ -231,13 +230,11 @@ export function WalletFormDialog({ open, onClose, initial, onSaved }: WalletForm
           </Field>
         </div>
         <Field
-          label={isAr ? "عملة المحفظة" : "Wallet currency"}
+          label={isAr ? "العملة الافتراضية" : "Default currency"}
           hint={
-            currencyLocked
-              ? isAr
-                ? "مقفلة: للمحفظة حركات مسجلة — أنشئ محفظة جديدة لعملة أخرى"
-                : "Locked: the wallet has movements — create a new wallet for another currency"
-              : undefined
+            isAr
+              ? "عملة مقترحة للعرض فقط — المحفظة تقبل جميع العملات المفعّلة"
+              : "Suggested display currency — accepts all active currencies"
           }
         >
           <CurrencySelect

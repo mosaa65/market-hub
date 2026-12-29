@@ -104,30 +104,17 @@ export class PurchasingService {
   }
 
   /**
-   * عملة الدفع تطابق الحساب البنكي/المحفظة؛ الصندوق النقدي يقبل عملات متعددة.
-   * يُطبّق على كل قسط له عملة محددة ووعاء محدد؛ إن لم تكن الدالة متاحة
-   * في المستودع (اختبارات وهمية) يتم تجاوزها بهدوء للتوافق.
+   * جميع الأوعية (صناديق، بنوك، ومحافظ إلكترونية) متعددة العملات ولا تفرض عملة ثابتة.
    */
   private async assertTenderVesselCurrency(
-    tx: any,
-    tenders: ReadonlyArray<{
+    _tx: any,
+    _tenders: ReadonlyArray<{
       currencyCode?: string | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
     }>,
   ): Promise<void> {
-    if (typeof this.purchasingRepo.resolveVesselCurrency !== "function") return;
-    for (const t of tenders) {
-      const ccy = (t.currencyCode ?? "").trim().toUpperCase();
-      if (!ccy || !(t.cashboxId || t.bankAccountId)) continue;
-      const vesselCcy = await this.purchasingRepo.resolveVesselCurrency(tx, {
-        cashboxId: t.cashboxId ?? null,
-        bankAccountId: t.bankAccountId ?? null,
-      });
-      if (vesselCcy && vesselCcy !== ccy) {
-        throw new BusinessRuleError(`عملة الوعاء ${vesselCcy} لا تطابق عملة الدفع ${ccy}`);
-      }
-    }
+    return;
   }
 
   /**

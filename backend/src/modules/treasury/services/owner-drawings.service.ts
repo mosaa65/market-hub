@@ -197,7 +197,7 @@ export class OwnerDrawingsService {
           "لا تُسجّل مسحوبات المالك بشيك تحت التحصيل — اختر صندوقًا أو بنكًا",
         );
       }
-      // H-5: دعم العملات المتعددة لمسحوبات المالك مع مطابقة عملة الحساب البنكي/المحفظة.
+      // دعم العملات المتعددة لمسحوبات المالك على جميع الأوعية (صناديق، بنوك، ومحافظ).
       const baseCurrency = await readBaseCurrency(tx as any);
       let vesselCurrency: string | null = null;
       if (input.bankAccountId) {
@@ -210,11 +210,6 @@ export class OwnerDrawingsService {
       }
       const drawingCurrency =
         (input.currencyCode ?? "").trim().toUpperCase() || vesselCurrency || baseCurrency;
-      if (vesselCurrency && vesselCurrency !== drawingCurrency) {
-        throw new BusinessRuleError(
-          `عملة السحب (${drawingCurrency}) لا تطابق عملة الحساب البنكي/المحفظة (${vesselCurrency})`,
-        );
-      }
       let exchangeRate = 1;
       if (drawingCurrency !== baseCurrency) {
         if (input.exchangeRate != null && input.exchangeRate > 0) {
@@ -244,8 +239,7 @@ export class OwnerDrawingsService {
           ? originalAmount
           : await prec.round(originalAmount * exchangeRate, baseCurrency);
 
-      // السحب بالسالب: المالك يسحب حتى لو لم يكفِ رصيد الوعاء بعملة السحب،
-      // وغير المالك يبقى ممنوعًا من تجاوز الرصيد بعملة السحب.
+      // السحب بالسالب متاح في جميع الأوعية؛ نحتفظ برصيد ما قبل السحب ومبلغ العجز لأغراض التدقيق والعرض.
       let balanceBefore: number | null = null;
       let overdraftAmount = 0;
       if (input.cashboxId || input.bankAccountId) {
@@ -258,15 +252,7 @@ export class OwnerDrawingsService {
         overdraftAmount = roundMoney(
           Math.min(originalAmount, Math.max(0, originalAmount - balanceBefore)),
         );
-        if (overdraftAmount > 0.005) {
-          const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
-          if (!isOwner) {
-            throw new BusinessRuleError(
-              `مسحوبات المالك: رصيد الوعاء بعملة ${drawingCurrency} (${balanceBefore}) لا يكفي لصرف ${originalAmount} — ` +
-                "السحب بالسالب متاح لحساب المالك فقط",
-            );
-          }
-        } else {
+        if (!(overdraftAmount > 0.005)) {
           overdraftAmount = 0;
         }
       }

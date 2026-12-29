@@ -18,8 +18,8 @@ const sarBank = { id: "b2", name_ar: "الراجحي", currency_code: "sar ", cu
 const legacyBank = { id: "b3", name_ar: "قديم", currency_code: null, currency: "USD" };
 const openBox = { id: "c1", name_ar: "صندوق", currency_code: null };
 
-// الحالة في البلاغ: حساب YER مع دفع SAR ⇒ يرفضه الخادم
-assert.equal(isVesselCurrencyMismatch("SAR", yerBank), true);
+// جميع الأوعية (صناديق، بنوك، ومحافظ مثل جيب) متعددة العملات فلا يوجد منع بسبب اختلاف العملة
+assert.equal(isVesselCurrencyMismatch("SAR", yerBank), false);
 assert.equal(isVesselCurrencyMismatch("YER", yerBank), false);
 assert.equal(isVesselCurrencyMismatch("sar", sarBank), false, "مقارنة غير حساسة للحالة والمسافات");
 // وعاء بلا عملة أو دفعة بلا عملة ⇒ الخادم يتسامح

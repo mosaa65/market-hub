@@ -1,9 +1,8 @@
 /**
- * عملة الحساب البنكي/المحفظة الثابتة ومطابقتها مع عملة الدفع.
+ * العملة الافتراضية/المقترحة للوعاء المالي (صندوق، بنك، أو محفظة إلكترونية).
  *
- * الصندوق النقدي متعدد العملات؛ على مستدعي هذه الدوال تجاهل عملة الصندوق. أما
- * الخادم وقاعدة البيانات فيفرضان عملة البنك/المحفظة، وتساعد هذه الدوال الواجهة
- * على اختيار وعاء مطابق أو توضيح سبب المنع قبل الإرسال.
+ * جميع الأوعية متعددة العملات وتقبل أي عملة مفعّلة في النظام؛ لا يوجد منع بسبب
+ * اختلاف عملة الدفع عن العملة الافتراضية للوعاء.
  */
 
 export interface VesselLike {
@@ -19,20 +18,18 @@ export function normalizeCurrencyCode(code: string | null | undefined): string |
   return value || null;
 }
 
-/** العملة الثابتة للحساب البنكي/المحفظة — أو null إن لم تكن محددة. */
+/** العملة الافتراضية/المقترحة للوعاء — أو null إن لم تكن محددة. */
 export function vesselCurrencyOf(vessel: VesselLike | null | undefined): string | null {
   if (!vessel) return null;
   return normalizeCurrencyCode(vessel.currency_code) ?? normalizeCurrencyCode(vessel.currency);
 }
 
-/** هل سيرفض الخادم هذه الدفعة بسبب اختلاف العملة؟ */
+/** جميع الأوعية متعددة العملات وتقبل جميع العملات المفعّلة، فلا يوجد عدم تطابق مانع. */
 export function isVesselCurrencyMismatch(
-  paymentCurrency: string | null | undefined,
-  vessel: VesselLike | null | undefined,
+  _paymentCurrency: string | null | undefined,
+  _vessel: VesselLike | null | undefined,
 ): boolean {
-  const ccy = normalizeCurrencyCode(paymentCurrency);
-  const vesselCcy = vesselCurrencyOf(vessel);
-  return Boolean(ccy && vesselCcy && ccy !== vesselCcy);
+  return false;
 }
 
 /**

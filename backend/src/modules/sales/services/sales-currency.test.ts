@@ -198,31 +198,27 @@ test("createSale in USD rejects a discount larger than the invoice subtotal", as
   assert.equal(captured.invoice, undefined);
 });
 
-test("createSale rejects a payment currency that differs from its vessel currency (item 1.5)", async () => {
-  // الصندوق بعملة USD؛ محاولة الدفع بعملة YER عبر نفس الصندوق ⇒ رفض واضح.
+test("createSale allows a payment currency that differs from its vessel default currency", async () => {
+  // جميع الأوعية (صناديق، بنوك، محافظ) متعددة العملات وتقبل جميع العملات المفعّلة.
   const { service, captured } = buildService({ vesselCurrency: "USD" });
   const cashboxId = "44444444-4444-4444-8444-444444444444";
   const customerId = "11111111-1111-4111-8111-111111111111";
-  let message = "";
-  try {
-    await service.createSale(makeSession(), {
-      warehouseId: "11111111-1111-4111-8111-111111111111",
-      customerId,
-      paymentMethod: "cash",
-      cashboxId,
-      currencyCode: "USD",
-      exchangeRate: 2650,
-      paid: 265000,
-      paymentCurrencyCode: "YER",
-      paymentExchangeRate: 1,
-      paymentOriginalAmount: 265000,
-      items: [{ quantity: 1, unitPrice: 100, taxRate: 0, name: "خدمة" }],
-    } as never);
-  } catch (e: any) {
-    message = String(e?.message ?? "");
-  }
-  assert.match(message, /لا تطابق عملة الدفع/);
-  assert.equal(captured.invoice, undefined);
+  await service.createSale(makeSession(), {
+    warehouseId: "11111111-1111-4111-8111-111111111111",
+    customerId,
+    paymentMethod: "cash",
+    cashboxId,
+    currencyCode: "USD",
+    exchangeRate: 2650,
+    paid: 265000,
+    paymentCurrencyCode: "YER",
+    paymentExchangeRate: 1,
+    paymentOriginalAmount: 265000,
+    items: [{ quantity: 1, unitPrice: 100, taxRate: 0, name: "خدمة" }],
+  } as never);
+  assert.ok(captured.invoice, "invoice created with different vessel default currency");
+  const cashLine = captured.journal.lines.find((l: any) => l.account_code === "1101");
+  assert.equal(cashLine.currency_code, "YER");
 });
 
 // ─── M2 (إصلاح C2): سطر الدفع يحمل عملته الخاصة ولا تُستبدل بعملة الفاتورة ───

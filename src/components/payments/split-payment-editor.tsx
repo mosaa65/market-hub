@@ -493,16 +493,10 @@ export function SplitPaymentEditor({
                       : method?.ledgerKind === "BANK" || method?.ledgerKind === "CARD"
                         ? (accountOptions?.banks?.[0]?.id ?? null)
                         : null;
-                  // الصندوق يحتفظ بعملة السطر الحالية؛ البنك/المحفظة يفرض عملته.
-                  const fixed = bankAccountId
-                    ? splitAccountsFor(method?.ledgerKind, accountOptions).find(
-                        (option) => option.id === bankAccountId,
-                      )?.currencyCode
-                    : null;
+                  // جميع الأوعية (صناديق، بنوك، ومحافظ) متعددة العملات: نحتفظ بعملة السطر الحالية.
                   const nextCurrency =
-                    fixed?.trim().toUpperCase() ||
                     row.currencyCode ||
-                    suggestedCurrencyFor(method, cashboxId);
+                    suggestedCurrencyFor(method, cashboxId ?? bankAccountId);
                   setLineCurrency(row.key, nextCurrency, {
                     methodId,
                     reference: "",
@@ -585,15 +579,7 @@ export function SplitPaymentEditor({
                       update(row.key, { cashboxId: accountId });
                       return;
                     }
-                    const fixed = accounts
-                      .find((account) => account.id === accountId)
-                      ?.currencyCode?.trim()
-                      .toUpperCase();
-                    if (fixed && fixed !== row.currencyCode) {
-                      setLineCurrency(row.key, fixed, { bankAccountId: accountId });
-                    } else {
-                      update(row.key, { bankAccountId: accountId });
-                    }
+                    update(row.key, { bankAccountId: accountId });
                   }}
                   aria-label={isAr ? "الحساب أو الصندوق" : "Settlement account"}
                   data-form-nav
