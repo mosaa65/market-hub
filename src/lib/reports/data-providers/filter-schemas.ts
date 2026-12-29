@@ -91,3 +91,22 @@ export const StockReconciliationFilterSchema = DateRangeFilterSchema.extend({
 });
 
 export type StockReconciliationFilters = z.infer<typeof StockReconciliationFilterSchema>;
+
+/** فلاتر تقرير حركة الموردين والأصناف. */
+export const SupplierItemMovementFilterSchema = DateRangeFilterSchema.extend({
+  supplierIds: z.array(z.string().uuid()).max(200).optional(),
+  /** مشتريات بلا مورد محدد فقط. */
+  unknownSupplierOnly: z.boolean().optional(),
+  productIds: z.array(z.string().uuid()).max(500).optional(),
+  warehouseIds: z.array(z.string().uuid()).max(100).optional(),
+  categoryIds: z.array(z.string().uuid()).max(200).optional(),
+  /** period: الموردون الذين اشترينا منهم خلال الفترة؛ all_time: كل من اشترينا منهم يومًا. */
+  linkScope: z.enum(["period", "all_time"]).optional(),
+  attribution: z.enum(["all", "exclusive", "shared"]).optional(),
+  stockState: z.enum(["all", "in_stock", "zero", "negative"]).optional(),
+  activity: z.enum(["all", "with_sales", "no_sales", "uncosted"]).optional(),
+  search: z.string().max(120).optional(),
+  forExport: z.boolean().optional(),
+});
+
+export type SupplierItemMovementFilters = z.infer<typeof SupplierItemMovementFilterSchema>;

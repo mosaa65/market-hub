@@ -44,6 +44,7 @@ export type ReportFilterSet =
   | "inventory_slow_moving"
   | "products_only"
   | "customers_only"
+  | "supplier_items"
   | "none";
 
 const PAYMENT_OPTIONS: FilterOption[] = Array.from(
@@ -179,6 +180,28 @@ function filterDefinitions(set: ReportFilterSet): FilterDefinition[] {
           label: set === "inventory_low_stock" ? "حالة الرصيد" : "تصنيف الحركة",
           type: "multi-select",
           options: statusOptionsFor(set),
+        },
+      ];
+    case "supplier_items":
+      return [
+        {
+          key: "suppliers",
+          label: "المورد",
+          type: "multi-select",
+          loadOptions: LOADERS.suppliers,
+        },
+        products,
+        {
+          key: "warehouses",
+          label: "المستودع",
+          type: "multi-select",
+          loadOptions: LOADERS.warehouses,
+        },
+        {
+          key: "categories",
+          label: "التصنيف",
+          type: "multi-select",
+          loadOptions: LOADERS.categories,
         },
       ];
     case "products_only":

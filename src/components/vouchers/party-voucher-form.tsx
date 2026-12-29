@@ -30,6 +30,11 @@ import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 
 import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
+import {
+  convertBaseToVoucherCurrency,
+  convertVoucherAmountToBase,
+  resolveVoucherCurrencyContext,
+} from "@/lib/currency/voucher-currency";
 export type PartyVoucherKind =
   "customer_receipt" | "customer_payment" | "supplier_payment" | "supplier_receipt";
 
@@ -373,23 +378,44 @@ export function PartyVoucherForm({
 
   const { settlement, setSettlement, methods, isLoading, context, methodId } = payment;
   const { baseCurrency } = useCurrencies();
-  const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCurrency, date);
-  const displayMoney = (value: number) =>
-    money(value, settlement.currencyCode || baseCurrency || FALLBACK_BASE_CURRENCY);
+  const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
+  const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCode, date);
+  const currencyCtx = resolveVoucherCurrencyContext({
+    selectedCurrencyCode: settlement.currencyCode,
+    baseCurrency: baseCode,
+    exchangeRate: effectiveRate.rate,
+    rateReady: effectiveRate.rateReady,
+  });
+  const displayMoney = (value: number) => money(value, currencyCtx.selectedCode);
+  const displayBaseMoney = (value: number) => money(value, currencyCtx.baseCode);
+
+  const convertedQuickFill =
+    quickFill && quickFill.amount > 0
+      ? convertBaseToVoucherCurrency(quickFill.amount, currencyCtx)
+      : null;
+  const convertedMaxAmount =
+    maxAmount != null && maxAmount > 0
+      ? (convertBaseToVoucherCurrency(maxAmount, currencyCtx) ?? undefined)
+      : maxAmount;
+  const enteredBaseEquivalent =
+    amountValue != null && amountValue > 0
+      ? convertVoucherAmountToBase(amountValue, currencyCtx)
+      : null;
+  const rateUnavailable = currencyCtx.isForeign && !currencyCtx.rateReady;
 
   React.useEffect(() => {
-    const nextRate = settlement.currencyCode
-      ? effectiveRate.rateReady
-        ? effectiveRate.rate
+    const nextRate = currencyCtx.isForeign
+      ? currencyCtx.rateReady
+        ? currencyCtx.rate
         : null
       : 1;
     if (settlement.exchangeRate !== nextRate) {
       setSettlement((current) => ({ ...current, exchangeRate: nextRate }));
     }
   }, [
-    effectiveRate.rate,
-    effectiveRate.rateReady,
-    settlement.currencyCode,
+    currencyCtx.isForeign,
+    currencyCtx.rate,
+    currencyCtx.rateReady,
     settlement.exchangeRate,
     setSettlement,
   ]);
@@ -411,8 +437,10 @@ export function PartyVoucherForm({
           {quickFill && quickFill.amount > 0 && !lockFinancial && (
             <button
               type="button"
+              disabled={convertedQuickFill == null}
               onClick={() => {
-                const filledAmount = Math.round(quickFill.amount * 100) / 100;
+                if (convertedQuickFill == null) return;
+                const filledAmount = Math.round(convertedQuickFill * 100) / 100;
                 onAmountChange(String(filledAmount));
                 window.requestAnimationFrame(() => {
                   amountRef.current?.focus();
@@ -420,15 +448,23 @@ export function PartyVoucherForm({
                 });
               }}
               className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold transition cursor-pointer",
+                "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold transition",
+                convertedQuickFill == null ? "cursor-not-allowed opacity-60" : "cursor-pointer",
                 copy.tone === "in"
                   ? "bg-primary/10 text-primary hover:bg-primary/15"
                   : "bg-rose-500/10 text-rose-700 hover:bg-rose-500/15 dark:text-rose-300",
               )}
+              title={
+                currencyCtx.isForeign
+                  ? `${quickFill.label}: ${displayBaseMoney(quickFill.amount)}`
+                  : undefined
+              }
             >
               {quickFill.label}
               <span className="font-mono tabular-nums [unicode-bidi:isolate]">
-                {displayMoney(quickFill.amount)}
+                {convertedQuickFill != null
+                  ? displayMoney(convertedQuickFill)
+                  : displayBaseMoney(quickFill.amount)}
               </span>
             </button>
           )}
@@ -436,8 +472,9 @@ export function PartyVoucherForm({
         <AmountInput
           ref={amountRef}
           data-form-nav
+          currency={currencyCtx.selectedCode}
           min={0.01}
-          max={maxAmount}
+          max={rateUnavailable ? undefined : convertedMaxAmount}
           value={amountValue}
           onValueChange={(v) => onAmountChange(v == null ? "" : String(v))}
           placeholder="0"
@@ -446,23 +483,55 @@ export function PartyVoucherForm({
           wordsClassName="text-[10px]"
           containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
         />
-        {amountHint}
-        {balancePreview && (amountValue ?? 0) > 0 && (
-          <div
-            className={cn(
-              "flex items-center justify-between rounded-lg px-2 py-1 text-[11px] font-semibold",
-              balancePreview.tone === "credit" &&
-                "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-              balancePreview.tone === "due" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-              balancePreview.tone === "settled" && "bg-muted text-muted-foreground",
-            )}
-          >
-            <span>{balancePreview.label}</span>
-            <span className="font-mono font-bold tabular-nums [unicode-bidi:isolate]">
-              {money(Math.abs(balancePreview.value), baseCurrency || FALLBACK_BASE_CURRENCY)}
+        {rateUnavailable && (
+          <p className="rounded-lg bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+            {effectiveRate.isLoading
+              ? `جارٍ جلب سعر صرف ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode}...`
+              : `لا يتوفر سعر صرف فعّال لعملة ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode} في هذا التاريخ.`}
+          </p>
+        )}
+        {currencyCtx.isForeign && currencyCtx.rateReady && enteredBaseEquivalent != null && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">
+            <span>المقابل بالعملة الأساسية</span>
+            <span className="font-mono font-bold text-foreground tabular-nums [unicode-bidi:isolate]">
+              {displayBaseMoney(enteredBaseEquivalent)}
             </span>
           </div>
         )}
+        {amountHint}
+        {balancePreview && (amountValue ?? 0) > 0 && (() => {
+          const absBase = Math.abs(balancePreview.value);
+          const absForeign =
+            currencyCtx.isForeign && currencyCtx.rateReady
+              ? convertBaseToVoucherCurrency(absBase, currencyCtx)
+              : null;
+          return (
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold",
+                balancePreview.tone === "credit" &&
+                  "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                balancePreview.tone === "due" &&
+                  "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                balancePreview.tone === "settled" && "bg-muted text-muted-foreground",
+              )}
+            >
+              <span>{balancePreview.label}</span>
+              <span className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 font-mono font-bold tabular-nums [unicode-bidi:isolate]">
+                {absForeign != null ? (
+                  <>
+                    <span>{displayMoney(absForeign)}</span>
+                    <span className="text-[10px] font-semibold opacity-80">
+                      ({displayBaseMoney(absBase)})
+                    </span>
+                  </>
+                ) : (
+                  <span>{displayBaseMoney(absBase)}</span>
+                )}
+              </span>
+            </div>
+          );
+        })()}
       </section>
 
       {/* ── صف طريقة الدفع ومصدرها ─────────────────────────────────── */}
@@ -554,7 +623,7 @@ export function PartyVoucherForm({
         submitLabel={submitLabel}
         submittingLabel={submittingLabel}
         isSubmitting={isSubmitting}
-        disabled={disabled}
+        disabled={disabled || rateUnavailable}
         tone={copy.tone}
         submitIcon={
           submitIcon ??
