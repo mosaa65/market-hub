@@ -107,8 +107,13 @@ check("الأساسي لا يُخفى", scoped.balance === true);
 const customerDefaults = defaultStatementColumnVisibility("customer");
 check("افتراضي المتبقي مخفي للعميل", customerDefaults.remainingAmount === false);
 check(
-  "الافتراضي: المدين والدائن والرصيد والعملة",
-  customerDefaults.debit && customerDefaults.credit && customerDefaults.balance && customerDefaults.currency,
+  "الافتراضي: المدين والدائن والرصيد ظاهرون، والمخزن والأصناف والعملة مخفية",
+  customerDefaults.debit &&
+    customerDefaults.credit &&
+    customerDefaults.balance &&
+    !customerDefaults.currency &&
+    !customerDefaults.warehouse &&
+    !customerDefaults.itemsSummary,
 );
 check(
   "الخزينة افتراضية للصندوق فقط",

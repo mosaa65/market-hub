@@ -5,7 +5,7 @@ const STORAGE_KEY = "market_hub_reports_preferences_v1";
 const EVENT_NAME = "market_hub_reports_preferences_changed";
 
 export interface ReportPreferences {
-  version: 1;
+  version: 1 | 2;
   reportType: ReportType;
   entityType: StatementEntityType;
   entityId: string;
@@ -17,7 +17,7 @@ export interface ReportPreferences {
 }
 
 export const DEFAULT_REPORT_PREFERENCES: ReportPreferences = {
-  version: 1,
+  version: 2,
   reportType: DEFAULT_REPORT_TYPE,
   entityType: "customer",
   entityId: "",
@@ -33,10 +33,11 @@ function normalize(raw: unknown): ReportPreferences {
   const value = raw as Partial<ReportPreferences>;
   const entityType =
     value.entityType === "supplier" || value.entityType === "cash" ? value.entityType : "customer";
+  const prevVersion = typeof value.version === "number" ? value.version : 1;
   return {
     ...DEFAULT_REPORT_PREFERENCES,
     ...value,
-    version: 1,
+    version: 2,
     entityType,
     reportType:
       typeof value.reportType === "string" ? (value.reportType as ReportType) : DEFAULT_REPORT_TYPE,
@@ -46,7 +47,9 @@ function normalize(raw: unknown): ReportPreferences {
     preset: typeof value.preset === "string" ? value.preset : "all",
     includeZeroRows: value.includeZeroRows === true,
     visibleColumns:
-      value.visibleColumns && typeof value.visibleColumns === "object" ? value.visibleColumns : {},
+      prevVersion >= 2 && value.visibleColumns && typeof value.visibleColumns === "object"
+        ? value.visibleColumns
+        : {},
   };
 }
 
