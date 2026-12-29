@@ -24,6 +24,11 @@ import {
   Loader2,
   CalendarClock,
   TrendingDown,
+  Check,
+  CheckCheck,
+  Clock,
+  BellOff,
+  RotateCcw,
 } from "lucide-react";
 import { PeriodControl } from "@/components/ui/period-control";
 import {
@@ -33,6 +38,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useAuth } from "@/lib/auth";
 import { dateKey } from "@/components/dashboard/dashboard-period";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
@@ -54,6 +66,21 @@ import {
   matchesAlertTab,
   normalizeAlertDay,
 } from "@/lib/notifications/alert-filters";
+import {
+  type AlertVisibilityView,
+  type SnoozePreset,
+  computeAlertStateCounts,
+  getAlertSnoozeUntil,
+  isAlertRead,
+  loadAlertState,
+  markAlertRead,
+  markAlertUnread,
+  markAllAlertsRead,
+  matchesAlertVisibilityView,
+  saveAlertState,
+  snoozeAlert,
+  unsnoozeAlert,
+} from "@/lib/notifications/alert-state";
 
 const NOTIFICATION_TABS: readonly NotificationsTab[] = [
   "all",
@@ -112,9 +139,31 @@ interface AlertItem {
   overLimit?: boolean;
 }
 
+const SNOOZE_OPTIONS: Array<{ preset: SnoozePreset; ar: string; en: string }> = [
+  { preset: "24h", ar: "24 ساعة", en: "24 hours" },
+  { preset: "3d", ar: "3 أيام", en: "3 days" },
+  { preset: "7d", ar: "أسبوع (7 أيام)", en: "1 week (7 days)" },
+];
+
+function formatSnoozeUntil(iso: string, isAr: boolean): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString(isAr ? "ar-EG" : "en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso.slice(0, 16).replace("T", " ");
+  }
+}
+
 function NotificationsPage() {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
+  const { user } = useAuth();
   const { tab: initialTab } = Route.useSearch();
   const [activeTab, setActiveTab] = useState<NotificationsTab>(initialTab ?? "all");
   // الانتقال من تلميح الجرس أثناء فتح الصفحة يغيّر التبويب مباشرة.
@@ -125,6 +174,30 @@ function NotificationsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [period, setPeriod] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const [limitFilter, setLimitFilter] = useState<AlertLimitFilter>("all");
+  const [visibilityView, setVisibilityView] = useState<AlertVisibilityView>("active");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [alertState, setAlertState] = useState(() =>
+    typeof window !== "undefined" ? loadAlertState(window.localStorage, user?.id) : loadAlertState(null),
+  );
+
+  // تحميل حالة القراءة والتأجيل الخاصة بالمستخدم الحالي عند تغيّر الحساب.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setAlertState(loadAlertState(window.localStorage, user?.id));
+  }, [user?.id]);
+
+  // حفظ أي تغيير مباشرة في التخزين المحلي المرتبط بالمستخدم.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    saveAlertState(window.localStorage, user?.id, alertState);
+  }, [alertState, user?.id]);
+
+  // إعادة التقييم دوريًا لإعادة إظهار التنبيهات التي انتهت فترة تأجيلها.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const backupHealth = useBackupHealth();
 
   // Ultra-fast cached React Query with 60s stale time
@@ -262,8 +335,8 @@ function NotificationsPage() {
     return backupAlert ? [backupAlert, ...queryAlerts] : queryAlerts;
   }, [backupHealth, queryAlerts, isAr]);
 
-  // تطبيق الفترة والحدود والبحث قبل حساب العدّادات والبطاقات لتنعكس فورًا على المؤشرات.
-  const scopedAlerts = useMemo(() => {
+  // تطبيق الفترة والحدود والبحث أولًا لحساب عدّادات القراءة والتأجيل.
+  const baseScopedAlerts = useMemo(() => {
     return alerts.filter(
       (alert) =>
         matchesAlertPeriod(alert, period) &&
@@ -272,18 +345,70 @@ function NotificationsPage() {
     );
   }, [alerts, period, limitFilter, searchQuery]);
 
+  const stateCounts = useMemo(
+    () =>
+      computeAlertStateCounts(
+        baseScopedAlerts.map((a) => a.id),
+        alertState,
+        nowMs,
+      ),
+    [baseScopedAlerts, alertState, nowMs],
+  );
+
+  // ثم تطبيق وضع العرض (نشطة / غير مقروءة / مؤجّلة / الكل) لتنعكس الأرقام في البطاقات والتبويبات.
+  const scopedAlerts = useMemo(() => {
+    return baseScopedAlerts.filter((alert) =>
+      matchesAlertVisibilityView(alert.id, alertState, visibilityView, nowMs),
+    );
+  }, [baseScopedAlerts, alertState, visibilityView, nowMs]);
+
   const counts = useMemo(() => computeAlertCounts(scopedAlerts), [scopedAlerts]);
 
   const filteredAlerts = useMemo(() => {
     return scopedAlerts.filter((alert) => matchesAlertTab(alert, activeTab));
   }, [scopedAlerts, activeTab]);
 
+  const unreadFilteredIds = useMemo(
+    () => filteredAlerts.filter((a) => !isAlertRead(alertState, a.id)).map((a) => a.id),
+    [filteredAlerts, alertState],
+  );
+
+  const handleToggleRead = (id: string) => {
+    const read = isAlertRead(alertState, id);
+    setAlertState((prev) => (read ? markAlertUnread(prev, id) : markAlertRead(prev, id)));
+  };
+
+  const handleMarkAllRead = () => {
+    if (unreadFilteredIds.length === 0) return;
+    setAlertState((prev) => markAllAlertsRead(prev, unreadFilteredIds));
+    toast.success(
+      isAr
+        ? `تم تحديد ${num(unreadFilteredIds.length)} تنبيه كمقروء`
+        : `Marked ${num(unreadFilteredIds.length)} alert(s) as read`,
+    );
+  };
+
+  const handleSnooze = (id: string, preset: SnoozePreset, label: string) => {
+    const now = Date.now();
+    setNowMs(now);
+    setAlertState((prev) => snoozeAlert(prev, id, preset, now));
+    toast.success(isAr ? `تم تأجيل التنبيه لمدة ${label}` : `Alert snoozed for ${label}`);
+  };
+
+  const handleUnsnooze = (id: string) => {
+    setAlertState((prev) => unsnoozeAlert(prev, id));
+    toast.success(isAr ? "تم إلغاء تأجيل التنبيه" : "Alert unsnoozed");
+  };
+
   const hasPeriodFilter = Boolean(period.from || period.to);
-  const hasExtraFilters = Boolean(hasPeriodFilter || limitFilter !== "all" || searchQuery.trim());
+  const hasExtraFilters = Boolean(
+    hasPeriodFilter || limitFilter !== "all" || searchQuery.trim() || visibilityView !== "active",
+  );
   const resetFilters = () => {
     setPeriod({ from: "", to: "" });
     setLimitFilter("all");
     setSearchQuery("");
+    setVisibilityView("active");
   };
 
   return (
@@ -532,6 +657,40 @@ function NotificationsPage() {
                 ))}
               </SelectContent>
             </Select>
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border/70 bg-surface-2/50 p-1">
+              {(
+                [
+                  { key: "active", ar: "النشطة", en: "Active", count: stateCounts.active },
+                  { key: "unread", ar: "غير مقروءة", en: "Unread", count: stateCounts.unread },
+                  { key: "snoozed", ar: "المؤجّلة", en: "Snoozed", count: stateCounts.snoozed },
+                  { key: "all", ar: "الكل", en: "All", count: baseScopedAlerts.length },
+                ] as Array<{ key: AlertVisibilityView; ar: string; en: string; count: number }>
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setVisibilityView(item.key)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    visibilityView === item.key
+                      ? "bg-card text-foreground shadow-xs border border-border/60"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span>{isAr ? item.ar : item.en}</span>
+                  <span className="font-mono text-[10px] opacity-80">{num(item.count)}</span>
+                </button>
+              ))}
+            </div>
+            {unreadFilteredIds.length > 0 && visibilityView !== "snoozed" && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-surface-2 transition"
+              >
+                <CheckCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>{isAr ? "تحديد الكل كمقروء" : "Mark all read"}</span>
+              </button>
+            )}
             {hasExtraFilters && (
               <button
                 type="button"
@@ -582,9 +741,17 @@ function NotificationsPage() {
                       ? isAr
                         ? `لا توجد تنبيهات بآخر حركة ضمن الفترة (${toSystemDigits(period.from || "...")} — ${toSystemDigits(period.to || "...")}).`
                         : `No alerts have activity within (${period.from || "..."} — ${period.to || "..."}).`
-                      : isAr
-                        ? "جرّب تعديل عوامل التصفية أو مسح البحث لعرض جميع التنبيهات."
-                        : "Try adjusting the filters or clearing search to view all alerts."
+                      : visibilityView === "snoozed"
+                        ? isAr
+                          ? "لا توجد تنبيهات مؤجّلة حاليًا."
+                          : "No alerts are currently snoozed."
+                        : visibilityView === "unread"
+                          ? isAr
+                            ? "رائع! تمت مراجعة جميع التنبيهات الحالية."
+                            : "All current alerts have been reviewed."
+                          : isAr
+                            ? "جرّب تعديل عوامل التصفية أو مسح البحث لعرض جميع التنبيهات."
+                            : "Try adjusting the filters or clearing search to view all alerts."
                     : isAr
                       ? "كافة مؤشرات المخزون والذمم والنسخ الاحتياطي ضمن الحدود المستقرة."
                       : "All indicators are operating within normal limits."}
@@ -605,6 +772,9 @@ function NotificationsPage() {
                   const isDanger = alert.severity === "danger";
                   const isWarn = alert.severity === "warn";
                   const isBackup = alert.kind === "backup_due";
+                  const isRead = isAlertRead(alertState, alert.id);
+                  const snoozeUntil = getAlertSnoozeUntil(alertState, alert.id, nowMs);
+                  const isSnoozed = snoozeUntil !== null;
 
                   return (
                     <div
@@ -612,7 +782,9 @@ function NotificationsPage() {
                       className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 transition-all duration-150 ${
                         isBackup
                           ? "bg-amber-500/5 hover:bg-amber-500/10 border-s-4 border-s-amber-500"
-                          : "hover:bg-surface-2/50"
+                          : isRead
+                            ? "bg-muted/20 hover:bg-surface-2/50 opacity-80"
+                            : "hover:bg-surface-2/50"
                       }`}
                     >
                       <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -688,21 +860,115 @@ function NotificationsPage() {
                           <p className="text-xs text-muted-foreground leading-relaxed">
                             {alert.sub}
                           </p>
-                          {alert.date && (
-                            <p className="text-[10px] text-muted-foreground/80">
-                              {isAr ? "آخر حركة: " : "Last activity: "}
-                              {toSystemDigits(alert.date)}
-                            </p>
-                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {alert.date && (
+                              <span className="text-[10px] text-muted-foreground/80">
+                                {isAr ? "آخر حركة: " : "Last activity: "}
+                                {toSystemDigits(alert.date)}
+                              </span>
+                            )}
+                            {isRead && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                <Check className="size-2.5" />
+                                {isAr ? "تمت المراجعة" : "Reviewed"}
+                              </span>
+                            )}
+                            {isSnoozed && snoozeUntil && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                <Clock className="size-2.5" />
+                                {isAr
+                                  ? `مؤجّل حتى ${toSystemDigits(formatSnoozeUntil(snoozeUntil, true))}`
+                                  : `Snoozed until ${formatSnoozeUntil(snoozeUntil, false)}`}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      {/* Right side: Amount Meta & Action Button */}
-                      <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
+                      {/* Right side: Amount Meta, State Controls & Action Button */}
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
                         {alert.meta && (
                           <span className="font-mono font-bold text-xs sm:text-sm text-foreground bg-surface-2 px-2.5 py-1 rounded-xl border border-border/70">
                             {alert.meta}
                           </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRead(alert.id)}
+                          title={
+                            isRead
+                              ? isAr
+                                ? "إلغاء التحديد كمقروء"
+                                : "Mark as unread"
+                              : isAr
+                                ? "تحديد كمقروء"
+                                : "Mark as read"
+                          }
+                          aria-label={
+                            isRead
+                              ? isAr
+                                ? "إلغاء التحديد كمقروء"
+                                : "Mark as unread"
+                              : isAr
+                                ? "تحديد كمقروء"
+                                : "Mark as read"
+                          }
+                          className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition ${
+                            isRead
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
+                              : "border-border/80 bg-surface text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                          }`}
+                        >
+                          <Check className="size-3.5" />
+                          <span className="hidden md:inline">
+                            {isRead ? (isAr ? "مقروء" : "Read") : isAr ? "مراجعة" : "Review"}
+                          </span>
+                        </button>
+
+                        {isSnoozed ? (
+                          <button
+                            type="button"
+                            onClick={() => handleUnsnooze(alert.id)}
+                            title={isAr ? "إلغاء التأجيل" : "Unsnooze"}
+                            aria-label={isAr ? "إلغاء التأجيل" : "Unsnooze"}
+                            className="inline-flex h-8 items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition"
+                          >
+                            <RotateCcw className="size-3.5" />
+                            <span className="hidden md:inline">
+                              {isAr ? "إظهار" : "Unsnooze"}
+                            </span>
+                          </button>
+                        ) : (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                title={isAr ? "تأجيل التنبيه" : "Snooze alert"}
+                                aria-label={isAr ? "تأجيل التنبيه" : "Snooze alert"}
+                                className="inline-flex h-8 items-center gap-1 rounded-xl border border-border/80 bg-surface px-2.5 text-[11px] font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
+                              >
+                                <BellOff className="size-3.5" />
+                                <span className="hidden md:inline">
+                                  {isAr ? "تأجيل" : "Snooze"}
+                                </span>
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-[150px]">
+                              {SNOOZE_OPTIONS.map((opt) => (
+                                <DropdownMenuItem
+                                  key={opt.preset}
+                                  onSelect={() =>
+                                    handleSnooze(alert.id, opt.preset, isAr ? opt.ar : opt.en)
+                                  }
+                                  className="text-xs gap-2"
+                                >
+                                  <Clock className="size-3.5 text-muted-foreground" />
+                                  <span>{isAr ? opt.ar : opt.en}</span>
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         )}
 
                         {isBackup ? (
