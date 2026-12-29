@@ -173,8 +173,16 @@ export function GroupedRankingTemplate({
       kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
       exportPayload={exportPayload}
       toolbar={{
-        filterSet: isPurchasesReport(definition) ? "purchases" : "sales",
-        searchPlaceholder: "بحث بالاسم...",
+        filterSet:
+          definition.id === "rep-sales-customer"
+            ? "sales_by_customer"
+            : isPurchasesReport(definition)
+              ? "purchases"
+              : "sales",
+        searchPlaceholder:
+          definition.id === "rep-sales-customer"
+            ? "ابحث باسم العميل أو رقم الهاتف..."
+            : "بحث بالاسم...",
         loading,
         columns: computedColumns,
         columnVisibility,

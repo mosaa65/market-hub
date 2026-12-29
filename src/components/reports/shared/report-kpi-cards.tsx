@@ -10,6 +10,8 @@ import {
   TicketPercent,
   Activity,
   TrendingUp,
+  Users,
+  RotateCcw,
   Wallet,
 } from "lucide-react";
 import { DashboardStatCard } from "@/components/dashboard/dashboard-sections";
@@ -20,7 +22,15 @@ import type { ReportDefinition } from "@/lib/reports/types";
 import { useReportKpis } from "./use-report-kpis";
 
 const KPI_ICONS: Record<string, React.ReactNode> = {
+  customerCount: <Users />,
   netSales: <Coins />,
+  netSalesAfterReturns: <Coins />,
+  paidAmount: <Wallet />,
+  remainingAmount: <Coins />,
+  collectionRate: <BadgePercent />,
+  averageInvoice: <FileText />,
+  salesReturns: <RotateCcw />,
+  grossMarginAfterReturns: <TrendingUp />,
   netPurchases: <Coins />,
   invoiceCount: <FileText />,
   itemDiscounts: <TicketPercent />,

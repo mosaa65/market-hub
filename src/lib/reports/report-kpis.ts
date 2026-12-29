@@ -126,8 +126,52 @@ const SUPPLIERS: KpiSpec[] = [
   ...PURCHASES,
 ];
 
+const CUSTOMER_SALES: KpiSpec[] = [
+  { key: "customerCount", label: "عدد العملاء", kind: "count", tone: "sky", higherIsBetter: true },
+  { key: "invoiceCount", label: "عدد الفواتير", kind: "count", tone: "primary", higherIsBetter: true },
+  {
+    key: "netSalesAfterReturns",
+    label: "الصافي بعد المرتجع",
+    kind: "money",
+    tone: "primary",
+    higherIsBetter: true,
+  },
+  { key: "paidAmount", label: "المحصّل", kind: "money", tone: "emerald", higherIsBetter: true },
+  { key: "remainingAmount", label: "المتبقي", kind: "money", tone: "rose", higherIsBetter: false },
+  {
+    key: "collectionRate",
+    label: "نسبة التحصيل",
+    kind: "percent",
+    tone: "violet",
+    higherIsBetter: true,
+  },
+  {
+    key: "averageInvoice",
+    label: "متوسط الفاتورة",
+    kind: "money",
+    tone: "sky",
+    higherIsBetter: true,
+  },
+  {
+    key: "salesReturns",
+    label: "المرتجعات",
+    kind: "money",
+    tone: "amber",
+    higherIsBetter: false,
+  },
+  {
+    key: "grossMarginAfterReturns",
+    label: "مجمل الربح",
+    kind: "money",
+    tone: "emerald",
+    higherIsBetter: true,
+    requiresCost: true,
+  },
+];
+
 const SPECS = {
   sales: SALES,
+  customer_sales: CUSTOMER_SALES,
   purchases: PURCHASES,
   customers: CUSTOMERS,
   suppliers: SUPPLIERS,
@@ -137,13 +181,17 @@ export type ReportKpiDomain = keyof typeof SPECS;
 
 /** مصدر الإجماليات في الخادم لكل مجال بطاقات. */
 export function kpiSource(domain: ReportKpiDomain): "sales" | "purchases" {
-  return domain === "sales" || domain === "customers" ? "sales" : "purchases";
+  return domain === "sales" || domain === "customer_sales" || domain === "customers"
+    ? "sales"
+    : "purchases";
 }
 
 export function reportKpiDomain(definition: {
+  id?: string;
   domain?: string;
   dataProviderId?: string;
 }): ReportKpiDomain | null {
+  if (definition.id === "rep-sales-customer") return "customer_sales";
   if (definition.domain === "suppliers") return "suppliers";
   if (definition.dataProviderId === "dp-purchase-register" || definition.domain === "purchases") {
     return "purchases";

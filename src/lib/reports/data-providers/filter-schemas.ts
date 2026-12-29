@@ -33,6 +33,11 @@ export const SalesRegisterFilterSchema = DateRangeFilterSchema.extend({
   branchIds: z.array(z.string().uuid()).optional(),
   warehouseId: z.string().uuid().optional(),
   warehouseIds: z.array(z.string().uuid()).optional(),
+  collectionStatus: z
+    .enum(["all", "has_remaining", "settled", "partial", "unpaid", "has_returns"])
+    .optional(),
+  excludeWalkIn: z.boolean().optional(),
+  minNetSales: z.number().min(0).optional(),
   search: z.string().optional(),
 });
 
