@@ -24,3 +24,7 @@ export {
   executeStockReconciliationReport,
   executeStockReconciliationDetail,
 } from "./execution/stock-reconciliation.functions";
+export {
+  executeSupplierItemMovementReport,
+  executeSupplierItemMovementDetail,
+} from "./execution/supplier-item-movement.functions";

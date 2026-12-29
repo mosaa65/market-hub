@@ -13,6 +13,7 @@ export type ReportViewTemplateType =
   | "grouped_ranking"
   | "movement_statement"
   | "stock_reconciliation"
+  | "supplier_item_movement"
   | "summary"
   | "comparison"
   | "status_exceptions";
