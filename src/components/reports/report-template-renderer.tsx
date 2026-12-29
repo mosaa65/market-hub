@@ -5,6 +5,7 @@ import { GroupedRankingTemplate } from "./templates/grouped-ranking-template";
 import { ChartReportTemplate } from "./templates/chart-report-template";
 import { MovementStatementTemplate } from "./templates/movement-statement-template";
 import { StockReconciliationTemplate } from "./templates/stock-reconciliation-template";
+import { SupplierItemMovementTemplate } from "./templates/supplier-item-movement-template";
 import { ExceptionsTemplate } from "./templates/exceptions-template";
 import { DailySummaryTemplate } from "./templates/daily-summary-template";
 import { PeriodComparisonTemplate } from "./templates/period-comparison-template";
@@ -59,6 +60,9 @@ export function ReportTemplateRenderer({ definition }: ReportTemplateRendererPro
   // القوالب الخاصة لها عارض واحد بلا رسم بياني.
   if (definition.viewTemplate === "stock_reconciliation") {
     return <StockReconciliationTemplate definition={definition} />;
+  }
+  if (definition.viewTemplate === "supplier_item_movement") {
+    return <SupplierItemMovementTemplate definition={definition} />;
   }
   if (definition.viewTemplate === "movement_statement") {
     return <MovementStatementTemplate definition={definition} />;
