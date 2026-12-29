@@ -161,7 +161,9 @@ BEGIN
     );
 
     -- (2) التعبئة التاريخية بلا إطلاق زنادات الترحيل/التعديل
-    PERFORM set_config('session_replication_role', 'replica', true);
+    -- Supabase السحابي يمنع session_replication_role (صلاحية superuser)،
+    -- لذا نعطّل زنادات المستخدم مؤقتًا بـ ALTER TABLE (مسموح لمالك الجداول).
+    EXECUTE format('ALTER TABLE public.%I DISABLE TRIGGER USER', v_table);
     EXECUTE format(
       'UPDATE public.%1$I t
           SET cashbox_id = r.cashbox_id,
@@ -186,7 +188,7 @@ BEGIN
       replace(v_cond, 'paid', 'x.paid')
     );
     GET DIAGNOSTICS v_count = ROW_COUNT;
-    PERFORM set_config('session_replication_role', 'origin', true);
+    EXECUTE format('ALTER TABLE public.%I ENABLE TRIGGER USER', v_table);
     RAISE NOTICE 'إسناد الأوعية: % — أُسند % صفًا إلى وعائه الحقيقي', v_table, v_count;
   END LOOP;
 END $$;
