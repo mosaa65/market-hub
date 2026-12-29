@@ -9,6 +9,7 @@ import { formatFormalDateTime, formatSystemNumber } from "@/lib/format-preferenc
 import type { SettlementStatus } from "./details";
 import { paymentMethodLabel as cataloguePaymentMethodLabel } from "@/lib/payments/payment-methods";
 import { kindLabel } from "./engine";
+import { formatStatementDescriptionText } from "./format-description";
 import type {
   StatementColumn,
   StatementDirection,
@@ -90,7 +91,7 @@ export function cellValue(
     case "kind":
       return kindLabel(row.kind, entityType, lang);
     case "description":
-      return row.description ?? "—";
+      return formatStatementDescriptionText(row, entityType, lang);
     case "debit":
       return fmtOrDash(row.debit);
     case "credit":
