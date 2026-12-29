@@ -185,6 +185,7 @@ export const VALUATION_SOURCE_LABELS: Record<string, string> = {
 
 /** قاموس كل عمود معروف بمفتاحه في السجل. */
 export const REPORT_VALUE_LABELS_BY_KEY: Record<string, Record<string, string>> = {
+  attribution: { exclusive: "حصري", shared: "مشترك بين موردين" },
   status: INVOICE_STATUS_LABELS,
   stock_status: STOCK_STATUS_LABELS,
   invoice_status: INVOICE_STATUS_LABELS,

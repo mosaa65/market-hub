@@ -230,6 +230,7 @@ check(
     "rep-customers-inactive",
     "rep-customers-late-payers",
     "rep-suppliers-payables",
+    "rep-suppliers-item-movement",
   ].every((id) => childReportIds.includes(id)) && !childReportIds.includes("rep-sales-branch"),
 );
 const children = getSidebarChildren();
