@@ -1,14 +1,31 @@
 /**
- * /treasury — الصناديق والخزينة: الأوعية المالية (صناديق، حسابات بنكية، محافظ)
- * وسجل ما دخل وخرج من كل وعاء، مع اختصارات السندات المعتمدة في النظام:
- * سند قبض عميل، سند صرف مورد، مصروف، وسند تحويل مالي بين الأوعية.
+ * /treasury — الصناديق والخزينة.
+ *
+ * ثلاثة تبويبات فوق شريط الأرصدة الرسمية:
+ *   - السجل: كل ما دخل وخرج من الأوعية من دفتر الأستاذ، يُجلب من الخادم
+ *     بصفحات من 50 سطراً مع بحث وفلاتر (الوعاء، نوعه، العملة، المصدر،
+ *     الاتجاه، الفترة). الإجماليات من ملخص خادمي على كامل السطور المطابقة.
+ *   - الأوعية: رصيد كل صندوق/بنك/محفظة بكل عملة يحملها (Y11) ونشاطه.
+ *   - العملات: رصيد كل عملة وتوزيعه على الأوعية.
+ *
+ * تحديث لحظي: أي قيد جديد أو معدّل (قبض، صرف، تحويل، بيع نقدي…) من أي
+ * جهاز يبطل الكاش فيعاد الجلب بهدوء مع إبقاء البيانات الظاهرة.
  */
 
 import { createFileRoute, useNavigate, useRouterState, Outlet } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Wallet, Building2, CreditCard, FileSpreadsheet, Eye, ArrowLeftRight } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Coins,
+  Eye,
+  FileSpreadsheet,
+  ListOrdered,
+  Vault,
+} from "lucide-react";
 
 import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
 import { PartyPicker } from "@/components/commerce/party-picker";
@@ -16,16 +33,26 @@ import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-col
 import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { TreasuryTransferDialog } from "@/components/treasury/treasury-transfer-dialog";
-import { TreasurySourceWarning } from "@/components/treasury/treasury-source-warning";
 import type { VoucherVesselPreset } from "@/components/vouchers/party-voucher-form";
 import { supabase } from "@/integrations/supabase/client";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { TreasuryOverview } from "@/components/treasury/treasury-overview";
+import { useCurrencies } from "@/hooks/use-currencies";
+import {
+  TreasuryOverview,
+  type TreasuryCurrencyBalance,
+} from "@/components/treasury/treasury-overview";
+import {
+  TreasuryCurrenciesBoard,
+  TreasuryVesselsBoard,
+  vesselTypeLabel,
+  type TreasuryBoardVessel,
+} from "@/components/treasury/treasury-boards";
+import { CurrencyBadge, SourceGroupIcon, VesselDot } from "@/components/treasury/treasury-visuals";
 import { RecordsView } from "@/components/ui/records-view";
 import {
   TableToolbar,
@@ -33,6 +60,8 @@ import {
   type FilterValues,
   type SortOption,
 } from "@/components/ui/table-toolbar";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { RecordsColumnPicker } from "@/components/ui/records-column-picker";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
@@ -48,30 +77,37 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  loadCashStatement,
-  CASH_ENTITY_ID,
-  treasuryEntityId,
-} from "@/lib/statements/adapters/cash";
-import { kindLabel } from "@/lib/statements/engine";
-import type { StatementEntryKind } from "@/lib/statements/types";
-import { formatSystemNumber } from "@/lib/format-preferences";
+import { treasuryEntityId } from "@/lib/statements/adapters/cash";
 import { money } from "@/lib/format";
-import { paymentMethodLabel } from "@/lib/payments/payment-methods";
-import { toDateKey, todayKey } from "@/lib/time/business-date";
-import { currencyBalanceEntries } from "@/lib/treasury/currency-balances";
+import { journalSourceLabel } from "@/lib/accounting/journal-source-labels";
+import { decodeMultiValue, encodeMultiValue } from "@/lib/records/multi-value";
 import {
   groupLedgerByVessel,
   ledgerCurrencyTotals,
-  reconcileVessel,
   vesselInBranch,
   type LedgerVesselSummary,
-  type VesselReconciliation,
 } from "@/lib/treasury/ledger-reconciliation";
 import {
   useVesselLedgerBalances,
   VESSEL_LEDGER_BALANCES_KEY,
 } from "@/hooks/use-vessel-ledger-balances";
+import {
+  fetchTreasuryRegisterPage,
+  fetchTreasuryRegisterSummary,
+  rawVesselId,
+  registerRowEntityId,
+  sourceGroupLabel,
+  TREASURY_REGISTER_KEY,
+  TREASURY_REGISTER_PAGE_SIZE,
+  TREASURY_SOURCE_GROUPS,
+  type TreasuryDirection,
+  type TreasuryRegisterParams,
+  type TreasuryRegisterRow,
+  type TreasurySort,
+  type TreasurySourceGroup,
+  type TreasuryVesselFlow,
+  type TreasuryVesselType,
+} from "@/lib/treasury/register-api";
 
 export const Route = createFileRoute("/_app/treasury")({
   head: () => ({
@@ -101,37 +137,31 @@ function TreasuryRouteWrapper() {
   return <TreasuryRegistersPage />;
 }
 
-/** حركة نقدية مع بيانات الوعاء الفعلي للعرض والبحث. */
-export interface TreasuryMovementRow {
-  id: string;
-  occurredAt: string;
-  dateOnly: string;
-  kind: string;
-  kindText: string;
-  /** رقم المستند الموحد (RCV-/SPV-/TRF-...). فارغ إن لم يُرقَّم المصدر. */
-  reference: string;
-  /** نوع المستند المصدر (customer_payment, treasury_transfer...). */
-  referenceType: string;
-  description: string;
-  party: string;
-  vesselId: string;
-  vesselType: "cashbox" | "bank" | "wallet" | "unassigned";
-  vesselName: string;
-  paymentMethod: string;
-  currencyCode: string | null;
-  exchangeRate: number | null;
-  originalAmount: number | null;
-  debit: number;
-  credit: number;
+type TreasuryTab = "register" | "vessels" | "currencies";
+
+/** يؤخر قيمة البحث حتى يتوقف المستخدم عن الكتابة (لا طلب لكل حرف). */
+function useDebounced<T>(value: T, delay = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
 }
+
+const REALTIME_TABLES = [
+  "journal_entries",
+  "journal_lines",
+  "cashboxes",
+  "company_bank_accounts",
+] as const;
 
 export function TreasuryRegistersPage() {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
   const navigate = useNavigate();
-  const { currencySymbol, currencyCode: baseCurrencyCode } = useCompanyCurrency();
+  const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
 
-  // جلب الصناديق والحسابات البنكية والمحافظ
   const { cashboxes, activeCashboxes, isLoading: loadingCashboxes } = useCashboxes();
   const {
     accounts: allBankAndWalletAccounts,
@@ -139,63 +169,83 @@ export function TreasuryRegistersPage() {
     wallets,
     isLoading: loadingBanks,
   } = useCompanyBankAccounts();
+  const { currencies: systemCurrencies } = useCurrencies();
 
-  // فلاتر وبحث وسجلات
+  const [tab, setTab] = useState<TreasuryTab>("register");
   const [query, setQuery] = useState("");
+  const search = useDebounced(query.trim(), 300);
   const [filters, setFilters] = useState<FilterValues>({});
-  const [sortKey, setSortKey] = useState<string>("date_desc");
-  const [selectedVesselFilter, setSelectedVesselFilter] = useState<string>("all");
+  const [direction, setDirection] = useState<TreasuryDirection>("all");
+  const [sortKey, setSortKey] = useState<TreasurySort>("date_desc");
+  /** الوعاء الذي تُسجَّل عليه السندات الجديدة (اختيار صريح من تبويب الأوعية). */
+  const [presetVesselId, setPresetVesselId] = useState<string | null>(null);
   /** E9: فلتر الفرع (بُعد تقارير، D9). الأوعية بلا فرع مشتركة وتظهر دائماً. */
   const [branchFilter, setBranchFilter] = useState<string>("all");
   const [viewMode, setViewMode] = usePersistedViewMode("treasury-registers", "table");
   const colVis = useColumnVisibility("treasury-registers", TREASURY_REGISTERS_COLUMNS);
-  const [selectedMovement, setSelectedMovement] = useState<TreasuryMovementRow | null>(null);
+  const [selectedRow, setSelectedRow] = useState<TreasuryRegisterRow | null>(null);
 
-  // استعلام كشف الخزينة الموحد الشامل
-  const {
-    data: rawTreasuryData,
-    isLoading: loadingMovements,
-    isFetching,
-    error: treasuryLoadError,
-    refetch,
-  } = useQuery({
-    queryKey: ["treasury-registers-full", lang],
-    queryFn: () => loadCashStatement(lang, CASH_ENTITY_ID),
-    staleTime: 30_000,
-  });
+  const base = (baseCurrencyCode || "YER").toUpperCase();
 
-  // تحديث لحظي لسجل الخزينة: أي قبض أو صرف أو تحويل أو مصروف أو فاتورة
-  // نقدية أو مسحوبات من أي جهاز تُعيد قراءة الكشف الموحد.
-  useRealtimeInvalidate(
-    "treasury",
-    [
-      "customer_payments",
-      "supplier_payments",
-      "supplier_ledger",
-      "treasury_vouchers",
-      "expense_entries",
-      "owner_drawings",
-      "sales_invoices",
-      "purchase_invoices",
-      "cashboxes",
-      "company_bank_accounts",
+  /* ─── الأوعية (للفلاتر والتبويبات والسندات) ─── */
+  const vessels = useMemo(
+    () => [
+      ...activeCashboxes.map((box) => ({
+        vId: treasuryEntityId("cashbox", box.id),
+        kind: "cashbox" as const,
+        id: box.id,
+        name: isRtl ? box.name_ar : box.name_en || box.name_ar,
+        code: box.code,
+        accountId: box.account_id ?? null,
+        isDefault: box.is_default,
+        branchId: box.branch_id ?? null,
+        brandKey: null as string | null,
+        currencyCode: box.currency_code ?? null,
+      })),
+      ...banks.map((acc) => ({
+        vId: treasuryEntityId("account", acc.id),
+        kind: "bank" as const,
+        id: acc.id,
+        name: isRtl ? acc.name_ar : acc.name_en || acc.name_ar,
+        code: acc.account?.code ?? acc.bank_name ?? "",
+        accountId: acc.account_id ?? null,
+        isDefault: acc.is_default,
+        branchId: acc.branch_id ?? null,
+        brandKey: acc.brand_key ?? null,
+        currencyCode: acc.currency_code ?? acc.currency ?? null,
+      })),
+      ...wallets.map((w) => ({
+        vId: treasuryEntityId("account", w.id),
+        kind: "wallet" as const,
+        id: w.id,
+        name: isRtl ? w.name_ar : w.name_en || w.name_ar,
+        code: w.account?.code ?? "",
+        accountId: w.account_id ?? null,
+        isDefault: w.is_default,
+        branchId: w.branch_id ?? null,
+        brandKey: w.brand_key ?? null,
+        currencyCode: w.currency_code ?? w.currency ?? null,
+      })),
     ],
-    [["treasury-registers-full"], [VESSEL_LEDGER_BALANCES_KEY]],
+    [activeCashboxes, banks, wallets, isRtl],
   );
-
-  // E2(ب): الرصيد الرسمي لكل وعاء من دفتر الأستاذ (Y11)؛ الكشف أعلاه للتفاصيل فقط.
-  const ledgerQuery = useVesselLedgerBalances(branchFilter);
-  const ledgerAvailable = Boolean(ledgerQuery.data) && !ledgerQuery.isError;
-  const ledgerByVessel = useMemo(
+  const branchVessels = useMemo(
+    () => vessels.filter((v) => vesselInBranch(v.branchId, branchFilter)),
+    [vessels, branchFilter],
+  );
+  const boardVessels: TreasuryBoardVessel[] = useMemo(
     () =>
-      ledgerQuery.data
-        ? groupLedgerByVessel(
-            ledgerQuery.data.balances,
-            ledgerQuery.data.baseCurrency || baseCurrencyCode,
-            treasuryEntityId,
-          )
-        : new Map<string, LedgerVesselSummary>(),
-    [ledgerQuery.data, baseCurrencyCode],
+      branchVessels.map((v) => ({
+        vId: v.vId,
+        rawId: v.id,
+        type: v.kind,
+        name: v.name,
+        code: v.code,
+        isDefault: v.isDefault,
+        brandKey: v.brandKey,
+        currencyCode: v.currencyCode,
+      })),
+    [branchVessels],
   );
 
   // الفروع التي تتبعها الأوعية فعلاً (لا تظهر القائمة إن لم يُسند أي وعاء لفرع).
@@ -221,481 +271,128 @@ export function TreasuryRegistersPage() {
     },
   });
 
-  // بناء سجل الحركات الخام دون اشتقاق أو عرض أرصدة غير معتمدة
-  const { movements } = useMemo(() => {
-    if (!rawTreasuryData?.entries) return { movements: [] as TreasuryMovementRow[] };
-
-    const cashboxNames = new Map<string, string>();
-    for (const box of cashboxes) {
-      cashboxNames.set(box.id, isRtl ? box.name_ar : box.name_en || box.name_ar);
-    }
-
-    const bankNames = new Map<string, { name: string; kind: string }>();
-    for (const account of allBankAndWalletAccounts) {
-      bankNames.set(account.id, {
-        name: isRtl ? account.name_ar : account.name_en || account.name_ar,
-        kind: account.kind || "BANK",
-      });
-    }
-
-    const rows: TreasuryMovementRow[] = [...rawTreasuryData.entries]
-      .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))
-      .map((entry) => {
-        const meta = entry.meta || {};
-        const cashboxId = (meta.cashboxId as string | null) ?? null;
-        const bankAccountId = (meta.bankAccountId as string | null) ?? null;
-
-        let vesselId = "unassigned";
-        let vesselType: TreasuryMovementRow["vesselType"] = "unassigned";
-        let vesselName = isRtl ? "غير مسند لوعاء" : "Unassigned";
-
-        if (cashboxId) {
-          vesselId = treasuryEntityId("cashbox", cashboxId);
-          vesselType = "cashbox";
-          vesselName = cashboxNames.get(cashboxId) || (isRtl ? "صندوق نقدي" : "Cashbox");
-        } else if (bankAccountId) {
-          vesselId = treasuryEntityId("account", bankAccountId);
-          const account = bankNames.get(bankAccountId);
-          vesselType = account?.kind === "WALLET" ? "wallet" : "bank";
-          vesselName = account?.name || (isRtl ? "حساب بنكي / محفظة" : "Bank / Wallet");
-        }
-
-        const party =
-          (meta.counterparty as string) ||
-          (meta.customerName as string) ||
-          (meta.supplierName as string) ||
-          (meta.category as string) ||
-          "-";
-
-        const rawMethod = (meta.paymentMethod as string) || "";
-        const documentDate = typeof meta.documentDate === "string" ? meta.documentDate : null;
-
-        const currencyCode = entry.currencyCode?.trim().toUpperCase() || null;
-        const exchangeRate = entry.exchangeRate != null ? Number(entry.exchangeRate) : null;
-        const originalAmount = entry.originalAmount != null ? Number(entry.originalAmount) : null;
-        const currencyNote =
-          currencyCode &&
-          originalAmount != null &&
-          exchangeRate != null &&
-          (exchangeRate !== 1 || currencyCode !== baseCurrencyCode)
-            ? ` — ${money(originalAmount, currencyCode)} × ${formatSystemNumber(exchangeRate)} = ${money(Math.max(Number(entry.debit || 0), Number(entry.credit || 0)), baseCurrencyCode)}`
-            : "";
-
-        return {
-          id: entry.id,
-          occurredAt: entry.occurredAt,
-          dateOnly:
-            documentDate ??
-            (/^\d{4}-\d{2}-\d{2}$/.test(entry.occurredAt.trim())
-              ? entry.occurredAt.trim()
-              : toDateKey(new Date(entry.occurredAt)) || entry.occurredAt.slice(0, 10)),
-          kind: entry.kind,
-          kindText: kindLabel(entry.kind as StatementEntryKind, "cash", lang),
-          // لا يُعرض معرّف UUID أبدًا: رقم المستند الموحد أو لا شيء.
-          reference: entry.reference?.trim() || "",
-          referenceType: entry.referenceType ?? "",
-          description: `${entry.description || "-"}${currencyNote}`,
-          party,
-          vesselId,
-          vesselType,
-          vesselName,
-          paymentMethod: rawMethod ? paymentMethodLabel(rawMethod, isRtl ? "ar" : "en") : "-",
-          debit: Number(entry.debit || 0),
-          credit: Number(entry.credit || 0),
-          currencyCode,
-          exchangeRate,
-          originalAmount,
-        };
-      });
-
-    return { movements: rows };
-  }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl, baseCurrencyCode]);
-
-  /** معرّفات أوعية الفرع المختار (مع الأوعية المشتركة بلا فرع). */
-  const branchVesselIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const box of cashboxes)
-      if (vesselInBranch(box.branch_id, branchFilter)) ids.add(treasuryEntityId("cashbox", box.id));
-    for (const acc of allBankAndWalletAccounts)
-      if (vesselInBranch(acc.branch_id, branchFilter)) ids.add(treasuryEntityId("account", acc.id));
-    return ids;
-  }, [cashboxes, allBankAndWalletAccounts, branchFilter]);
-
-  // تطبيق الفلاتر والبحث والترتيب
-  const filteredMovements = useMemo(() => {
-    let result = [...movements];
-
-    // فلترة بالفرع: حركات أوعية الفرع والأوعية المشتركة فقط
-    if (branchFilter !== "all") {
-      result = result.filter((m) => branchVesselIds.has(m.vesselId));
-    }
-
-    // فلترة بالوعاء المختار
-    if (selectedVesselFilter !== "all") {
-      result = result.filter((m) => m.vesselId === selectedVesselFilter);
-    }
-
-    // فلترة بنوع الوعاء من قائمة الفلاتر
-    if (filters.vesselType && filters.vesselType !== "all") {
-      result = result.filter((m) => m.vesselType === filters.vesselType);
-    }
-
-    // فلترة بنوع العملية
-    if (filters.kind && filters.kind !== "all") {
-      result = result.filter((m) => m.kind === filters.kind);
-    }
-
-    // فلترة باتجاه الحركة
-    if (filters.direction === "in") result = result.filter((m) => m.debit > 0);
-    else if (filters.direction === "out") result = result.filter((m) => m.credit > 0);
-
-    // فلترة بالتاريخ
-    if (filters.dateRange === "today") {
-      const today = todayKey();
-      result = result.filter((m) => m.dateOnly === today);
-    } else if (filters.dateRange === "week") {
-      const weekAgo = toDateKey(new Date(Date.now() - 7 * 86400000));
-      result = result.filter((m) => m.dateOnly >= weekAgo);
-    } else if (filters.dateRange === "month") {
-      const monthAgo = toDateKey(new Date(Date.now() - 30 * 86400000));
-      result = result.filter((m) => m.dateOnly >= monthAgo);
-    }
-
-    // بحث نصي
-    if (query.trim()) {
-      const q = query.toLowerCase();
-      result = result.filter(
-        (m) =>
-          m.reference.toLowerCase().includes(q) ||
-          m.description.toLowerCase().includes(q) ||
-          m.party.toLowerCase().includes(q) ||
-          m.vesselName.toLowerCase().includes(q) ||
-          m.paymentMethod.toLowerCase().includes(q) ||
-          m.kindText.toLowerCase().includes(q),
-      );
-    }
-
-    // فرز
-    if (sortKey === "date_asc") {
-      result.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
-    } else if (sortKey === "amount_desc") {
-      result.sort((a, b) => Math.max(b.debit, b.credit) - Math.max(a.debit, a.credit));
-    } else {
-      // date_desc افتراضي
-      result.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
-    }
-
-    return result;
-  }, [movements, selectedVesselFilter, filters, query, sortKey, branchFilter, branchVesselIds]);
-
-  // تعريف خيارات الفلاتر
-  const filterDefinitions: FilterDefinition[] = [
-    {
-      key: "vesselType",
-      label: isRtl ? "تصنيف الوعاء" : "Vessel Type",
-      type: "select",
-      options: [
-        { label: isRtl ? "كل الأوعية" : "All vessels", value: "all" },
-        { label: isRtl ? "صناديق نقدية" : "Cashboxes", value: "cashbox" },
-        { label: isRtl ? "حسابات بنكية" : "Bank accounts", value: "bank" },
-        { label: isRtl ? "محافظ إلكترونية" : "E-wallets", value: "wallet" },
-        { label: isRtl ? "حركات غير مسندة" : "Unassigned", value: "unassigned" },
-      ],
-    },
-    {
-      key: "kind",
-      label: isRtl ? "نوع الحركة" : "Movement Type",
-      type: "select",
-      options: [
-        { label: isRtl ? "كل العمليات" : "All kinds", value: "all" },
-        { label: isRtl ? "فواتير مبيعات / مشتريات" : "Invoices", value: "sale" },
-        { label: isRtl ? "سندات قبض وصرف" : "Vouchers", value: "payment" },
-        { label: isRtl ? "مصروفات" : "Expenses", value: "expense" },
-        { label: isRtl ? "تحويلات مالية" : "Transfers", value: "transfer" },
-        { label: isRtl ? "مرتجعات" : "Returns", value: "return" },
-      ],
-    },
-    {
-      key: "direction",
-      label: isRtl ? "اتجاه الحركة" : "Direction",
-      type: "select",
-      options: [
-        { label: isRtl ? "الوارد والصادر" : "In & out", value: "all" },
-        { label: isRtl ? "وارد فقط" : "Inflow only", value: "in" },
-        { label: isRtl ? "صادر فقط" : "Outflow only", value: "out" },
-      ],
-    },
-    {
-      key: "dateRange",
-      label: isRtl ? "الفترة الزمنية" : "Time Range",
-      type: "select",
-      options: [
-        { label: isRtl ? "كامل السجل" : "All time", value: "all" },
-        { label: isRtl ? "اليوم" : "Today", value: "today" },
-        { label: isRtl ? "آخر 7 أيام" : "Last 7 days", value: "week" },
-        { label: isRtl ? "آخر 30 يوماً" : "Last 30 days", value: "month" },
-      ],
-    },
-  ];
-
-  // خيارات الفرز
-  const sortOptions: SortOption[] = [
-    { label: isRtl ? "الأحدث أولاً" : "Newest first", value: "date_desc" },
-    { label: isRtl ? "الأقدم أولاً" : "Oldest first", value: "date_asc" },
-    { label: isRtl ? "الأعلى قيمة" : "Highest amount", value: "amount_desc" },
-  ];
-
-  // أعمدة جدول السجل
-  const columns: DataTableColumn<TreasuryMovementRow>[] = [
-    {
-      key: "reference",
-      header: isRtl ? "رقم السند والتاريخ" : "Document & Date",
-      cell: (row) =>
-        row.reference ? (
-          <RecordIdentityCell
-            number={row.reference}
-            date={row.dateOnly}
-            timestamp={row.occurredAt}
-            isRtl={isRtl}
-          />
-        ) : (
-          <RecordIdentityCell
-            number={isRtl ? "غير مرقّم" : "Unnumbered"}
-            date={row.dateOnly}
-            timestamp={row.occurredAt}
-            isRtl={isRtl}
-            copyable={false}
-          />
-        ),
-    },
-    {
-      key: "kind",
-      header: isRtl ? "نوع العملية" : "Type",
-      cell: (row) => {
-        const badgeColor =
-          row.kind === "transfer"
-            ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/20"
-            : row.debit > 0
-              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
-              : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/20";
-        return (
-          <Badge variant="outline" className={`text-[11px] font-medium border ${badgeColor}`}>
-            {row.kindText}
-          </Badge>
-        );
-      },
-    },
-    {
-      key: "description",
-      header: isRtl ? "البيان / الملاحظات" : "Description",
-      cell: (row) => (
-        <span
-          className="text-xs text-foreground line-clamp-1 max-w-[200px]"
-          title={row.description}
-        >
-          {row.description}
-        </span>
-      ),
-    },
-    {
-      key: "party",
-      header: isRtl ? "الطرف المقابل" : "Party",
-      cell: (row) => (
-        <span
-          className="text-xs font-medium text-foreground truncate max-w-[140px]"
-          title={row.party}
-        >
-          {row.party}
-        </span>
-      ),
-    },
-    {
-      key: "vessel",
-      header: isRtl ? "وعاء التسوية" : "Vessel",
-      cell: (row) => {
-        let Icon = Wallet;
-        if (row.vesselType === "bank") Icon = Building2;
-        if (row.vesselType === "wallet") Icon = CreditCard;
-        return (
-          <div className="flex items-center gap-1.5 text-xs">
-            <Icon className="size-3.5 text-muted-foreground shrink-0" />
-            <span className="font-semibold text-foreground truncate max-w-[130px]">
-              {row.vesselName}
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      key: "paymentMethod",
-      header: isRtl ? "طريقة الدفع" : "Payment Method",
-      cell: (row) => <span className="text-xs text-muted-foreground">{row.paymentMethod}</span>,
-    },
-    {
-      key: "debit",
-      header: isRtl ? "وارد (مدين)" : "Inflow (Debit)",
-      cell: (row) => (
-        <span
-          className={`font-mono text-xs font-bold ${
-            row.debit > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground/40"
-          }`}
-        >
-          {row.debit > 0 ? `+${formatSystemNumber(row.debit)}` : "-"}
-        </span>
-      ),
-    },
-    {
-      key: "credit",
-      header: isRtl ? "صادر (دائن)" : "Outflow (Credit)",
-      cell: (row) => (
-        <span
-          className={`font-mono text-xs font-bold ${
-            row.credit > 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground/40"
-          }`}
-        >
-          {row.credit > 0 ? `-${formatSystemNumber(row.credit)}` : "-"}
-        </span>
-      ),
-    },
-    {
-      key: "actions",
-      header: isRtl ? "إجراءات" : "Actions",
-      cell: (row) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="size-8 p-0"
-          title={isRtl ? "تفاصيل الحركة" : "Movement details"}
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelectedMovement(row);
-          }}
-        >
-          <Eye className="size-4" />
-        </Button>
-      ),
-    },
-  ];
-
-  /* ─── أرصدة وحركات كل وعاء من السجل (وارد − صادر) ─── */
-  const vesselStats = useMemo(() => {
-    const map = new Map<string, { inflow: number; outflow: number; count: number }>();
-    for (const m of movements) {
-      const cur = map.get(m.vesselId) ?? { inflow: 0, outflow: 0, count: 0 };
-      cur.inflow += m.debit;
-      cur.outflow += m.credit;
-      cur.count += 1;
-      map.set(m.vesselId, cur);
-    }
-    return map;
-  }, [movements]);
-
-  const totals = useMemo(() => {
-    let inflow = 0;
-    let outflow = 0;
-    for (const m of filteredMovements) {
-      inflow += m.debit;
-      outflow += m.credit;
-    }
-    return { inflow, outflow, net: inflow - outflow, count: filteredMovements.length };
-  }, [filteredMovements]);
-
-  // E9: الرصيد حسب العملة من الأستاذ (رسمي)؛ عند تعذّره يُعرض صافي الحركات المعروضة
-  // مع توضيح أنه تشغيلي. لا يُجمع مبلغان أصليان من عملتين؛ الإجمالي بالأساسي فقط.
-  const registerCurrencyBalances = useMemo(
-    () => currencyBalanceEntries(filteredMovements, baseCurrencyCode),
-    [filteredMovements, baseCurrencyCode],
+  /* ─── الأرصدة الرسمية (Y11) ─── */
+  const ledgerQuery = useVesselLedgerBalances(branchFilter);
+  const ledgerByVessel = useMemo(
+    () =>
+      ledgerQuery.data
+        ? groupLedgerByVessel(
+            ledgerQuery.data.balances,
+            ledgerQuery.data.baseCurrency || base,
+            treasuryEntityId,
+          )
+        : new Map<string, LedgerVesselSummary>(),
+    [ledgerQuery.data, base],
   );
-  const ledgerTotals = useMemo(() => {
-    if (!ledgerAvailable || !ledgerQuery.data) return null;
-    const data = ledgerQuery.data;
-    const base = data.baseCurrency || baseCurrencyCode;
-    // وعاء محدد: أرصدته فقط؛ وإلا إجماليات الخادم (الحساب المشترك يُعدّ مرة).
-    if (selectedVesselFilter !== "all") {
-      const vessel = ledgerByVessel.get(selectedVesselFilter);
-      const currencies = vessel?.currencies ?? [];
-      return {
-        rows: currencies.map((c) => [c.currencyCode, c.originalBalance] as const),
-        totalBase: vessel?.bookValueBase ?? 0,
-        totalCurrentBase: currencies.some((c) => c.currentValueBase == null)
-          ? null
-          : currencies.reduce((sum, c) => sum + (c.currentValueBase ?? 0), 0),
-      };
-    }
-    return {
-      rows: ledgerCurrencyTotals(data.totalsByCurrency, base).map(
-        (t) => [t.currencyCode, t.originalBalance] as const,
-      ),
-      totalBase: data.totalBookValueBase,
-      totalCurrentBase: data.totalCurrentValueBase,
-    };
-  }, [ledgerAvailable, ledgerQuery.data, ledgerByVessel, selectedVesselFilter, baseCurrencyCode]);
-  const currencyBalances = ledgerTotals?.rows ?? registerCurrencyBalances;
+  const ledgerBase = (ledgerQuery.data?.baseCurrency || base).toUpperCase();
+  const currencyBalances: TreasuryCurrencyBalance[] = useMemo(() => {
+    if (!ledgerQuery.data) return [];
+    const holders = new Map<string, number>();
+    for (const summary of ledgerByVessel.values())
+      for (const c of summary.currencies)
+        if (Math.abs(c.originalBalance) > 0.005)
+          holders.set(c.currencyCode, (holders.get(c.currencyCode) ?? 0) + 1);
+    return ledgerCurrencyTotals(ledgerQuery.data.totalsByCurrency, ledgerBase).map((t) => ({
+      currencyCode: t.currencyCode,
+      originalBalance: Number(t.originalBalance),
+      bookValueBase: Number(t.bookValueBase),
+      currentValueBase: t.currentValueBase == null ? null : Number(t.currentValueBase),
+      vesselCount: holders.get(t.currencyCode) ?? 0,
+    }));
+  }, [ledgerQuery.data, ledgerByVessel, ledgerBase]);
 
-  /* ─── مطابقة الكشف التشغيلي مع الأستاذ لكل وعاء (E2-ب) ─── */
-  const reconciliation = useMemo(() => {
-    const map = new Map<string, VesselReconciliation>();
-    if (loadingMovements || ledgerQuery.isLoading) return map;
-    for (const vId of branchVesselIds) {
-      const stats = vesselStats.get(vId);
-      map.set(
-        vId,
-        reconcileVessel(
-          stats ? stats.inflow - stats.outflow : 0,
-          ledgerByVessel.get(vId),
-          ledgerAvailable && !rawTreasuryData?.balancesIncomplete,
-        ),
-      );
-    }
+  /* ─── فلاتر السجل → معاملات الخادم ─── */
+  const vesselFilterIds = decodeMultiValue(filters.vessel);
+  const typeFilter = decodeMultiValue(filters.vesselType) as TreasuryVesselType[];
+  const currencyFilter = decodeMultiValue(filters.currency);
+  const sourceFilter = decodeMultiValue(filters.source) as TreasurySourceGroup[];
+  const dateFilter =
+    filters.date && typeof filters.date === "object"
+      ? (filters.date as { from?: string; to?: string })
+      : null;
+
+  const baseParams: TreasuryRegisterParams = useMemo(
+    () => ({
+      vesselIds: vesselFilterIds.map(rawVesselId),
+      vesselTypes: typeFilter,
+      currencyCodes: currencyFilter,
+      sourceGroups: sourceFilter,
+      from: dateFilter?.from || null,
+      to: dateFilter?.to || null,
+      branchId: branchFilter,
+      search,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      filters.vessel,
+      filters.vesselType,
+      filters.currency,
+      filters.source,
+      dateFilter?.from,
+      dateFilter?.to,
+      branchFilter,
+      search,
+    ],
+  );
+  const pageParams = useMemo(() => ({ ...baseParams, direction }), [baseParams, direction]);
+
+  const registerQuery = useInfiniteQuery({
+    queryKey: [TREASURY_REGISTER_KEY, "page", pageParams, sortKey],
+    queryFn: ({ pageParam = 0 }) =>
+      fetchTreasuryRegisterPage(pageParams, sortKey, pageParam as number),
+    getNextPageParam: (lastPage, pages) => (lastPage.hasMore ? pages.length : undefined),
+    initialPageParam: 0,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  const rows = useMemo(
+    () => registerQuery.data?.pages.flatMap((page) => page.rows) ?? [],
+    [registerQuery.data],
+  );
+
+  // الملخص بلا فلتر الاتجاه حتى تعرض شرائح «وارد/صادر» عدّاديها معاً.
+  const summaryQuery = useQuery({
+    queryKey: [TREASURY_REGISTER_KEY, "summary", baseParams],
+    queryFn: () => fetchTreasuryRegisterSummary(baseParams),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  const summary = summaryQuery.data;
+
+  // نشاط كل وعاء وكل عملة على كامل السجل (للتبويبين) — بلا فلاتر السجل.
+  const activityQuery = useQuery({
+    queryKey: [TREASURY_REGISTER_KEY, "activity", branchFilter],
+    queryFn: () => fetchTreasuryRegisterSummary({ branchId: branchFilter }),
+    enabled: tab !== "register",
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
+  const vesselActivity = useMemo(() => {
+    const map = new Map<string, TreasuryVesselFlow>();
+    for (const v of activityQuery.data?.by_vessel ?? []) map.set(v.vessel_id, v);
     return map;
-  }, [
-    branchVesselIds,
-    vesselStats,
-    ledgerByVessel,
-    ledgerAvailable,
-    loadingMovements,
-    ledgerQuery.isLoading,
-    rawTreasuryData?.balancesIncomplete,
+  }, [activityQuery.data]);
+
+  useRealtimeInvalidate("treasury", REALTIME_TABLES, [
+    [TREASURY_REGISTER_KEY],
+    [VESSEL_LEDGER_BALANCES_KEY],
   ]);
 
-  /* ─── الوعاء المحدد → يُمرَّر للسندات فيُختار تلقائيًا ─── */
-  const vessels = useMemo(
-    () => [
-      ...activeCashboxes.map((box) => ({
-        vId: treasuryEntityId("cashbox", box.id),
-        kind: "cashbox" as const,
-        id: box.id,
-        name: isRtl ? box.name_ar : box.name_en || box.name_ar,
-        code: box.code,
-        accountId: box.account_id ?? null,
-        isDefault: box.is_default,
-      })),
-      ...banks.map((acc) => ({
-        vId: treasuryEntityId("account", acc.id),
-        kind: "bank" as const,
-        id: acc.id,
-        name: isRtl ? acc.name_ar : acc.name_en || acc.name_ar,
-        code: acc.account?.code ?? acc.bank_name ?? "",
-        accountId: acc.account_id ?? null,
-        isDefault: acc.is_default,
-      })),
-      ...wallets.map((w) => ({
-        vId: treasuryEntityId("account", w.id),
-        kind: "wallet" as const,
-        id: w.id,
-        name: isRtl ? w.name_ar : w.name_en || w.name_ar,
-        code: w.account?.code ?? "",
-        accountId: w.account_id ?? null,
-        isDefault: w.is_default,
-      })),
-    ],
-    [activeCashboxes, banks, wallets, isRtl],
-  );
-  const branchVessels = useMemo(
-    () => vessels.filter((v) => branchVesselIds.has(v.vId)),
-    [vessels, branchVesselIds],
-  );
-  const selectedVessel = branchVessels.find((v) => v.vId === selectedVesselFilter) ?? null;
+  const refetch = useCallback(() => {
+    void registerQuery.refetch();
+    void summaryQuery.refetch();
+    void ledgerQuery.refetch();
+    if (tab !== "register") void activityQuery.refetch();
+  }, [registerQuery, summaryQuery, ledgerQuery, activityQuery, tab]);
+
+  /* ─── تعيين فلتر واحد من خارج شريط الأدوات ─── */
+  const setSingleFilter = (key: "vessel" | "currency", value: string | null) =>
+    setFilters((prev) => ({ ...prev, [key]: value ? encodeMultiValue([value]) : undefined }));
+  const activeCurrency = currencyFilter.length === 1 ? currencyFilter[0] : null;
+
+  /* ─── الوعاء الذي تُسجَّل عليه السندات ─── */
+  const presetId = presetVesselId ?? (vesselFilterIds.length === 1 ? vesselFilterIds[0] : null);
+  const selectedVessel = branchVessels.find((v) => v.vId === presetId) ?? null;
   const vesselPreset: VoucherVesselPreset | null = selectedVessel
     ? {
         kind:
@@ -710,6 +407,250 @@ export function TreasuryRegistersPage() {
         accountId: selectedVessel.accountId,
       }
     : null;
+
+  const openStatement = (vId?: string | null) =>
+    navigate({ to: `/statements/cash${vId ? `?entityId=${vId}` : ""}` as never });
+
+  /* ─── تعريف الفلاتر ─── */
+  const currencyOptions = useMemo(() => {
+    const codes = new Set<string>();
+    for (const c of systemCurrencies) if (c.is_active) codes.add(c.code.toUpperCase());
+    for (const b of currencyBalances) codes.add(b.currencyCode);
+    const names = new Map(
+      systemCurrencies.map((c) => [c.code.toUpperCase(), isRtl ? c.name_ar : c.name_en]),
+    );
+    const held = new Map(currencyBalances.map((b) => [b.currencyCode, b]));
+    return [...codes]
+      .sort((a, b) => (a === ledgerBase ? -1 : b === ledgerBase ? 1 : a.localeCompare(b)))
+      .map((code) => ({
+        value: code,
+        label: `${code}${names.get(code) ? ` — ${names.get(code)}` : ""}`,
+        description: held.get(code)
+          ? `${isRtl ? "الرصيد" : "Balance"} ${money(held.get(code)!.originalBalance, code)}`
+          : isRtl
+            ? "لا رصيد حالياً"
+            : "No balance",
+        icon: <CurrencyBadge code={code} size="sm" />,
+      }));
+  }, [systemCurrencies, currencyBalances, ledgerBase, isRtl]);
+
+  const filterDefinitions: FilterDefinition[] = [
+    { key: "date", label: isRtl ? "الفترة (تاريخ القيد)" : "Date range", type: "date-range" },
+    {
+      key: "vessel",
+      label: isRtl ? "الوعاء المالي" : "Vessel",
+      type: "multi-select",
+      options: branchVessels.map((v) => ({
+        value: v.vId,
+        label: v.name,
+        description: vesselTypeLabel(v.kind, isRtl),
+        icon: <VesselDot type={v.kind} name={v.name} brandKey={v.brandKey} className="!size-6" />,
+        group: vesselTypeLabel(v.kind, isRtl),
+      })),
+    },
+    {
+      key: "vesselType",
+      label: isRtl ? "نوع الوعاء" : "Vessel type",
+      type: "multi-select",
+      options: (["cashbox", "bank", "wallet"] as const).map((t) => ({
+        value: t,
+        label: vesselTypeLabel(t, isRtl),
+        icon: <VesselDot type={t} className="!size-6" />,
+      })),
+    },
+    {
+      key: "currency",
+      label: isRtl ? "العملة" : "Currency",
+      type: "multi-select",
+      options: currencyOptions,
+    },
+    {
+      key: "source",
+      label: isRtl ? "مصدر الحركة" : "Source",
+      type: "multi-select",
+      options: TREASURY_SOURCE_GROUPS.map((g) => ({
+        value: g,
+        label: sourceGroupLabel(g, isRtl),
+        icon: <SourceGroupIcon group={g} size="sm" />,
+      })),
+    },
+  ];
+
+  const sortOptions: SortOption[] = [
+    { label: isRtl ? "الأحدث أولاً" : "Newest first", value: "date_desc" },
+    { label: isRtl ? "الأقدم أولاً" : "Oldest first", value: "date_asc" },
+    { label: isRtl ? "الأعلى قيمة" : "Highest amount", value: "amount_desc" },
+    { label: isRtl ? "الأقل قيمة" : "Lowest amount", value: "amount_asc" },
+  ];
+
+  /* ─── عرض المبلغ بالعملة الأصلية + المعادل الأساسي ─── */
+  const amountOf = (row: TreasuryRegisterRow) => {
+    const inflow = row.debit > 0 || row.original_debit > 0;
+    const original = inflow ? row.original_debit || row.debit : row.original_credit || row.credit;
+    const baseAmount = inflow ? row.debit : row.credit;
+    return { inflow, original, baseAmount, foreign: row.currency_code !== ledgerBase };
+  };
+
+  const AmountCell = ({
+    row,
+    align = "end",
+  }: {
+    row: TreasuryRegisterRow;
+    align?: "end" | "start";
+  }) => {
+    const a = amountOf(row);
+    return (
+      <div className={cn("leading-tight", align === "end" ? "text-end" : "text-start")}>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 font-mono text-sm font-black tabular-nums",
+            a.inflow
+              ? "text-emerald-600 dark:text-emerald-400"
+              : "text-rose-600 dark:text-rose-400",
+          )}
+        >
+          {a.inflow ? (
+            <ArrowDownLeft className="size-3.5" />
+          ) : (
+            <ArrowUpRight className="size-3.5" />
+          )}
+          {formatSystemNumber(a.original)}
+          <span className="text-[10px] font-bold text-muted-foreground">{row.currency_code}</span>
+        </span>
+        {a.foreign && (
+          <span className="block font-mono text-[10px] text-muted-foreground tabular-nums">
+            ≈ {money(a.baseAmount, ledgerBase)} · {isRtl ? "سعر" : "rate"}{" "}
+            {formatSystemNumber(row.exchange_rate)}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const partyOf = (row: TreasuryRegisterRow) => {
+    if (row.counter_vessel_name)
+      return {
+        text: `${row.debit > 0 ? (isRtl ? "من" : "From") : isRtl ? "إلى" : "To"} ${row.counter_vessel_name}`,
+        transfer: true,
+      };
+    return { text: row.party_name || "", transfer: false };
+  };
+
+  const statementLabel = (row: TreasuryRegisterRow) =>
+    journalSourceLabel(row.source_type, lang, row.memo);
+
+  const columns: DataTableColumn<TreasuryRegisterRow>[] = [
+    {
+      key: "reference",
+      header: isRtl ? "القيد والتاريخ" : "Entry & date",
+      cell: (row) => (
+        <RecordIdentityCell
+          number={row.entry_number || (isRtl ? "غير مرقّم" : "Unnumbered")}
+          date={row.entry_date}
+          timestamp={row.created_at}
+          isRtl={isRtl}
+          copyable={Boolean(row.entry_number)}
+        />
+      ),
+    },
+    {
+      key: "kind",
+      header: isRtl ? "العملية والبيان" : "Operation",
+      cell: (row) => (
+        <div className="flex min-w-0 items-center gap-2">
+          <SourceGroupIcon group={row.source_group} />
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 truncate text-xs font-bold">
+              <span className="truncate">{statementLabel(row)}</span>
+              {row.entry_status === "REVERSED" && (
+                <Badge
+                  variant="outline"
+                  className="border-rose-500/30 px-1.5 py-0 text-[9px] text-rose-600"
+                >
+                  {isRtl ? "معكوس" : "Reversed"}
+                </Badge>
+              )}
+            </p>
+            <p
+              className="max-w-[16rem] truncate text-[11px] text-muted-foreground"
+              title={row.line_memo || row.memo || ""}
+            >
+              {row.line_memo || row.memo || "—"}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "party",
+      header: isRtl ? "الطرف المقابل" : "Counterparty",
+      cell: (row) => {
+        const p = partyOf(row);
+        return p.text ? (
+          <span
+            className={cn(
+              "inline-flex max-w-[11rem] items-center gap-1 truncate text-xs font-medium",
+              p.transfer && "text-violet-700 dark:text-violet-300",
+            )}
+            title={p.text}
+          >
+            {p.transfer && <ArrowLeftRight className="size-3 shrink-0" />}
+            <span className="truncate">{p.text}</span>
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground/50">—</span>
+        );
+      },
+    },
+    {
+      key: "vessel",
+      header: isRtl ? "الوعاء" : "Vessel",
+      cell: (row) => (
+        <div className="flex min-w-0 items-center gap-2">
+          <VesselDot type={row.vessel_type} name={row.vessel_name} />
+          <span className="max-w-[9rem] truncate text-xs font-semibold" title={row.vessel_name}>
+            {row.vessel_name}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "amount",
+      header: isRtl ? "المبلغ" : "Amount",
+      cell: (row) => <AmountCell row={row} />,
+    },
+    {
+      key: "actions",
+      header: "",
+      cell: (row) => (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="size-8 rounded-full p-0"
+          title={isRtl ? "تفاصيل الحركة" : "Movement details"}
+          aria-label={isRtl ? "تفاصيل الحركة" : "Movement details"}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedRow(row);
+          }}
+        >
+          <Eye className="size-4" />
+        </Button>
+      ),
+    },
+  ];
+  const visibleColumns = columns.filter((c) => colVis.visibility[c.key] !== false);
+
+  /* ─── ملخص السجل (كامل السطور المطابقة) ─── */
+  const transfersFlow = summary?.by_group.find((g) => g.group === "transfer");
+  const netBase = (summary?.inflow_base ?? 0) - (summary?.outflow_base ?? 0);
+  const totalCount = summary
+    ? direction === "in"
+      ? summary.inflow_count
+      : direction === "out"
+        ? summary.outflow_count
+        : summary.count
+    : undefined;
 
   /* ─── السندات المعتمدة (بدون مغادرة الشاشة) ─── */
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -779,262 +720,401 @@ export function TreasuryRegistersPage() {
     });
   };
 
+  const tabItems = [
+    {
+      value: "register" as const,
+      label: isRtl ? "سجل الحركات" : "Register",
+      icon: <ListOrdered className="size-4" />,
+      badge: summary ? toSystemDigits(summary.count) : undefined,
+    },
+    {
+      value: "vessels" as const,
+      label: isRtl ? "الأوعية" : "Vessels",
+      icon: <Vault className="size-4" />,
+      badge: toSystemDigits(boardVessels.length),
+    },
+    {
+      value: "currencies" as const,
+      label: isRtl ? "العملات" : "Currencies",
+      icon: <Coins className="size-4" />,
+      badge: toSystemDigits(currencyBalances.length),
+    },
+  ];
+
+  const vesselsLoading = loadingCashboxes || loadingBanks;
+
   return (
     <div className="min-w-0 space-y-4 pb-12">
-      <TreasurySourceWarning
-        isRtl={isRtl}
-        loadError={treasuryLoadError}
-        failedSources={rawTreasuryData?.failedSources}
-        balancesIncomplete={rawTreasuryData?.balancesIncomplete}
-        retrying={isFetching}
-        onRetry={() => {
-          void refetch();
-        }}
-      />
       <TreasuryOverview
         isRtl={isRtl}
-        currencySymbol={currencySymbol}
-        totals={totals}
-        currencyBalances={currencyBalances}
-        balanceSource={ledgerTotals ? "ledger" : "register"}
-        ledgerTotalBase={ledgerTotals?.totalBase ?? null}
-        ledgerTotalCurrentBase={ledgerTotals?.totalCurrentBase ?? null}
+        baseCurrency={ledgerBase}
+        presetVesselName={selectedVessel?.name ?? null}
+        balances={currencyBalances}
+        totalBase={ledgerQuery.data ? Number(ledgerQuery.data.totalBookValueBase ?? 0) : null}
+        totalCurrentBase={
+          ledgerQuery.data?.totalCurrentValueBase == null
+            ? null
+            : Number(ledgerQuery.data.totalCurrentValueBase)
+        }
+        asOf={ledgerQuery.data?.asOf ?? null}
         ledgerError={ledgerQuery.isError}
-        ledgerAsOf={ledgerQuery.data?.asOf ?? null}
-        vessels={branchVessels}
-        vesselStats={vesselStats}
-        vesselLedger={ledgerByVessel}
-        reconciliation={reconciliation}
+        loading={ledgerQuery.isLoading}
+        refreshing={
+          (registerQuery.isFetching && !registerQuery.isFetchingNextPage) ||
+          summaryQuery.isFetching ||
+          ledgerQuery.isFetching
+        }
+        activeCurrency={activeCurrency}
+        onCurrencyClick={(code) =>
+          setSingleFilter("currency", activeCurrency === code ? null : code)
+        }
         branchOptions={branchOptions}
         branchId={branchFilter}
-        onBranchChange={(id) => {
-          setBranchFilter(id);
-          setSelectedVesselFilter("all");
+        onBranchChange={setBranchFilter}
+        onReceipt={() => {
+          setReceiptCustomerId("");
+          setReceiptOpen(true);
         }}
-        selectedVesselId={selectedVesselFilter}
-        loading={loadingMovements}
-        loadingVessels={loadingCashboxes || loadingBanks}
-        refreshing={isFetching || ledgerQuery.isFetching}
-        onSelectVessel={setSelectedVesselFilter}
-        onReceipt={() => setReceiptOpen(true)}
         onSupplierPayment={() => setSupplierPaymentOpen(true)}
         onExpense={openExpense}
         onTransfer={() => setTransferOpen(true)}
-        onRefresh={() => {
-          void refetch();
-          void ledgerQuery.refetch();
-        }}
-        onStatement={() => {
-          const entityParam =
-            selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
-          navigate({ to: `/statements/cash${entityParam}` as never });
-        }}
+        onRefresh={refetch}
+        onStatement={() => openStatement(presetId)}
       />
 
-      {/* ─── شريط أدوات الجدول والفلاتر والبحث ─── */}
-      <RecordsView<TreasuryMovementRow>
-        toolbar={
-          <TableToolbar
-            sticky={false}
-            lang={lang}
-            search={{
-              value: query,
-              onValueChange: setQuery,
-              placeholder: isRtl
-                ? "بحث في السند، البيان، الطرف المقابل، أو الوعاء..."
-                : "Search reference, description, party or vessel...",
-            }}
-            filters={{
-              definitions: filterDefinitions,
-              values: filters,
-              onValueChange: setFilters,
-            }}
-            sort={{
-              options: sortOptions,
-              value: sortKey,
-              onValueChange: setSortKey,
-            }}
-            end={
-              <div className="flex items-center gap-2">
-                <RecordsColumnPicker
-                  columns={TREASURY_REGISTERS_COLUMNS.columns}
-                  visibility={colVis.visibility}
-                  onToggle={colVis.toggle}
-                  onReset={colVis.reset}
-                />
-                <RecordsViewToggle
-                  value={viewMode}
-                  onChange={setViewMode}
-                  modes={["table", "cards"]}
-                />
-              </div>
-            }
-          />
-        }
-        viewMode={viewMode}
-        rows={filteredMovements}
-        columns={columns}
-        getRowId={(row) => row.id}
-        loading={loadingMovements || loadingCashboxes || loadingBanks}
-        empty={{
-          title: isRtl ? "لا توجد حركات نقدية مطابقة" : "No matching treasury movements",
-          description: isRtl
-            ? "لم يتم العثور على أي حركات مسجلة تطابق شروط التصفية أو البحث المحددة."
-            : "No recorded movements match the selected filters or search criteria.",
-        }}
-        onRowClick={(row) => setSelectedMovement(row)}
-        renderCard={(row) => (
-          <div
-            key={row.id}
-            onClick={() => setSelectedMovement(row)}
-            className="p-3 rounded-2xl border border-border/80 bg-card hover:border-primary/50 transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-sm hover:shadow-md"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <RecordIdentityCell
-                number={row.reference || (isRtl ? "غير مرقّم" : "Unnumbered")}
-                date={row.dateOnly}
-                timestamp={row.occurredAt}
-                isRtl={isRtl}
-                copyable={Boolean(row.reference)}
-              />
-              <Badge variant="outline" className="text-[10px]">
-                {row.kindText}
-              </Badge>
-            </div>
+      <SegmentedTabs
+        value={tab}
+        onChange={setTab}
+        items={tabItems}
+        ariaLabel={isRtl ? "أقسام الخزينة" : "Treasury sections"}
+      />
 
-            <p className="text-xs text-foreground font-medium line-clamp-2" title={row.description}>
-              {row.description}
-            </p>
-
-            <div className="flex items-center justify-between text-xs pt-2 border-t border-border/50">
-              <div className="flex items-center gap-1.5 text-muted-foreground truncate max-w-[140px]">
-                {row.vesselType === "bank" ? (
-                  <Building2 className="size-3.5 shrink-0" />
-                ) : row.vesselType === "wallet" ? (
-                  <CreditCard className="size-3.5 shrink-0" />
+      {tab === "register" && (
+        <div className="space-y-3">
+          {/* ملخص كامل النتائج المطابقة — لا يعتمد على الصفحات المحمّلة */}
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {[
+              {
+                label: isRtl ? "إجمالي الوارد" : "Total inflow",
+                value: summary ? money(summary.inflow_base, ledgerBase) : null,
+                hint: summary
+                  ? `${toSystemDigits(summary.inflow_count)} ${isRtl ? "حركة" : "moves"}`
+                  : "",
+                tone: "text-emerald-600 dark:text-emerald-400",
+                icon: <ArrowDownLeft className="size-4" />,
+              },
+              {
+                label: isRtl ? "إجمالي الصادر" : "Total outflow",
+                value: summary ? money(summary.outflow_base, ledgerBase) : null,
+                hint: summary
+                  ? `${toSystemDigits(summary.outflow_count)} ${isRtl ? "حركة" : "moves"}`
+                  : "",
+                tone: "text-rose-600 dark:text-rose-400",
+                icon: <ArrowUpRight className="size-4" />,
+              },
+              {
+                label: isRtl ? "صافي الحركة" : "Net movement",
+                value: summary ? money(netBase, ledgerBase) : null,
+                hint:
+                  summary?.first_date && summary.last_date
+                    ? `${toSystemDigits(summary.first_date)} ← ${toSystemDigits(summary.last_date)}`
+                    : "",
+                tone: netBase >= 0 ? "text-foreground" : "text-rose-600 dark:text-rose-400",
+                icon: <ListOrdered className="size-4" />,
+              },
+              {
+                label: isRtl ? "تحويلات بين الأوعية" : "Internal transfers",
+                value: summary ? toSystemDigits(transfersFlow?.count ?? 0) : null,
+                hint: transfersFlow
+                  ? isRtl
+                    ? "لا تغيّر إجمالي الخزينة"
+                    : "Do not change the treasury total"
+                  : "",
+                tone: "text-violet-600 dark:text-violet-400",
+                icon: <ArrowLeftRight className="size-4" />,
+              },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                className="rounded-2xl border border-border/70 bg-card px-3 py-2.5 shadow-2xs"
+              >
+                <p className={cn("flex items-center gap-1.5 text-[11px] font-medium", kpi.tone)}>
+                  {kpi.icon}
+                  <span className="text-muted-foreground">{kpi.label}</span>
+                </p>
+                {kpi.value == null ? (
+                  <div className="mt-1.5 h-5 w-24 animate-pulse rounded bg-muted" />
                 ) : (
-                  <Wallet className="size-3.5 shrink-0" />
+                  <p
+                    className={cn(
+                      "mt-0.5 truncate font-mono text-base font-black tabular-nums",
+                      kpi.tone,
+                    )}
+                  >
+                    {kpi.value}
+                  </p>
                 )}
-                <span className="truncate">{row.vesselName}</span>
+                <p className="truncate text-[10px] text-muted-foreground">{kpi.hint || "\u00a0"}</p>
               </div>
-
-              <div className="flex items-baseline gap-1 font-mono font-black">
-                {row.debit > 0 ? (
-                  <span className="text-emerald-600 dark:text-emerald-400">
-                    +{formatSystemNumber(row.debit)}
-                  </span>
-                ) : (
-                  <span className="text-rose-600 dark:text-rose-400">
-                    -{formatSystemNumber(row.credit)}
-                  </span>
-                )}
-                <span className="text-[10px] text-muted-foreground font-normal">
-                  {currencySymbol}
-                </span>
-              </div>
-            </div>
+            ))}
           </div>
-        )}
-      />
 
-      {/* ─── نافذة تفاصيل الحركة المحددة ─── */}
-      <Dialog
-        open={Boolean(selectedMovement)}
-        onOpenChange={(open) => !open && setSelectedMovement(null)}
-      >
+          {summary && summary.by_currency.length > 1 && (
+            <div
+              className="flex flex-wrap gap-1.5"
+              aria-label={isRtl ? "الحركة حسب العملة" : "Flow by currency"}
+            >
+              {summary.by_currency.map((c) => (
+                <span
+                  key={c.currency_code}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card py-0.5 pe-2.5 ps-0.5 text-[11px]"
+                >
+                  <CurrencyBadge code={c.currency_code} size="sm" />
+                  <span className="font-mono font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                    +{formatSystemNumber(c.inflow)}
+                  </span>
+                  <span className="font-mono font-bold text-rose-600 tabular-nums dark:text-rose-400">
+                    −{formatSystemNumber(c.outflow)}
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <QuickFilterBar
+            value={direction}
+            onChange={(v) => setDirection(v as TreasuryDirection)}
+            ariaLabel={isRtl ? "اتجاه الحركة" : "Direction"}
+            items={[
+              { id: "all", label: isRtl ? "الكل" : "All", count: summary?.count, tone: "primary" },
+              {
+                id: "in",
+                label: isRtl ? "وارد" : "Inflow",
+                count: summary?.inflow_count,
+                tone: "success",
+              },
+              {
+                id: "out",
+                label: isRtl ? "صادر" : "Outflow",
+                count: summary?.outflow_count,
+                tone: "danger",
+              },
+            ]}
+          />
+
+          <RecordsView<TreasuryRegisterRow>
+            toolbar={
+              <TableToolbar
+                sticky={false}
+                lang={lang}
+                search={{
+                  value: query,
+                  onValueChange: setQuery,
+                  placeholder: isRtl
+                    ? "بحث برقم القيد، البيان، الطرف المقابل أو الوعاء…"
+                    : "Search entry number, memo, party or vessel…",
+                }}
+                filters={{
+                  definitions: filterDefinitions,
+                  values: filters,
+                  onValueChange: setFilters,
+                }}
+                sort={{
+                  options: sortOptions,
+                  value: sortKey,
+                  onValueChange: (v) => setSortKey(v as TreasurySort),
+                }}
+                end={
+                  <div className="flex items-center gap-2">
+                    <RecordsColumnPicker
+                      columns={TREASURY_REGISTERS_COLUMNS.columns}
+                      visibility={colVis.visibility}
+                      onToggle={colVis.toggle}
+                      onReset={colVis.reset}
+                    />
+                    <RecordsViewToggle
+                      value={viewMode}
+                      onChange={setViewMode}
+                      modes={["table", "cards"]}
+                    />
+                  </div>
+                }
+              />
+            }
+            viewMode={viewMode}
+            rows={rows}
+            columns={visibleColumns}
+            getRowId={(row) => row.line_id}
+            loading={registerQuery.isLoading}
+            refreshing={
+              registerQuery.isFetching &&
+              !registerQuery.isFetchingNextPage &&
+              !registerQuery.isLoading
+            }
+            error={registerQuery.isError ? registerQuery.error : null}
+            onRetry={() => void registerQuery.refetch()}
+            infinite
+            cardsInfinite
+            pageSize={TREASURY_REGISTER_PAGE_SIZE}
+            totalCount={totalCount}
+            hasMore={Boolean(registerQuery.hasNextPage)}
+            loadingMore={registerQuery.isFetchingNextPage}
+            onLoadMore={() => void registerQuery.fetchNextPage()}
+            empty={{
+              title: isRtl ? "لا توجد حركات مطابقة" : "No matching movements",
+              description: isRtl
+                ? "غيّر الفلاتر أو البحث، أو سجّل سند قبض أو صرف جديد."
+                : "Change filters or search, or record a new voucher.",
+            }}
+            onRowClick={(row) => setSelectedRow(row)}
+            renderCard={(row) => {
+              const p = partyOf(row);
+              return (
+                <button
+                  type="button"
+                  key={row.line_id}
+                  onClick={() => setSelectedRow(row)}
+                  className="flex w-full flex-col gap-2 rounded-2xl border border-border/80 bg-card p-3 text-start shadow-2xs transition hover:border-primary/50"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <SourceGroupIcon group={row.source_group} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold">{statementLabel(row)}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {toSystemDigits(row.entry_number || "—")} · {toSystemDigits(row.entry_date)}
+                      </p>
+                    </div>
+                    <AmountCell row={row} />
+                  </div>
+                  {(p.text || row.line_memo || row.memo) && (
+                    <p className="line-clamp-1 text-[11px] text-muted-foreground">
+                      {p.text || row.line_memo || row.memo}
+                    </p>
+                  )}
+                  <div className="flex items-center gap-1.5 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
+                    <VesselDot type={row.vessel_type} name={row.vessel_name} className="!size-5" />
+                    <span className="truncate">{row.vessel_name}</span>
+                  </div>
+                </button>
+              );
+            }}
+          />
+        </div>
+      )}
+
+      {tab === "vessels" && (
+        <TreasuryVesselsBoard
+          isRtl={isRtl}
+          baseCurrency={ledgerBase}
+          vessels={boardVessels}
+          ledger={ledgerByVessel}
+          activity={vesselActivity}
+          activeCurrency={activeCurrency}
+          selectedVesselId={presetVesselId}
+          loading={vesselsLoading || ledgerQuery.isLoading}
+          onShowMovements={(vId) => {
+            setSingleFilter("vessel", vId);
+            setTab("register");
+          }}
+          onStatement={openStatement}
+          onSelectPreset={setPresetVesselId}
+        />
+      )}
+
+      {tab === "currencies" && (
+        <TreasuryCurrenciesBoard
+          isRtl={isRtl}
+          baseCurrency={ledgerBase}
+          balances={currencyBalances}
+          totalBase={ledgerQuery.data ? Number(ledgerQuery.data.totalBookValueBase ?? 0) : null}
+          vessels={boardVessels}
+          ledger={ledgerByVessel}
+          flows={activityQuery.data?.by_currency ?? []}
+          loading={ledgerQuery.isLoading}
+          onShowCurrency={(code) => {
+            setSingleFilter("currency", code);
+            setTab("register");
+          }}
+        />
+      )}
+
+      {/* ─── تفاصيل الحركة ─── */}
+      <Dialog open={Boolean(selectedRow)} onOpenChange={(open) => !open && setSelectedRow(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Eye className="size-5 text-primary" />
-              {isRtl ? "تفاصيل حركة الخزينة" : "Movement Details"}
+              {selectedRow && <SourceGroupIcon group={selectedRow.source_group} />}
+              {selectedRow ? statementLabel(selectedRow) : ""}
             </DialogTitle>
             <DialogDescription>
-              {selectedMovement?.reference || (isRtl ? "حركة غير مرقّمة" : "Unnumbered movement")}
+              {selectedRow?.entry_number
+                ? `${isRtl ? "قيد" : "Entry"} ${toSystemDigits(selectedRow.entry_number)}`
+                : isRtl
+                  ? "قيد غير مرقّم"
+                  : "Unnumbered entry"}
             </DialogDescription>
           </DialogHeader>
-
-          {selectedMovement && (
-            <div className="space-y-4 py-2 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-muted/40 border border-border/50">
-                <div>
-                  <span className="text-muted-foreground block text-[11px]">
-                    {isRtl ? "التاريخ والوقت:" : "Date:"}
-                  </span>
-                  <RecordIdentityCell
-                    number={selectedMovement.reference || "—"}
-                    date={selectedMovement.dateOnly}
-                    timestamp={selectedMovement.occurredAt}
-                    isRtl={isRtl}
-                    copyable={Boolean(selectedMovement.reference)}
-                  />
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[11px]">
-                    {isRtl ? "نوع الحركة:" : "Type:"}
-                  </span>
-                  <span className="font-semibold">{selectedMovement.kindText}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[11px]">
-                    {isRtl ? "وعاء التسوية:" : "Vessel:"}
-                  </span>
-                  <span className="font-semibold">{selectedMovement.vesselName}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[11px]">
-                    {isRtl ? "طريقة الدفع:" : "Method:"}
-                  </span>
-                  <span className="font-semibold">{selectedMovement.paymentMethod}</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-muted-foreground block text-[11px]">
-                  {isRtl ? "البيان / الملاحظات:" : "Description:"}
+          {selectedRow && (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between rounded-2xl border border-border bg-muted/30 p-3">
+                <span className="text-muted-foreground">
+                  {amountOf(selectedRow).inflow
+                    ? isRtl
+                      ? "وارد إلى"
+                      : "Into"
+                    : isRtl
+                      ? "صادر من"
+                      : "Out of"}{" "}
+                  <b className="text-foreground">{selectedRow.vessel_name}</b>
                 </span>
-                <p className="p-2.5 rounded-lg bg-card border border-border text-foreground font-medium">
-                  {selectedMovement.description}
+                <AmountCell row={selectedRow} />
+              </div>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-2xl border border-border p-3">
+                {[
+                  [isRtl ? "تاريخ القيد" : "Entry date", toSystemDigits(selectedRow.entry_date)],
+                  [
+                    isRtl ? "نوع الوعاء" : "Vessel type",
+                    vesselTypeLabel(selectedRow.vessel_type, isRtl),
+                  ],
+                  [isRtl ? "الطرف المقابل" : "Counterparty", partyOf(selectedRow).text || "—"],
+                  [isRtl ? "المصدر" : "Source", sourceGroupLabel(selectedRow.source_group, isRtl)],
+                  [
+                    isRtl ? "حساب الأستاذ" : "Ledger account",
+                    selectedRow.account_code ? toSystemDigits(selectedRow.account_code) : "—",
+                  ],
+                  [
+                    isRtl ? "الحالة" : "Status",
+                    selectedRow.entry_status === "REVERSED"
+                      ? isRtl
+                        ? "معكوس"
+                        : "Reversed"
+                      : isRtl
+                        ? "مُرحّل"
+                        : "Posted",
+                  ],
+                ].map(([k, v]) => (
+                  <div key={k} className="min-w-0">
+                    <dt className="text-[11px] text-muted-foreground">{k}</dt>
+                    <dd className="truncate font-semibold" title={v}>
+                      {v}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {(selectedRow.line_memo || selectedRow.memo) && (
+                <p className="rounded-xl border border-border bg-card p-2.5 font-medium">
+                  {selectedRow.line_memo || selectedRow.memo}
                 </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-card border border-border">
-                <div className="text-center">
-                  <span className="text-[10px] text-muted-foreground block">
-                    {isRtl ? "وارد (مدين)" : "Inflow"}
-                  </span>
-                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-                    {selectedMovement.debit > 0 ? formatSystemNumber(selectedMovement.debit) : "-"}
-                  </span>
-                </div>
-                <div className="text-center">
-                  <span className="text-[10px] text-muted-foreground block">
-                    {isRtl ? "صادر (دائن)" : "Outflow"}
-                  </span>
-                  <span className="font-mono font-bold text-rose-600 dark:text-rose-400 text-sm">
-                    {selectedMovement.credit > 0
-                      ? formatSystemNumber(selectedMovement.credit)
-                      : "-"}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" size="sm" onClick={() => setSelectedMovement(null)}>
-                  {isRtl ? "إغلاق" : "Close"}
-                </Button>
+              )}
+              <div className="flex justify-end gap-2">
                 <Button
+                  variant="outline"
                   size="sm"
-                  onClick={() => {
-                    const vId =
-                      selectedMovement.vesselId !== "unassigned"
-                        ? `?entityId=${selectedMovement.vesselId}`
-                        : "";
-                    navigate({ to: `/statements/cash${vId}` as never });
-                  }}
-                  className="gap-1.5"
+                  className="rounded-full"
+                  onClick={() => openStatement(registerRowEntityId(selectedRow))}
                 >
                   <FileSpreadsheet className="size-4" />
-                  {isRtl ? "فتح في الكشف المالي" : "Open in Statement"}
+                  {isRtl ? "كشف الوعاء" : "Vessel statement"}
                 </Button>
               </div>
             </div>
