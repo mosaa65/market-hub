@@ -134,6 +134,8 @@ export interface PurchaseInvoiceComposerProps {
   initialSupplierId?: string;
   /** صنف يُضاف تلقائيًا كبند أول عند القدوم من تنبيه نفاد المخزون. */
   initialProductId?: string;
+  /** عدة أصناف تُضاف تلقائيًا عند إنشاء مسودة شراء مجمّعة من شاشة الإشعارات. */
+  initialProductIds?: string[];
 }
 
 /**
@@ -158,6 +160,7 @@ export function PurchaseInvoiceComposer({
   editInvoiceId,
   initialSupplierId,
   initialProductId,
+  initialProductIds,
 }: PurchaseInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
   const isRtl = lang === "ar";
@@ -1102,15 +1105,32 @@ export function PurchaseInvoiceComposer({
     [cart, isTouchDevice],
   );
 
-  // صنف قادم من تنبيه نفاد المخزون: يُضاف مرة واحدة بعد تحميل الأصناف، ثم يبقى للمستخدم ضبطه.
+  // صنف أو عدة أصناف قادمة من تنبيهات المخزون: تُضاف مرة واحدة بعد تحميل الأصناف.
   const initialProductAppliedRef = useRef(false);
   useEffect(() => {
-    if (!initialProductId || isEditMode || initialProductAppliedRef.current) return;
+    if (isEditMode || initialProductAppliedRef.current) return;
+    const ids = Array.from(
+      new Set([...(initialProductIds ?? []), ...(initialProductId ? [initialProductId] : [])]),
+    ).filter(Boolean);
+    if (ids.length === 0) return;
     if (productsLoading || products.length === 0) return;
     initialProductAppliedRef.current = true;
-    const product = products.find((p) => p.id === initialProductId);
-    if (product) handlePickProduct(product);
-  }, [initialProductId, isEditMode, productsLoading, products, handlePickProduct]);
+    let added = 0;
+    for (const id of ids) {
+      const product = products.find((p) => p.id === id);
+      if (product) {
+        handlePickProduct(product);
+        added += 1;
+      }
+    }
+    if (added > 1) {
+      toast.success(
+        isRtl
+          ? `تمت إضافة ${added} أصناف إلى مسودة فاتورة الشراء`
+          : `Added ${added} items to the purchase draft`,
+      );
+    }
+  }, [initialProductId, initialProductIds, isEditMode, productsLoading, products, handlePickProduct, isRtl]);
 
   // Update line
   const handleUpdateLine = useCallback((index: number, patch: Partial<PurchaseCartLine>) => {

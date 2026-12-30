@@ -24,6 +24,19 @@ import {
   Loader2,
   CalendarClock,
   TrendingDown,
+  Check,
+  CheckCheck,
+  Clock,
+  BellOff,
+  RotateCcw,
+  ShoppingCart,
+  CheckSquare,
+  Square,
+  X,
+  Hourglass,
+  Archive,
+  Wallet,
+  FileWarning,
 } from "lucide-react";
 import { PeriodControl } from "@/components/ui/period-control";
 import {
@@ -33,6 +46,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useAuth } from "@/lib/auth";
 import { dateKey } from "@/components/dashboard/dashboard-period";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
@@ -54,12 +74,43 @@ import {
   matchesAlertTab,
   normalizeAlertDay,
 } from "@/lib/notifications/alert-filters";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { buildWhatsAppLink, openWhatsAppDirect } from "@/lib/communication/phone";
+import {
+  buildCustomerReminderMessage,
+  isSelectableStockAlert,
+  serializeProductIdsParam,
+} from "@/lib/notifications/alert-actions";
+import { useBatchSettings } from "@/hooks/use-batch-settings";
+import { chartOfAccountsFn } from "@/functions/reports/accounting-reads";
+import {
+  buildBatchExpiryAlerts,
+  buildCashAlerts,
+  buildSensitiveInvoiceAuditAlerts,
+  buildStagnantProductAlerts,
+} from "@/lib/notifications/smart-alerts";
+import {
+  type AlertVisibilityView,
+  type SnoozePreset,
+  computeAlertStateCounts,
+  getAlertSnoozeUntil,
+  isAlertRead,
+  loadAlertState,
+  markAlertRead,
+  markAlertUnread,
+  markAllAlertsRead,
+  matchesAlertVisibilityView,
+  saveAlertState,
+  snoozeAlert,
+  unsnoozeAlert,
+} from "@/lib/notifications/alert-state";
 
 const NOTIFICATION_TABS: readonly NotificationsTab[] = [
   "all",
   "danger",
   "stock",
   "finance",
+  "audit",
   "backup",
   "due",
 ];
@@ -80,6 +131,10 @@ const LIMIT_FILTERS: readonly AlertLimitFilter[] = [
   "safety",
   "out",
   "negative",
+  "expiring",
+  "stagnant",
+  "cash_alert",
+  "invoice_audit",
 ];
 
 const LIMIT_FILTER_LABELS: Record<AlertLimitFilter, [string, string]> = {
@@ -88,6 +143,10 @@ const LIMIT_FILTER_LABELS: Record<AlertLimitFilter, [string, string]> = {
   safety: ["تحت حد الأمان", "Below safety stock"],
   out: ["نفاد المخزون", "Out of stock"],
   negative: ["رصيد سالب", "Negative stock"],
+  expiring: ["قرب انتهاء الصلاحية", "Expiring batches"],
+  stagnant: ["أصناف راكدة", "Stagnant items"],
+  cash_alert: ["فروقات أو انخفاض الصندوق", "Cashbox alerts"],
+  invoice_audit: ["تعديلات وإلغاء الفواتير", "Invoice audit"],
 };
 
 /** يوم آخر تحديث بالتوقيت المحلي (YYYY-MM-DD) لمقارنته بالفترة المختارة. */
@@ -110,11 +169,39 @@ interface AlertItem {
   date?: string;
   /** العميل تجاوز حده الائتماني. */
   overLimit?: boolean;
+  /** معرّف الصنف لتحديد عدة نواقص وإنشاء مسودة فاتورة شراء مجمّعة. */
+  productId?: string;
+  /** بيانات العميل لإرسال تذكير واتساب مباشر. */
+  customerPhone?: string | null;
+  balanceAmount?: number;
+  creditLimitAmount?: number;
+}
+
+const SNOOZE_OPTIONS: Array<{ preset: SnoozePreset; ar: string; en: string }> = [
+  { preset: "24h", ar: "24 ساعة", en: "24 hours" },
+  { preset: "3d", ar: "3 أيام", en: "3 days" },
+  { preset: "7d", ar: "أسبوع (7 أيام)", en: "1 week (7 days)" },
+];
+
+function formatSnoozeUntil(iso: string, isAr: boolean): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  try {
+    return d.toLocaleString(isAr ? "ar-EG" : "en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso.slice(0, 16).replace("T", " ");
+  }
 }
 
 function NotificationsPage() {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
+  const { user } = useAuth();
   const { tab: initialTab } = Route.useSearch();
   const [activeTab, setActiveTab] = useState<NotificationsTab>(initialTab ?? "all");
   // الانتقال من تلميح الجرس أثناء فتح الصفحة يغيّر التبويب مباشرة.
@@ -125,15 +212,54 @@ function NotificationsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [period, setPeriod] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const [limitFilter, setLimitFilter] = useState<AlertLimitFilter>("all");
+  const [visibilityView, setVisibilityView] = useState<AlertVisibilityView>("active");
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [alertState, setAlertState] = useState(() =>
+    typeof window !== "undefined" ? loadAlertState(window.localStorage, user?.id) : loadAlertState(null),
+  );
+
+  // تحميل حالة القراءة والتأجيل الخاصة بالمستخدم الحالي عند تغيّر الحساب.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setAlertState(loadAlertState(window.localStorage, user?.id));
+  }, [user?.id]);
+
+  // حفظ أي تغيير مباشرة في التخزين المحلي المرتبط بالمستخدم.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    saveAlertState(window.localStorage, user?.id, alertState);
+  }, [alertState, user?.id]);
+
+  // إعادة التقييم دوريًا لإعادة إظهار التنبيهات التي انتهت فترة تأجيلها.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const backupHealth = useBackupHealth();
+  const { settings: batchSettings } = useBatchSettings();
+  const batchWarningDays = batchSettings.warning_days || 30;
 
   // Ultra-fast cached React Query with 60s stale time
   const { data: queryAlerts = [], isLoading } = useQuery({
-    queryKey: ["vortex-system-notifications", lang],
+    queryKey: ["vortex-system-notifications", lang, batchWarningDays],
     staleTime: 60_000,
     gcTime: 300_000,
     queryFn: async (): Promise<AlertItem[]> => {
-      const [prodsRes, invRes, custsRes, suppsRes] = await Promise.all([
+      const db = supabase as any;
+      const [
+        prodsRes,
+        invRes,
+        custsRes,
+        suppsRes,
+        batchesRes,
+        movementsRes,
+        sessionsRes,
+        cashboxesRes,
+        accountsRes,
+        auditRes,
+      ] = await Promise.all([
         supabase
           .from("products")
           .select("id,name,name_ar,min_stock,updated_at,created_at")
@@ -142,7 +268,7 @@ function NotificationsPage() {
         supabase.from("inventory").select("product_id,quantity,updated_at"),
         supabase
           .from("customers")
-          .select("id,name,balance,credit_limit,updated_at,created_at")
+          .select("id,name,phone,balance,credit_limit,updated_at,created_at")
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
@@ -152,6 +278,35 @@ function NotificationsPage() {
           .gt("balance", 0)
           .order("balance", { ascending: false })
           .limit(50),
+        supabase
+          .from("product_batches")
+          .select("id,product_id,batch_number,expiry_date,quantity,updated_at")
+          .gt("quantity", 0)
+          .not("expiry_date", "is", null)
+          .order("expiry_date", { ascending: true })
+          .limit(100),
+        supabase
+          .from("stock_movements")
+          .select("product_id,created_at,movement_type")
+          .order("created_at", { ascending: false })
+          .limit(500),
+        db
+          .from("cashier_sessions")
+          .select(
+            "id,session_number,opened_at,closed_at,cashbox:cashboxes(id,name_ar,code),variances:cashier_session_variances(currency_code,expected,counted,variance)",
+          )
+          .order("opened_at", { ascending: false })
+          .limit(30),
+        db
+          .from("cashboxes")
+          .select("id,name_ar,name_en,account_id,is_active")
+          .eq("is_active", true),
+        chartOfAccountsFn().catch(() => []),
+        supabase
+          .from("audit_logs")
+          .select("id,action,entity_type,entity_id,created_at,payload")
+          .order("created_at", { ascending: false })
+          .limit(120),
       ]);
 
       const stock = new Map<string, number>();
@@ -175,6 +330,7 @@ function NotificationsPage() {
           // بيع تمّ والرصيد غير كافٍ: الكمية المباعة تجاوزت المتوفر في المخزون.
           items.push({
             id: `neg-${p.id}`,
+            productId: p.id,
             date,
             kind: "negative",
             title: name,
@@ -189,6 +345,7 @@ function NotificationsPage() {
         } else if (q === 0) {
           items.push({
             id: `out-${p.id}`,
+            productId: p.id,
             date,
             kind: "out",
             title: name,
@@ -201,6 +358,7 @@ function NotificationsPage() {
         } else if (q <= min && min > 0) {
           items.push({
             id: `low-${p.id}`,
+            productId: p.id,
             date,
             kind: "low",
             title: name,
@@ -221,6 +379,9 @@ function NotificationsPage() {
           id: `cust-${c.id}`,
           date: dayOf(c.updated_at ?? c.created_at),
           overLimit: over,
+          customerPhone: c.phone ?? null,
+          balanceAmount: Number(c.balance),
+          creditLimitAmount: Number(c.credit_limit ?? 0),
           kind: "debt_c",
           title: c.name,
           sub: over
@@ -252,6 +413,74 @@ function NotificationsPage() {
         });
       });
 
+      // 4) Smart alerts: batch expiry, stagnant items, cashbox variances/low balance, sensitive invoice audit
+      const todayDay = dateKey(new Date());
+      const productsList = (prodsRes.data ?? []) as any[];
+      const productsById = new Map(productsList.map((p) => [String(p.id), p]));
+
+      if (!batchesRes.error && batchesRes.data) {
+        items.push(
+          ...buildBatchExpiryAlerts(batchesRes.data as any[], productsById, {
+            today: todayDay,
+            warningDays: batchWarningDays,
+            isAr,
+            formatNum: num,
+          }),
+        );
+      }
+
+      const latestMovementDay = new Map<string, string>();
+      if (!movementsRes.error && movementsRes.data) {
+        for (const m of movementsRes.data as any[]) {
+          if (!m.product_id || !m.created_at) continue;
+          const prev = latestMovementDay.get(m.product_id);
+          if (!prev || m.created_at > prev) latestMovementDay.set(m.product_id, m.created_at);
+        }
+      }
+      // دمج آخر حركة من جدول inventory عند توفرها
+      for (const [pid, dt] of lastMove.entries()) {
+        const prev = latestMovementDay.get(pid);
+        if (!prev || dt > prev) latestMovementDay.set(pid, dt);
+      }
+      items.push(
+        ...buildStagnantProductAlerts(productsList, stock, latestMovementDay, {
+          today: todayDay,
+          stagnantDays: 60,
+          isAr,
+          formatNum: num,
+        }),
+      );
+
+      const accountBalances = new Map<string, number>();
+      for (const raw of (accountsRes ?? []) as any[]) {
+        if (raw && raw.id) {
+          accountBalances.set(String(raw.id), Number(raw.current_balance) || 0);
+        }
+      }
+      items.push(
+        ...buildCashAlerts(
+          !sessionsRes.error && sessionsRes.data ? (sessionsRes.data as any[]) : [],
+          !cashboxesRes.error && cashboxesRes.data ? (cashboxesRes.data as any[]) : [],
+          accountBalances,
+          {
+            lowBalanceThreshold: 500,
+            isAr,
+            formatMoney: money,
+            today: todayDay,
+            toLocalDay: dateKey,
+          },
+        ),
+      );
+
+      if (!auditRes.error && auditRes.data) {
+        items.push(
+          ...buildSensitiveInvoiceAuditAlerts(auditRes.data as any[], {
+            isAr,
+            toLocalDay: dateKey,
+          }),
+        );
+      }
+
       return items;
     },
   });
@@ -262,8 +491,8 @@ function NotificationsPage() {
     return backupAlert ? [backupAlert, ...queryAlerts] : queryAlerts;
   }, [backupHealth, queryAlerts, isAr]);
 
-  // تطبيق الفترة والحدود والبحث قبل حساب العدّادات والبطاقات لتنعكس فورًا على المؤشرات.
-  const scopedAlerts = useMemo(() => {
+  // تطبيق الفترة والحدود والبحث أولًا لحساب عدّادات القراءة والتأجيل.
+  const baseScopedAlerts = useMemo(() => {
     return alerts.filter(
       (alert) =>
         matchesAlertPeriod(alert, period) &&
@@ -272,18 +501,125 @@ function NotificationsPage() {
     );
   }, [alerts, period, limitFilter, searchQuery]);
 
+  const stateCounts = useMemo(
+    () =>
+      computeAlertStateCounts(
+        baseScopedAlerts.map((a) => a.id),
+        alertState,
+        nowMs,
+      ),
+    [baseScopedAlerts, alertState, nowMs],
+  );
+
+  // ثم تطبيق وضع العرض (نشطة / غير مقروءة / مؤجّلة / الكل) لتنعكس الأرقام في البطاقات والتبويبات.
+  const scopedAlerts = useMemo(() => {
+    return baseScopedAlerts.filter((alert) =>
+      matchesAlertVisibilityView(alert.id, alertState, visibilityView, nowMs),
+    );
+  }, [baseScopedAlerts, alertState, visibilityView, nowMs]);
+
   const counts = useMemo(() => computeAlertCounts(scopedAlerts), [scopedAlerts]);
 
   const filteredAlerts = useMemo(() => {
     return scopedAlerts.filter((alert) => matchesAlertTab(alert, activeTab));
   }, [scopedAlerts, activeTab]);
 
+  const unreadFilteredIds = useMemo(
+    () => filteredAlerts.filter((a) => !isAlertRead(alertState, a.id)).map((a) => a.id),
+    [filteredAlerts, alertState],
+  );
+
+  const visibleSelectableProductIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          filteredAlerts
+            .filter((a) => isSelectableStockAlert(a))
+            .map((a) => a.productId as string),
+        ),
+      ),
+    [filteredAlerts],
+  );
+
+  const allVisibleSelected =
+    visibleSelectableProductIds.length > 0 &&
+    visibleSelectableProductIds.every((id) => selectedProductIds.includes(id));
+
+  const toggleProductSelection = (productId: string) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedProductIds((prev) =>
+        prev.filter((id) => !visibleSelectableProductIds.includes(id)),
+      );
+    } else {
+      setSelectedProductIds((prev) =>
+        Array.from(new Set([...prev, ...visibleSelectableProductIds])),
+      );
+    }
+  };
+
+  const handleWhatsAppReminder = (alert: AlertItem) => {
+    const message = buildCustomerReminderMessage({
+      customerName: alert.title,
+      balanceText: alert.meta ?? money(alert.balanceAmount ?? 0),
+      creditLimitText:
+        alert.creditLimitAmount && alert.creditLimitAmount > 0
+          ? money(alert.creditLimitAmount)
+          : undefined,
+      overLimit: alert.overLimit,
+      isAr,
+    });
+    const opened = openWhatsAppDirect(alert.customerPhone, message);
+    if (!opened) {
+      toast.warning(
+        isAr
+          ? "لا يوجد رقم واتساب صالح مسجل لهذا العميل"
+          : "No valid WhatsApp number is registered for this customer",
+      );
+    }
+  };
+
+  const handleToggleRead = (id: string) => {
+    const read = isAlertRead(alertState, id);
+    setAlertState((prev) => (read ? markAlertUnread(prev, id) : markAlertRead(prev, id)));
+  };
+
+  const handleMarkAllRead = () => {
+    if (unreadFilteredIds.length === 0) return;
+    setAlertState((prev) => markAllAlertsRead(prev, unreadFilteredIds));
+    toast.success(
+      isAr
+        ? `تم تحديد ${num(unreadFilteredIds.length)} تنبيه كمقروء`
+        : `Marked ${num(unreadFilteredIds.length)} alert(s) as read`,
+    );
+  };
+
+  const handleSnooze = (id: string, preset: SnoozePreset, label: string) => {
+    const now = Date.now();
+    setNowMs(now);
+    setAlertState((prev) => snoozeAlert(prev, id, preset, now));
+    toast.success(isAr ? `تم تأجيل التنبيه لمدة ${label}` : `Alert snoozed for ${label}`);
+  };
+
+  const handleUnsnooze = (id: string) => {
+    setAlertState((prev) => unsnoozeAlert(prev, id));
+    toast.success(isAr ? "تم إلغاء تأجيل التنبيه" : "Alert unsnoozed");
+  };
+
   const hasPeriodFilter = Boolean(period.from || period.to);
-  const hasExtraFilters = Boolean(hasPeriodFilter || limitFilter !== "all" || searchQuery.trim());
+  const hasExtraFilters = Boolean(
+    hasPeriodFilter || limitFilter !== "all" || searchQuery.trim() || visibilityView !== "active",
+  );
   const resetFilters = () => {
     setPeriod({ from: "", to: "" });
     setLimitFilter("all");
     setSearchQuery("");
+    setVisibilityView("active");
   };
 
   return (
@@ -292,8 +628,8 @@ function NotificationsPage() {
         title={t("notifications.title")}
         subtitle={
           isAr
-            ? "مركز التنبيهات الذكي لرصد المخزون الحرج، الذمم المالية، ومواعيد النسخ الاحتياطي المحلي"
-            : "Smart alert hub for critical stock, outstanding balances, and backup health"
+            ? "مركز التنبيهات الذكي لرصد المخزون والصلاحية والركود، الذمم والصناديق، تدقيق الفواتير، والنسخ الاحتياطي"
+            : "Smart alert hub for stock, expiry, stagnant items, debts, cashboxes, invoice audits, and backups"
         }
       />
 
@@ -481,6 +817,20 @@ function NotificationsPage() {
                   {num(counts.finance)}
                 </span>
               </button>
+
+              <button
+                onClick={() => setActiveTab("audit")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  activeTab === "audit"
+                    ? "bg-violet-600 text-white shadow-sm"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                }`}
+              >
+                <span>{isAr ? "التدقيق والفواتير" : "Invoice audit"}</span>
+                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
+                  {num(counts.audit)}
+                </span>
+              </button>
             </div>
 
             {/* Quick Search */}
@@ -532,6 +882,40 @@ function NotificationsPage() {
                 ))}
               </SelectContent>
             </Select>
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border/70 bg-surface-2/50 p-1">
+              {(
+                [
+                  { key: "active", ar: "النشطة", en: "Active", count: stateCounts.active },
+                  { key: "unread", ar: "غير مقروءة", en: "Unread", count: stateCounts.unread },
+                  { key: "snoozed", ar: "المؤجّلة", en: "Snoozed", count: stateCounts.snoozed },
+                  { key: "all", ar: "الكل", en: "All", count: baseScopedAlerts.length },
+                ] as Array<{ key: AlertVisibilityView; ar: string; en: string; count: number }>
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setVisibilityView(item.key)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    visibilityView === item.key
+                      ? "bg-card text-foreground shadow-xs border border-border/60"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <span>{isAr ? item.ar : item.en}</span>
+                  <span className="font-mono text-[10px] opacity-80">{num(item.count)}</span>
+                </button>
+              ))}
+            </div>
+            {unreadFilteredIds.length > 0 && visibilityView !== "snoozed" && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-surface-2 transition"
+              >
+                <CheckCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>{isAr ? "تحديد الكل كمقروء" : "Mark all read"}</span>
+              </button>
+            )}
             {hasExtraFilters && (
               <button
                 type="button"
@@ -542,6 +926,68 @@ function NotificationsPage() {
               </button>
             )}
           </div>
+
+          {/* شريط الإجراءات المجمّعة للأصناف الناقصة */}
+          {(visibleSelectableProductIds.length > 0 || selectedProductIds.length > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card px-3.5 py-2.5 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {visibleSelectableProductIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllVisible}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-2 transition"
+                  >
+                    {allVisibleSelected ? (
+                      <CheckSquare className="size-3.5 text-primary" />
+                    ) : (
+                      <Square className="size-3.5 text-muted-foreground" />
+                    )}
+                    <span>
+                      {allVisibleSelected
+                        ? isAr
+                          ? "إلغاء تحديد المعروض"
+                          : "Unselect visible"
+                        : isAr
+                          ? `تحديد نواقص المخزون (${num(visibleSelectableProductIds.length)})`
+                          : `Select low-stock items (${num(visibleSelectableProductIds.length)})`}
+                    </span>
+                  </button>
+                )}
+                {selectedProductIds.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">
+                    {isAr
+                      ? `محدد: ${num(selectedProductIds.length)} صنف`
+                      : `Selected: ${num(selectedProductIds.length)} item(s)`}
+                  </span>
+                )}
+              </div>
+
+              {selectedProductIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProductIds([])}
+                    className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
+                  >
+                    <X className="size-3.5" />
+                    <span>{isAr ? "إلغاء" : "Clear"}</span>
+                  </button>
+                  <Link
+                    to="/purchase-invoice"
+                    search={{ productIds: serializeProductIdsParam(selectedProductIds) }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:bg-primary/90 transition"
+                  >
+                    <ShoppingCart className="size-3.5" />
+                    <span>
+                      {isAr
+                        ? `إنشاء فاتورة شراء مجمّعة (${num(selectedProductIds.length)})`
+                        : `Create batch purchase (${num(selectedProductIds.length)})`}
+                    </span>
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Notifications List Container */}
           <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
@@ -582,9 +1028,17 @@ function NotificationsPage() {
                       ? isAr
                         ? `لا توجد تنبيهات بآخر حركة ضمن الفترة (${toSystemDigits(period.from || "...")} — ${toSystemDigits(period.to || "...")}).`
                         : `No alerts have activity within (${period.from || "..."} — ${period.to || "..."}).`
-                      : isAr
-                        ? "جرّب تعديل عوامل التصفية أو مسح البحث لعرض جميع التنبيهات."
-                        : "Try adjusting the filters or clearing search to view all alerts."
+                      : visibilityView === "snoozed"
+                        ? isAr
+                          ? "لا توجد تنبيهات مؤجّلة حاليًا."
+                          : "No alerts are currently snoozed."
+                        : visibilityView === "unread"
+                          ? isAr
+                            ? "رائع! تمت مراجعة جميع التنبيهات الحالية."
+                            : "All current alerts have been reviewed."
+                          : isAr
+                            ? "جرّب تعديل عوامل التصفية أو مسح البحث لعرض جميع التنبيهات."
+                            : "Try adjusting the filters or clearing search to view all alerts."
                     : isAr
                       ? "كافة مؤشرات المخزون والذمم والنسخ الاحتياطي ضمن الحدود المستقرة."
                       : "All indicators are operating within normal limits."}
@@ -605,6 +1059,9 @@ function NotificationsPage() {
                   const isDanger = alert.severity === "danger";
                   const isWarn = alert.severity === "warn";
                   const isBackup = alert.kind === "backup_due";
+                  const isRead = isAlertRead(alertState, alert.id);
+                  const snoozeUntil = getAlertSnoozeUntil(alertState, alert.id, nowMs);
+                  const isSnoozed = snoozeUntil !== null;
 
                   return (
                     <div
@@ -612,10 +1069,27 @@ function NotificationsPage() {
                       className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 transition-all duration-150 ${
                         isBackup
                           ? "bg-amber-500/5 hover:bg-amber-500/10 border-s-4 border-s-amber-500"
-                          : "hover:bg-surface-2/50"
+                          : isRead
+                            ? "bg-muted/20 hover:bg-surface-2/50 opacity-80"
+                            : "hover:bg-surface-2/50"
                       }`}
                     >
                       <div className="flex items-start gap-3 min-w-0 flex-1">
+                        {/* Batch checkbox for stock alerts */}
+                        {isSelectableStockAlert(alert) && alert.productId && (
+                          <button
+                            type="button"
+                            onClick={() => toggleProductSelection(alert.productId!)}
+                            aria-label={isAr ? "تحديد الصنف للشراء المجمّع" : "Select for batch purchase"}
+                            className="mt-2.5 shrink-0 text-muted-foreground hover:text-primary transition"
+                          >
+                            {selectedProductIds.includes(alert.productId) ? (
+                              <CheckSquare className="size-4 text-primary" />
+                            ) : (
+                              <Square className="size-4" />
+                            )}
+                          </button>
+                        )}
                         {/* Severity Icon */}
                         <div
                           className={`grid size-10 shrink-0 place-items-center rounded-2xl shadow-xs transition-transform duration-200 group-hover:scale-105 ${
@@ -636,6 +1110,14 @@ function NotificationsPage() {
                             <PackageX className="size-5" />
                           ) : alert.kind === "low" ? (
                             <AlertTriangle className="size-5" />
+                          ) : alert.kind === "expiry" ? (
+                            <Hourglass className="size-5" />
+                          ) : alert.kind === "stagnant" ? (
+                            <Archive className="size-5" />
+                          ) : alert.kind === "cash_variance" || alert.kind === "cash_low" ? (
+                            <Wallet className="size-5" />
+                          ) : alert.kind === "invoice_audit" ? (
+                            <FileWarning className="size-5" />
                           ) : alert.kind === "debt_c" ? (
                             <Users className="size-5" />
                           ) : (
@@ -676,33 +1158,175 @@ function NotificationsPage() {
                                       ? isAr
                                         ? "حد أمان"
                                         : "Low stock"
-                                      : alert.kind === "debt_c"
+                                      : alert.kind === "expiry"
                                         ? isAr
-                                          ? "ذمم عملاء"
-                                          : "Customer Debt"
-                                        : isAr
-                                          ? "ذمم موردين"
-                                          : "Supplier Payable"}
+                                          ? "صلاحية دفعة"
+                                          : "Batch expiry"
+                                        : alert.kind === "stagnant"
+                                          ? isAr
+                                            ? "صنف راكد"
+                                            : "Stagnant"
+                                          : alert.kind === "cash_variance"
+                                            ? isAr
+                                              ? "فرق صندوق"
+                                              : "Cash variance"
+                                            : alert.kind === "cash_low"
+                                              ? isAr
+                                                ? "رصيد صندوق"
+                                                : "Cashbox balance"
+                                              : alert.kind === "invoice_audit"
+                                                ? isAr
+                                                  ? "تدقيق فواتير"
+                                                  : "Invoice audit"
+                                                : alert.kind === "debt_c"
+                                                  ? isAr
+                                                    ? "ذمم عملاء"
+                                                    : "Customer Debt"
+                                                  : isAr
+                                                    ? "ذمم موردين"
+                                                    : "Supplier Payable"}
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground leading-relaxed">
                             {alert.sub}
                           </p>
-                          {alert.date && (
-                            <p className="text-[10px] text-muted-foreground/80">
-                              {isAr ? "آخر حركة: " : "Last activity: "}
-                              {toSystemDigits(alert.date)}
-                            </p>
-                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {alert.date && (
+                              <span className="text-[10px] text-muted-foreground/80">
+                                {isAr ? "آخر حركة: " : "Last activity: "}
+                                {toSystemDigits(alert.date)}
+                              </span>
+                            )}
+                            {isRead && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                <Check className="size-2.5" />
+                                {isAr ? "تمت المراجعة" : "Reviewed"}
+                              </span>
+                            )}
+                            {isSnoozed && snoozeUntil && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                <Clock className="size-2.5" />
+                                {isAr
+                                  ? `مؤجّل حتى ${toSystemDigits(formatSnoozeUntil(snoozeUntil, true))}`
+                                  : `Snoozed until ${formatSnoozeUntil(snoozeUntil, false)}`}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      {/* Right side: Amount Meta & Action Button */}
-                      <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
+                      {/* Right side: Amount Meta, State Controls & Action Button */}
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
                         {alert.meta && (
                           <span className="font-mono font-bold text-xs sm:text-sm text-foreground bg-surface-2 px-2.5 py-1 rounded-xl border border-border/70">
                             {alert.meta}
                           </span>
+                        )}
+
+                        {alert.kind === "debt_c" && (
+                          <button
+                            type="button"
+                            onClick={() => handleWhatsAppReminder(alert)}
+                            disabled={!buildWhatsAppLink(alert.customerPhone, "hi")}
+                            title={
+                              buildWhatsAppLink(alert.customerPhone, "hi")
+                                ? isAr
+                                  ? "إرسال تذكير واتساب مباشر"
+                                  : "Send direct WhatsApp reminder"
+                                : isAr
+                                  ? "لا يوجد رقم واتساب صالح"
+                                  : "No valid WhatsApp number"
+                            }
+                            aria-label={isAr ? "إرسال تذكير واتساب" : "Send WhatsApp reminder"}
+                            className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition ${
+                              buildWhatsAppLink(alert.customerPhone, "hi")
+                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
+                                : "border-border/50 bg-muted/40 text-muted-foreground/60 cursor-not-allowed"
+                            }`}
+                          >
+                            <WhatsAppIcon className="size-3.5" />
+                            <span className="hidden md:inline">
+                              {isAr ? "واتساب" : "WhatsApp"}
+                            </span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRead(alert.id)}
+                          title={
+                            isRead
+                              ? isAr
+                                ? "إلغاء التحديد كمقروء"
+                                : "Mark as unread"
+                              : isAr
+                                ? "تحديد كمقروء"
+                                : "Mark as read"
+                          }
+                          aria-label={
+                            isRead
+                              ? isAr
+                                ? "إلغاء التحديد كمقروء"
+                                : "Mark as unread"
+                              : isAr
+                                ? "تحديد كمقروء"
+                                : "Mark as read"
+                          }
+                          className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition ${
+                            isRead
+                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
+                              : "border-border/80 bg-surface text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                          }`}
+                        >
+                          <Check className="size-3.5" />
+                          <span className="hidden md:inline">
+                            {isRead ? (isAr ? "مقروء" : "Read") : isAr ? "مراجعة" : "Review"}
+                          </span>
+                        </button>
+
+                        {isSnoozed ? (
+                          <button
+                            type="button"
+                            onClick={() => handleUnsnooze(alert.id)}
+                            title={isAr ? "إلغاء التأجيل" : "Unsnooze"}
+                            aria-label={isAr ? "إلغاء التأجيل" : "Unsnooze"}
+                            className="inline-flex h-8 items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition"
+                          >
+                            <RotateCcw className="size-3.5" />
+                            <span className="hidden md:inline">
+                              {isAr ? "إظهار" : "Unsnooze"}
+                            </span>
+                          </button>
+                        ) : (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                title={isAr ? "تأجيل التنبيه" : "Snooze alert"}
+                                aria-label={isAr ? "تأجيل التنبيه" : "Snooze alert"}
+                                className="inline-flex h-8 items-center gap-1 rounded-xl border border-border/80 bg-surface px-2.5 text-[11px] font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
+                              >
+                                <BellOff className="size-3.5" />
+                                <span className="hidden md:inline">
+                                  {isAr ? "تأجيل" : "Snooze"}
+                                </span>
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="min-w-[150px]">
+                              {SNOOZE_OPTIONS.map((opt) => (
+                                <DropdownMenuItem
+                                  key={opt.preset}
+                                  onSelect={() =>
+                                    handleSnooze(alert.id, opt.preset, isAr ? opt.ar : opt.en)
+                                  }
+                                  className="text-xs gap-2"
+                                >
+                                  <Clock className="size-3.5 text-muted-foreground" />
+                                  <span>{isAr ? opt.ar : opt.en}</span>
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         )}
 
                         {isBackup ? (

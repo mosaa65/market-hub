@@ -1,10 +1,41 @@
 /**
  * منطق تصفية وحساب عدّادات التنبيهات (دوال نقية قابلة للاختبار).
  */
-export type AlertKind = "negative" | "out" | "low" | "debt_c" | "debt_s" | "backup_due";
+
+export type AlertKind =
+  | "negative"
+  | "out"
+  | "low"
+  | "expiry"
+  | "stagnant"
+  | "debt_c"
+  | "debt_s"
+  | "cash_variance"
+  | "cash_low"
+  | "invoice_audit"
+  | "backup_due";
+
 export type AlertSeverity = "danger" | "warn" | "info";
-export type AlertLimitFilter = "all" | "credit_over" | "safety" | "out" | "negative";
-export type NotificationsTab = "all" | "danger" | "stock" | "finance" | "backup" | "due";
+
+export type AlertLimitFilter =
+  | "all"
+  | "credit_over"
+  | "safety"
+  | "out"
+  | "negative"
+  | "expiring"
+  | "stagnant"
+  | "cash_alert"
+  | "invoice_audit";
+
+export type NotificationsTab =
+  | "all"
+  | "danger"
+  | "stock"
+  | "finance"
+  | "audit"
+  | "backup"
+  | "due";
 
 export interface AlertFilterPeriod {
   from: string;
@@ -27,7 +58,27 @@ export interface AlertCounts {
   danger: number;
   stock: number;
   finance: number;
+  audit: number;
   backup: number;
+}
+
+export function isStockAlertKind(kind: AlertKind): boolean {
+  return (
+    kind === "negative" ||
+    kind === "out" ||
+    kind === "low" ||
+    kind === "expiry" ||
+    kind === "stagnant"
+  );
+}
+
+export function isFinanceAlertKind(kind: AlertKind): boolean {
+  return (
+    kind === "debt_c" ||
+    kind === "debt_s" ||
+    kind === "cash_variance" ||
+    kind === "cash_low"
+  );
 }
 
 /**
@@ -72,6 +123,14 @@ export function matchesAlertLimit(
       return alert.kind === "out";
     case "negative":
       return alert.kind === "negative";
+    case "expiring":
+      return alert.kind === "expiry";
+    case "stagnant":
+      return alert.kind === "stagnant";
+    case "cash_alert":
+      return alert.kind === "cash_variance" || alert.kind === "cash_low";
+    case "invoice_audit":
+      return alert.kind === "invoice_audit";
     default:
       return true;
   }
@@ -85,9 +144,11 @@ export function matchesAlertTab(
     case "danger":
       return alert.severity === "danger";
     case "stock":
-      return alert.kind === "negative" || alert.kind === "out" || alert.kind === "low";
+      return isStockAlertKind(alert.kind);
     case "finance":
-      return alert.kind === "debt_c" || alert.kind === "debt_s";
+      return isFinanceAlertKind(alert.kind);
+    case "audit":
+      return alert.kind === "invoice_audit";
     case "backup":
       return alert.kind === "backup_due";
     case "due":
@@ -114,9 +175,9 @@ export function computeAlertCounts(alerts: readonly FilterableAlert[]): AlertCou
   return {
     total: alerts.length,
     danger: alerts.filter((a) => a.severity === "danger").length,
-    stock: alerts.filter((a) => a.kind === "negative" || a.kind === "out" || a.kind === "low")
-      .length,
-    finance: alerts.filter((a) => a.kind === "debt_c" || a.kind === "debt_s").length,
+    stock: alerts.filter((a) => isStockAlertKind(a.kind)).length,
+    finance: alerts.filter((a) => isFinanceAlertKind(a.kind)).length,
+    audit: alerts.filter((a) => a.kind === "invoice_audit").length,
     backup: alerts.filter((a) => a.kind === "backup_due").length,
   };
 }
