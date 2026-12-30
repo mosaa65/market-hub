@@ -10,7 +10,6 @@ import {
   CreditCard,
   Copy,
   Send,
-  Sparkles,
   Package,
   Coins,
   Landmark,
@@ -36,7 +35,7 @@ import {
 } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useI18n } from "@/lib/i18n";
-import { getCompanyCurrencySymbol, resolveCurrencySymbol } from "@/lib/format";
+import { resolveCurrencySymbol } from "@/lib/format";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
 import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
@@ -58,6 +57,14 @@ import {
   type SuccessDocumentKind,
   type SuccessPartyRole,
 } from "./operation-success-summary";
+import {
+  commonLegCurrency,
+  normCode,
+  normalizePaymentLegs,
+  round2,
+  type SuccessPaymentLeg,
+  type SuccessPaymentLegInput,
+} from "./operation-success-payment";
 import { cn } from "@/lib/utils";
 import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
 
@@ -108,6 +115,11 @@ export interface OperationSuccessModalProps {
   /** تفصيل الدفع بأكثر من طريقة (المبالغ بعملة المستند). */
   paymentSplits?: Array<{ method: string; methodId?: string | null; amount: number }> | null;
   /**
+   * أرجل الدفع الكاملة كما في المستند المطبوع: المبلغ بعملة المستند، وعملة الرِّجل
+   * والمبلغ بها وسعر صرفها. تتقدّم على paymentSplits/paymentCurrency.
+   */
+  paymentLegs?: SuccessPaymentLegInput[] | null;
+  /**
    * رصيد الطرف بعد العملية بدلالة دوره (المورد: موجب = مستحق له). يتقدّم على
    * payment.remainingBalance في العرض فقط.
    */
@@ -143,6 +155,7 @@ export function OperationSuccessModal({
   paymentAccount,
   paymentReference,
   paymentSplits,
+  paymentLegs,
   partyBalance,
 }: OperationSuccessModalProps) {
   const { lang } = useI18n();
@@ -235,14 +248,170 @@ export function OperationSuccessModal({
     eventType ||
     (payment ? "payment_received" : invoice ? "invoice_created" : "general_customer_notice");
 
-  // Render message via the unified Communication Engine
+  const hasPhone = Boolean(customer?.phone && customer.phone.trim().length > 0);
+  const displayAmount = amount ?? invoice?.total ?? payment?.amount;
+  const displayRef = referenceNumber || invoice?.invoiceNumber || payment?.receiptNumber;
+
+  const partyRole: SuccessPartyRole = partyRoleProp ?? resolvePartyRole(resolvedEvent);
+  const documentKind: SuccessDocumentKind =
+    documentKindProp ??
+    resolveDocumentKind({
+      event: resolvedEvent,
+      hasInvoice: Boolean(invoice),
+      hasPayment: Boolean(payment),
+    });
+  const amountDirection: AmountDirection =
+    amountDirectionProp ??
+    (documentKind === "supplier_payment"
+      ? "out"
+      : documentKind === "receipt"
+        ? "in"
+        : payment && !invoice
+          ? "in"
+          : "neutral");
+  const heroLabel = heroLabelFor(documentKind, amountDirection, isAr);
+  const isInvoiceDocument = documentKind === "sale" || documentKind === "purchase";
+
+  /* ---------------- العملات ----------------
+   * العملة الأساسية للمنشأة، وعملة المستند (الفاتورة أو السند)، وسعر صرفها.
+   * السند المستقل (قبض/صرف) عملته هي عملة الدفع نفسها؛ الفاتورة لها عملتها الخاصة
+   * وقد تُدفع بعملة أخرى (رِجل أجنبية).
+   */
+  const baseCurrencyCode = (() => {
+    const profile = getCachedCompanyProfile();
+    return normCode(
+      invoice?.baseCurrencyCode ||
+        payment?.baseCurrencyCode ||
+        profile.currencyCode ||
+        (/^[A-Za-z]{3}$/.test(profile.currency || "") ? profile.currency : ""),
+      "YER",
+    );
+  })();
+  const currencyPropIsCode = /^[A-Za-z]{3}$/.test(String(currency ?? "").trim());
+  const documentCurrencyCode = normCode(
+    invoice?.currencyCode ||
+      (!invoice ? payment?.currencyCode : null) ||
+      (currencyPropIsCode ? currency : null),
+    baseCurrencyCode,
+  );
+  const documentRate =
+    documentCurrencyCode === baseCurrencyCode
+      ? 1
+      : Number(invoice ? invoice.exchangeRate : payment?.exchangeRate) > 0
+        ? Number(invoice ? invoice.exchangeRate : payment?.exchangeRate)
+        : null;
+  const symbolFor = (code: string) =>
+    code === baseCurrencyCode && currency && !currencyPropIsCode && documentCurrencyCode === code
+      ? currency
+      : resolveCurrencySymbol(code);
+  const documentSymbol = symbolFor(documentCurrencyCode);
+  const baseSymbol =
+    documentCurrencyCode === baseCurrencyCode
+      ? documentSymbol
+      : resolveCurrencySymbol(baseCurrencyCode);
+
+  const paidInDocument = invoice ? Number(invoice.paid ?? 0) : Number(payment?.amount ?? 0);
+  const settlementKnown = invoice ? invoice.paymentKnown !== false : true;
+  const hasActualPayment = invoice ? settlementKnown && paidInDocument > 0.005 : Boolean(payment);
+
+  /* ---------------- أرجل الدفع ---------------- */
+  const legs: SuccessPaymentLeg[] = React.useMemo(() => {
+    if (!hasActualPayment) return [];
+    let input: SuccessPaymentLegInput[] = [];
+    if (paymentLegs && paymentLegs.length > 0) {
+      input = paymentLegs;
+    } else if (paymentSplits && paymentSplits.length > 1) {
+      input = paymentSplits.map((line) => ({
+        method: line.method,
+        methodId: line.methodId,
+        amount: line.amount,
+      }));
+    } else {
+      // رِجل واحدة: إما بعملة المستند، أو بعملة أجنبية من paymentCurrency/payment.currencyCode.
+      const foreign =
+        paymentCurrency ??
+        (invoice && payment?.currencyCode
+          ? { code: payment.currencyCode, amount: payment.amount, rate: payment.exchangeRate }
+          : null);
+      const foreignCode = foreign?.code ? normCode(foreign.code, documentCurrencyCode) : null;
+      const isForeign = Boolean(foreignCode && foreignCode !== documentCurrencyCode);
+      input = [
+        {
+          method: payment?.method || "cash",
+          methodId: payment?.methodId ?? null,
+          account: paymentAccount ?? null,
+          reference: paymentReference ?? null,
+          amount: paidInDocument,
+          currencyCode: isForeign ? foreignCode : documentCurrencyCode,
+          originalAmount: isForeign ? Number(foreign?.amount) : null,
+          exchangeRate: isForeign
+            ? (foreign?.rate ?? null)
+            : (documentRate ?? payment?.exchangeRate ?? null),
+        },
+      ];
+    }
+    return normalizePaymentLegs({
+      legs: input,
+      documentCurrency: documentCurrencyCode,
+      baseCurrency: baseCurrencyCode,
+      documentRate,
+    });
+  }, [
+    hasActualPayment,
+    paymentLegs,
+    paymentSplits,
+    paymentCurrency,
+    invoice,
+    payment,
+    paymentAccount,
+    paymentReference,
+    paidInDocument,
+    documentCurrencyCode,
+    baseCurrencyCode,
+    documentRate,
+  ]);
+  const legsCurrency = commonLegCurrency(legs);
+  const hasForeignLeg = legs.some((leg) => leg.isForeign);
+  const isSplit = legs.length > 1;
+
+  const methodName = (method: string, methodId?: string | null) =>
+    translatePaymentMethodForLanguage(
+      method,
+      isAr ? "ar" : "en",
+      paymentMethodOverrides,
+      methodId ?? undefined,
+    );
+
+  // Render message via the unified Communication Engine (أرجل الدفع بعملاتها الصحيحة).
   const renderedMessage = React.useMemo(() => {
     if (!open) return null;
     const ctx = buildUnifiedContext({
       event: resolvedEvent,
       customer,
-      invoice,
-      payment,
+      invoice: invoice
+        ? {
+            ...invoice,
+            currencyCode: invoice.currencyCode ?? documentCurrencyCode,
+            baseCurrencyCode: invoice.baseCurrencyCode ?? baseCurrencyCode,
+            exchangeRate: invoice.exchangeRate ?? documentRate,
+            payments: legs.map((leg) => ({
+              method: leg.method,
+              methodId: leg.methodId,
+              amount: leg.documentAmount,
+              currencyCode: leg.currencyCode,
+              originalAmount: leg.paidAmount,
+              exchangeRate: leg.rate,
+            })),
+          }
+        : invoice,
+      payment:
+        payment && !invoice
+          ? {
+              ...payment,
+              currencyCode: payment.currencyCode ?? documentCurrencyCode,
+              baseCurrencyCode: payment.baseCurrencyCode ?? baseCurrencyCode,
+            }
+          : payment,
       payroll,
       paymentMethodOverrides,
       milling: effectiveMillingContext,
@@ -255,6 +424,10 @@ export function OperationSuccessModal({
     customer,
     invoice,
     payment,
+    legs,
+    documentCurrencyCode,
+    baseCurrencyCode,
+    documentRate,
     payroll,
     paymentMethodOverrides,
     effectiveMillingContext,
@@ -279,85 +452,7 @@ export function OperationSuccessModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const hasPhone = Boolean(customer?.phone && customer.phone.trim().length > 0);
-  const displayAmount = amount ?? invoice?.total ?? payment?.amount;
-  const displayRef = referenceNumber || invoice?.invoiceNumber || payment?.receiptNumber;
-  const displayCurrency = currency || getCompanyCurrencySymbol();
-
-  const partyRole: SuccessPartyRole = partyRoleProp ?? resolvePartyRole(resolvedEvent);
-  const documentKind: SuccessDocumentKind =
-    documentKindProp ??
-    resolveDocumentKind({
-      event: resolvedEvent,
-      hasInvoice: Boolean(invoice),
-      hasPayment: Boolean(payment),
-    });
-  const amountDirection: AmountDirection =
-    amountDirectionProp ??
-    (documentKind === "supplier_payment"
-      ? "out"
-      : documentKind === "receipt"
-        ? "in"
-        : payment && !invoice
-          ? "in"
-          : "neutral");
-  const heroLabel = heroLabelFor(documentKind, amountDirection, isAr);
-  const isInvoiceDocument = documentKind === "sale" || documentKind === "purchase";
-
-  // عملة المستند (الأساسية) وعملة الدفع الفعلية.
-  const baseCurrencyCode = (() => {
-    const profile = getCachedCompanyProfile();
-    const raw = String(
-      invoice?.baseCurrencyCode ||
-        payment?.baseCurrencyCode ||
-        profile.currencyCode ||
-        (/^[A-Za-z]{3}$/.test(profile.currency || "") ? profile.currency : "") ||
-        "YER",
-    );
-    return raw.trim().toUpperCase();
-  })();
-  const paidInDocument = invoice ? Number(invoice.paid ?? 0) : Number(payment?.amount ?? 0);
-  const settlementKnown = invoice ? invoice.paymentKnown !== false : true;
-  const hasActualPayment = invoice ? settlementKnown && paidInDocument > 0.005 : Boolean(payment);
-  // عملة المستند المعروضة مبالغه بها (فاتورة بعملة أجنبية تبقى بعملتها).
-  const documentCurrencyCode = String(invoice?.currencyCode || baseCurrencyCode)
-    .trim()
-    .toUpperCase();
-  const foreignPayment = (() => {
-    const candidate =
-      paymentCurrency ??
-      (invoice && payment?.currencyCode
-        ? { code: payment.currencyCode, amount: payment.amount, rate: payment.exchangeRate }
-        : null);
-    if (!candidate?.code) return null;
-    const code = candidate.code.trim().toUpperCase();
-    if (code === documentCurrencyCode || !(Number(candidate.amount) > 0)) return null;
-    return {
-      code,
-      amount: Number(candidate.amount),
-      rate:
-        Number(candidate.rate) > 0 && Number(candidate.rate) !== 1 ? Number(candidate.rate) : null,
-    };
-  })();
-  const paymentCurrencyCode = foreignPayment?.code ?? documentCurrencyCode;
-
-  const methodLabel = (() => {
-    if (paymentSplits && paymentSplits.length > 1) return isAr ? "دفع متعدد" : "Split payment";
-    if (payment?.method) {
-      return translatePaymentMethodForLanguage(
-        payment.method,
-        isAr ? "ar" : "en",
-        paymentMethodOverrides,
-        payment.methodId,
-      );
-    }
-    if (invoice && settlementKnown && paidInDocument <= 0.005) {
-      return isAr ? "آجل" : "On credit";
-    }
-    return null;
-  })();
-
-  // سطر المتبقي بدلالة الطرف الصحيحة.
+  /* ---------------- التسوية ---------------- */
   const settlementLine: SettlementLine | null = (() => {
     if (remaining !== undefined) return null; // سطر مخصص من الشاشة أو مخفي صراحةً.
     if (invoice) {
@@ -386,9 +481,42 @@ export function OperationSuccessModal({
       afterOperation: Boolean(payment),
     });
   })();
+  // المتبقي من الفاتورة بعملتها، ورصيد الطرف بالعملة الأساسية دائماً.
+  const settlementCurrency = invoice ? documentCurrencyCode : baseCurrencyCode;
+  const settlementStatusChip =
+    invoice && settlementLine ? { label: settlementLine.badge, tone: settlementLine.tone } : null;
+
   const formatAmount = (value: number) => toSystemDigits(formatAmountNumber(value));
   const formatIn = (value: number, code: string) =>
-    `${formatAmount(value)} ${code === documentCurrencyCode ? displayCurrency : resolveCurrencySymbol(code)}`;
+    `${formatAmount(value)} ${code === documentCurrencyCode ? documentSymbol : code === baseCurrencyCode ? baseSymbol : resolveCurrencySymbol(code)}`;
+  const rateText = (code: string, rate: number) =>
+    `1 ${code} = ${formatAmount(rate)} ${baseSymbol}`;
+
+  const heroBaseEquivalent =
+    displayAmount !== undefined &&
+    documentCurrencyCode !== baseCurrencyCode &&
+    documentRate &&
+    Number.isFinite(Number(displayAmount))
+      ? round2(Number(displayAmount) * documentRate)
+      : null;
+  const partyName = customer?.name?.trim() || null;
+  const notes = payment?.notes?.trim() || null;
+
+  const headerTitle = (
+    <span className="flex min-w-0 items-center gap-2.5">
+      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/25 dark:text-emerald-400">
+        <CheckCircle2 className="size-[18px]" />
+      </span>
+      <span className="min-w-0 truncate text-[15px] font-extrabold tracking-tight text-foreground">
+        {title}
+      </span>
+      {displayRef ? (
+        <span className="shrink-0 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary">
+          {toSystemDigits(displayRef)}
+        </span>
+      ) : null}
+    </span>
+  );
 
   return (
     <Modal
@@ -397,263 +525,303 @@ export function OperationSuccessModal({
       size="md"
       dismissible={true}
       hideClose={false}
+      title={headerTitle}
+      description={subtitle}
       className="overflow-hidden border-border/80 bg-background/95 backdrop-blur-xl shadow-2xl"
+      bodyClassName="px-4 py-4 sm:px-5"
     >
-      <div ref={contentRef} className="flex flex-col p-6 space-y-4">
-        {/* Header Bar matching Vortex styling */}
-        <div className="flex items-center justify-between pb-1 border-b border-border/60">
-          <div className="flex items-center gap-2.5">
-            <div className="grid size-10 place-items-center rounded-2xl bg-foreground text-background shadow-md">
-              <CheckCircle2 className="size-5 text-emerald-400" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-extrabold tracking-tight text-foreground">{title}</h2>
-                {displayRef && (
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary border border-primary/20">
-                    {toSystemDigits(displayRef)}
-                  </span>
-                )}
-              </div>
-              {subtitle && (
-                <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">{subtitle}</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Hero Amount & Date Card (matching Vortex Collection Voucher style) */}
+      <div ref={contentRef} className="flex flex-col space-y-3">
+        {/* Hero: المبلغ بعملة المستند الصحيحة + المعادل بالأساسية + التاريخ والحالة */}
         {displayAmount !== undefined && (
-          <div className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-muted/40 p-5 text-center space-y-1.5 shadow-xs">
-            <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+          <div className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-muted/40 px-4 py-4 text-center shadow-xs">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               {heroLabel}
             </span>
             <div
               className={cn(
-                "text-3xl sm:text-4xl font-black font-mono tracking-tight",
+                "mt-1 text-3xl font-black tracking-tight sm:text-4xl",
                 AMOUNT_TONE_CLASS[amountDirection],
               )}
             >
-              <span dir="ltr" className="[unicode-bidi:isolate]">
+              <span dir="ltr" className="font-mono [unicode-bidi:isolate]">
                 {amountSign(amountDirection)}
                 {formatAmount(displayAmount)}
               </span>{" "}
-              <span className="text-sm font-bold text-muted-foreground">{displayCurrency}</span>
+              <span className="text-sm font-bold text-muted-foreground">{documentSymbol}</span>
             </div>
-            <div className="pt-1.5 flex items-center justify-center">
+            {heroBaseEquivalent !== null && documentRate ? (
+              <p className="mt-1 text-[11px] font-bold text-muted-foreground">
+                <span dir="ltr" className="font-mono [unicode-bidi:isolate]">
+                  ≈ {formatIn(heroBaseEquivalent, baseCurrencyCode)}
+                </span>
+                <span className="mx-1.5 text-border">•</span>
+                <span dir="ltr" className="font-mono [unicode-bidi:isolate]">
+                  {rateText(documentCurrencyCode, documentRate)}
+                </span>
+              </p>
+            ) : null}
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
               <VortexDateBadge
                 date={invoice?.date || payment?.date || new Date().toISOString()}
                 showWeekday
                 size="sm"
               />
+              {settlementStatusChip ? (
+                <span
+                  className={cn(
+                    "rounded-full bg-current/10 px-2.5 py-1 text-[11px] font-extrabold",
+                    SETTLEMENT_TONE_CLASS[settlementStatusChip.tone],
+                  )}
+                >
+                  {settlementStatusChip.label}
+                </span>
+              ) : null}
             </div>
           </div>
         )}
 
-        {/* Key Transaction Details Card */}
-        <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2.5 text-xs shadow-xs">
-          {customer?.name && (
+        {/* الطرف وطريقة الدفع وعملة الدفع */}
+        <SectionCard>
+          {partyName && (
             <InfoRow
               icon={<User className="size-3.5 text-primary" />}
-              label={partyLabel ?? `${partyLabelFor(partyRole, isAr)}:`}
-              value={customer.name}
+              label={partyLabel ?? partyLabelFor(partyRole, isAr)}
+              value={partyName}
             />
           )}
-
-          {methodLabel && (
+          {hasActualPayment && legs.length > 0 ? (
+            <>
+              <InfoRow
+                icon={<CreditCard className="size-3.5 text-primary" />}
+                label={isAr ? "طريقة الدفع" : "Payment method"}
+                value={
+                  isSplit
+                    ? isAr
+                      ? `دفع متعدد (${toSystemDigits(String(legs.length))})`
+                      : `Split (${legs.length})`
+                    : methodName(legs[0].method, legs[0].methodId)
+                }
+              />
+              <InfoRow
+                icon={<Coins className="size-3.5 text-primary" />}
+                label={isAr ? "عملة الدفع" : "Payment currency"}
+                value={
+                  legsCurrency
+                    ? currencyDisplayName(legsCurrency, isAr)
+                    : isAr
+                      ? "عملات متعددة"
+                      : "Multiple currencies"
+                }
+              />
+            </>
+          ) : invoice && settlementKnown && paidInDocument <= 0.005 ? (
             <InfoRow
               icon={<CreditCard className="size-3.5 text-primary" />}
-              label={isAr ? "طريقة الدفع:" : "Payment method:"}
-              value={methodLabel}
+              label={isAr ? "طريقة الدفع" : "Payment method"}
+              value={isAr ? "آجل" : "On credit"}
             />
-          )}
-
-          {paymentSplits && paymentSplits.length > 1 && (
-            <div className="space-y-1 rounded-xl bg-muted/50 p-2 pb-2">
-              {paymentSplits.map((line, index) => (
-                <div
-                  key={`${line.methodId ?? line.method}-${index}`}
-                  className="flex items-center justify-between gap-3 text-[11px]"
-                >
-                  <span className="flex items-center gap-1.5 text-muted-foreground font-bold">
-                    <Layers className="size-3 text-primary/70" />
-                    {translatePaymentMethodForLanguage(
-                      line.method,
-                      isAr ? "ar" : "en",
-                      paymentMethodOverrides,
-                      line.methodId,
-                    )}
-                  </span>
-                  <span className="font-mono font-bold text-foreground">
-                    {formatIn(line.amount, documentCurrencyCode)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {hasActualPayment && (
-            <InfoRow
-              icon={<Coins className="size-3.5 text-primary" />}
-              label={isAr ? "عملة الدفع:" : "Payment currency:"}
-              value={currencyDisplayName(paymentCurrencyCode, isAr)}
-            />
-          )}
-
-          {hasActualPayment && foreignPayment && (
-            <InfoRow
-              label={isAr ? "المبلغ بعملة الدفع:" : "Amount in payment currency:"}
-              value={
-                <span className="font-mono">
-                  {formatIn(foreignPayment.amount, foreignPayment.code)}
-                  {foreignPayment.rate ? (
-                    <span className="ms-1.5 text-[10px] font-bold text-muted-foreground">
-                      {isAr ? "سعر الصرف" : "Rate"} {formatAmount(foreignPayment.rate)}
-                    </span>
-                  ) : null}
-                </span>
-              }
-            />
-          )}
-
-          {hasActualPayment && paymentAccount && (
-            <InfoRow
-              icon={<Landmark className="size-3.5 text-primary" />}
-              label={
-                amountDirection === "out"
-                  ? isAr
-                    ? "صُرف من:"
-                    : "Paid from:"
-                  : isAr
-                    ? "أُودع في:"
-                    : "Deposited to:"
-              }
-              value={paymentAccount}
-            />
-          )}
-
-          {paymentReference && (
-            <InfoRow
-              icon={<Hash className="size-3.5 text-primary" />}
-              label={isAr ? "رقم المرجع / الحوالة:" : "Reference:"}
-              value={<span className="font-mono">{toSystemDigits(paymentReference)}</span>}
-            />
-          )}
-
+          ) : null}
           {!invoice && payment?.invoiceNumber && (
             <InfoRow
               icon={<Link2 className="size-3.5 text-primary" />}
-              label={isAr ? "عن الفاتورة:" : "For invoice:"}
+              label={isAr ? "عن الفاتورة" : "For invoice"}
               value={<span className="font-mono">{toSystemDigits(payment.invoiceNumber)}</span>}
             />
           )}
-
-          {isInvoiceDocument && invoice && Number(invoice.discount ?? 0) > 0.005 && (
-            <InfoRow
-              label={isAr ? "الخصم:" : "Discount:"}
-              value={
-                <span className="font-mono">
-                  {formatIn(Number(invoice.discount), documentCurrencyCode)}
-                </span>
-              }
-            />
-          )}
-
-          {isInvoiceDocument && invoice && Number(invoice.tax ?? 0) > 0.005 && (
-            <InfoRow
-              label={isAr ? "الضريبة:" : "Tax:"}
-              value={
-                <span className="font-mono">
-                  {formatIn(Number(invoice.tax), documentCurrencyCode)}
-                </span>
-              }
-            />
-          )}
-
-          {invoice && settlementKnown && paidInDocument > 0.005 && (
-            <InfoRow
-              label={
-                partyRole === "supplier"
-                  ? isAr
-                    ? "المدفوع للمورد:"
-                    : "Paid to supplier:"
-                  : isAr
-                    ? "المدفوع:"
-                    : "Paid:"
-              }
-              value={
-                <span className="font-mono text-emerald-600 dark:text-emerald-400">
-                  {formatIn(paidInDocument, documentCurrencyCode)}
-                </span>
-              }
-            />
-          )}
-
           {details?.map((row) => (
-            <div
+            <InfoRow
               key={row.label}
-              className="flex items-center justify-between gap-3 pb-2 border-b border-border/50"
-            >
-              <span className="shrink-0 text-muted-foreground font-bold">{row.label}</span>
-              <span
-                className={cn(
-                  "min-w-0 truncate text-end font-bold text-foreground [unicode-bidi:isolate]",
-                  row.valueClassName,
-                )}
-              >
-                {toSystemDigits(row.value)}
-              </span>
-            </div>
+              label={row.label.replace(/[:：]\s*$/, "")}
+              value={<span className={row.valueClassName}>{toSystemDigits(row.value)}</span>}
+            />
           ))}
+        </SectionCard>
 
-          {remaining && (
-            <div className="flex items-center justify-between pb-2 border-b border-border/50">
-              <span className="text-muted-foreground font-bold">{remaining.label}</span>
-              <span className={cn("flex items-center gap-1.5 font-bold", remaining.className)}>
-                <span className="font-mono">
-                  {formatAmount(Math.abs(remaining.value))} {displayCurrency}
+        {/* تفاصيل الدفع: كل رِجل بعملتها ومبلغها وسعر صرفها والمصارفة */}
+        {hasActualPayment &&
+        legs.length > 0 &&
+        (isSplit ||
+          hasForeignLeg ||
+          legs[0].account ||
+          legs[0].reference ||
+          documentCurrencyCode !== baseCurrencyCode) ? (
+          <SectionCard
+            title={isAr ? "تفاصيل الدفع" : "Payment details"}
+            icon={<Layers className="size-3.5" />}
+          >
+            {legs.map((leg, index) => {
+              const showBase =
+                leg.baseAmount !== null &&
+                (leg.currencyCode !== baseCurrencyCode ||
+                  documentCurrencyCode !== baseCurrencyCode);
+              return (
+                <div
+                  key={`${leg.methodId ?? leg.method}-${index}`}
+                  className="space-y-1.5 rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 truncate text-[12px] font-extrabold text-foreground">
+                      {methodName(leg.method, leg.methodId)}
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="shrink-0 font-mono text-[13px] font-black text-foreground [unicode-bidi:isolate]"
+                    >
+                      {formatIn(leg.paidAmount, leg.currencyCode)}
+                    </span>
+                  </div>
+                  {leg.isForeign ? (
+                    <LegRow
+                      label={isAr ? "يعادل بعملة الفاتورة" : "In invoice currency"}
+                      value={formatIn(leg.documentAmount, documentCurrencyCode)}
+                    />
+                  ) : null}
+                  {leg.rate && leg.currencyCode !== baseCurrencyCode ? (
+                    <LegRow
+                      label={isAr ? "سعر الصرف" : "Exchange rate"}
+                      value={rateText(leg.currencyCode, leg.rate)}
+                    />
+                  ) : null}
+                  {showBase ? (
+                    <LegRow
+                      label={isAr ? "المصارفة بالعملة الأساسية" : "Base-currency equivalent"}
+                      value={formatIn(leg.baseAmount as number, baseCurrencyCode)}
+                      strong
+                    />
+                  ) : null}
+                  {leg.account ? (
+                    <LegRow
+                      icon={<Landmark className="size-3 text-primary/70" />}
+                      label={
+                        amountDirection === "out"
+                          ? isAr
+                            ? "صُرف من"
+                            : "Paid from"
+                          : isAr
+                            ? "أُودع في"
+                            : "Deposited to"
+                      }
+                      value={leg.account}
+                      plain
+                    />
+                  ) : null}
+                  {leg.reference ? (
+                    <LegRow
+                      icon={<Hash className="size-3 text-primary/70" />}
+                      label={isAr ? "رقم المرجع / الحوالة" : "Reference"}
+                      value={toSystemDigits(leg.reference)}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </SectionCard>
+        ) : null}
+
+        {/* الملخص المالي */}
+        {(isInvoiceDocument && invoice) || remaining || settlementLine ? (
+          <SectionCard
+            title={isAr ? "الملخص المالي" : "Financial summary"}
+            icon={<Coins className="size-3.5" />}
+          >
+            {isInvoiceDocument && invoice && Number(invoice.discount ?? 0) > 0.005 && (
+              <InfoRow
+                label={isAr ? "الخصم" : "Discount"}
+                value={
+                  <span className="font-mono">
+                    {formatIn(Number(invoice.discount), documentCurrencyCode)}
+                  </span>
+                }
+              />
+            )}
+            {isInvoiceDocument && invoice && Number(invoice.tax ?? 0) > 0.005 && (
+              <InfoRow
+                label={isAr ? "الضريبة" : "Tax"}
+                value={
+                  <span className="font-mono">
+                    {formatIn(Number(invoice.tax), documentCurrencyCode)}
+                  </span>
+                }
+              />
+            )}
+            {isInvoiceDocument && invoice && (
+              <InfoRow
+                label={isAr ? "إجمالي الفاتورة" : "Invoice total"}
+                value={
+                  <span className="font-mono">
+                    {formatIn(Number(invoice.total ?? 0), documentCurrencyCode)}
+                  </span>
+                }
+              />
+            )}
+            {invoice && settlementKnown && paidInDocument > 0.005 && (
+              <InfoRow
+                label={
+                  partyRole === "supplier"
+                    ? isAr
+                      ? "المدفوع للمورد"
+                      : "Paid to supplier"
+                    : isAr
+                      ? "المدفوع"
+                      : "Paid"
+                }
+                value={
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                    {formatIn(paidInDocument, documentCurrencyCode)}
+                  </span>
+                }
+              />
+            )}
+            {remaining && (
+              <InfoRow
+                label={remaining.label.replace(/[:：]\s*$/, "")}
+                value={
+                  <span className={cn("flex items-center gap-1.5", remaining.className)}>
+                    <span className="font-mono">
+                      {formatIn(Math.abs(remaining.value), baseCurrencyCode)}
+                    </span>
+                    {remaining.badge && (
+                      <span className="rounded-md bg-current/10 px-1.5 py-0.5 text-[10px]">
+                        {remaining.badge}
+                      </span>
+                    )}
+                  </span>
+                }
+              />
+            )}
+            {settlementLine && (
+              <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-3 py-2">
+                <span className="text-[12px] font-extrabold text-foreground">
+                  {settlementLine.label}
                 </span>
-                {remaining.badge && (
+                <span
+                  className={cn(
+                    "flex items-center gap-1.5 font-bold",
+                    SETTLEMENT_TONE_CLASS[settlementLine.tone],
+                  )}
+                >
+                  {settlementLine.value !== null && (
+                    <span dir="ltr" className="font-mono text-sm font-black [unicode-bidi:isolate]">
+                      {formatIn(settlementLine.value, settlementCurrency)}
+                    </span>
+                  )}
                   <span className="rounded-md bg-current/10 px-1.5 py-0.5 text-[10px]">
-                    {remaining.badge}
+                    {settlementLine.badge}
                   </span>
-                )}
-              </span>
-            </div>
-          )}
-
-          {settlementLine && (
-            <div className="flex items-center justify-between rounded-xl bg-muted/40 px-2.5 py-2">
-              <span className="text-foreground font-extrabold">{settlementLine.label}</span>
-              <span
-                className={cn(
-                  "flex items-center gap-1.5 font-bold",
-                  SETTLEMENT_TONE_CLASS[settlementLine.tone],
-                )}
-              >
-                {settlementLine.value !== null && (
-                  <span className="font-mono text-sm font-black">
-                    {formatIn(settlementLine.value, documentCurrencyCode)}
-                  </span>
-                )}
-                <span className="rounded-md bg-current/10 px-1.5 py-0.5 text-[10px]">
-                  {settlementLine.badge}
                 </span>
-              </span>
-            </div>
-          )}
+              </div>
+            )}
+          </SectionCard>
+        ) : null}
 
-          {payment?.notes && (
-            <div className="text-xs pt-1">
-              <span className="text-muted-foreground font-bold block mb-1">
-                {isAr ? "ملاحظات:" : "Notes:"}
-              </span>
-              <p className="rounded-xl bg-muted/60 p-2 text-foreground font-medium">
-                {payment.notes}
-              </p>
-            </div>
-          )}
-        </div>
+        {notes && (
+          <div className="rounded-2xl border border-border/70 bg-card p-3 text-xs">
+            <span className="mb-1 block font-bold text-muted-foreground">
+              {isAr ? "ملاحظات" : "Notes"}
+            </span>
+            <p className="font-medium text-foreground">{notes}</p>
+          </div>
+        )}
 
         {/* Warning if phone is missing */}
         {!hasPhone && customer && (
@@ -836,6 +1004,30 @@ export function OperationSuccessModal({
   );
 }
 
+function SectionCard({
+  title,
+  icon,
+  children,
+}: {
+  title?: string;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const items = React.Children.toArray(children).filter(Boolean);
+  if (items.length === 0) return null;
+  return (
+    <div className="space-y-2 rounded-2xl border border-border/70 bg-card p-3.5 text-xs shadow-xs">
+      {title ? (
+        <div className="flex items-center gap-1.5 pb-0.5 text-[11px] font-extrabold uppercase tracking-wide text-muted-foreground">
+          <span className="text-primary">{icon}</span>
+          {title}
+        </div>
+      ) : null}
+      <div className="space-y-2">{items}</div>
+    </div>
+  );
+}
+
 function InfoRow({
   icon,
   label,
@@ -846,12 +1038,45 @@ function InfoRow({
   value: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 pb-2 border-b border-border/50">
-      <span className="shrink-0 text-muted-foreground flex items-center gap-1.5 font-bold">
+    <div className="flex items-center justify-between gap-3 border-b border-border/50 pb-2 last:border-b-0 last:pb-0">
+      <span className="flex shrink-0 items-center gap-1.5 font-bold text-muted-foreground">
         {icon}
         {label}
       </span>
       <span className="min-w-0 truncate text-end font-bold text-foreground [unicode-bidi:isolate]">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function LegRow({
+  icon,
+  label,
+  value,
+  strong,
+  plain,
+}: {
+  icon?: React.ReactNode;
+  label: string;
+  value: string;
+  strong?: boolean;
+  plain?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 text-[11px]">
+      <span className="flex shrink-0 items-center gap-1 font-bold text-muted-foreground">
+        {icon}
+        {label}
+      </span>
+      <span
+        dir={plain ? undefined : "ltr"}
+        className={cn(
+          "min-w-0 truncate text-end [unicode-bidi:isolate]",
+          plain ? "font-bold" : "font-mono",
+          strong ? "font-black text-primary" : "font-bold text-foreground",
+        )}
+      >
         {value}
       </span>
     </div>

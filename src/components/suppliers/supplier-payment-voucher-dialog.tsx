@@ -58,6 +58,10 @@ interface SuccessVoucherState {
   notes?: string;
   remainingBalance: number;
   currencyCode: string;
+  /** 1 وحدة من عملة السند = exchangeRate من الأساسية. */
+  exchangeRate: number;
+  baseCurrencyCode: string;
+  reference?: string | null;
   currencySymbol: string;
 }
 
@@ -232,8 +236,8 @@ export function SupplierPaymentVoucherDialog({
       : 0;
   const isOverpayingInvoice = Boolean(
     selectedInvoice &&
-      !rateUnavailable &&
-      isAmountExceedingBaseLimit(numAmount, selectedInvoiceRemaining, currencyCtx),
+    !rateUnavailable &&
+    isAmountExceedingBaseLimit(numAmount, selectedInvoiceRemaining, currencyCtx),
   );
   const convertedSupplierBalance =
     currentSupplier && currencyCtx.isForeign && currencyCtx.rateReady
@@ -373,6 +377,9 @@ export function SupplierPaymentVoucherDialog({
         notes: notes.trim() || undefined,
         remainingBalance: remainingBal,
         currencyCode: currencyCtx.selectedCode,
+        exchangeRate: currencyCtx.isForeign ? currencyCtx.rate : 1,
+        baseCurrencyCode: currencyCtx.baseCode,
+        reference: payment.reference || null,
         currencySymbol: currencyCtx.isForeign
           ? resolveCurrencySymbol(currencyCtx.selectedCode)
           : currencySymbol,
@@ -600,8 +607,12 @@ export function SupplierPaymentVoucherDialog({
             methodId: successVoucher.methodId,
             remainingBalance: successVoucher.remainingBalance,
             notes: successVoucher.notes,
+            currencyCode: successVoucher.currencyCode,
+            exchangeRate: successVoucher.exchangeRate,
+            baseCurrencyCode: successVoucher.baseCurrencyCode,
           }}
           paymentAccount={successVoucher.cashboxName || successVoucher.bankAccountName || null}
+          paymentReference={successVoucher.reference}
           eventType="supplier_payment_voucher"
           onPrint={() => {
             const doc = buildSupplierVoucherDocument(
