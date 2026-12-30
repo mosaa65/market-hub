@@ -199,7 +199,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       setSession(nextSession);
-      setRoles(nextRoles);
+      // سوبر أدمن المنصة يرث صلاحيات المالك التشغيلية كاملةً (hasRole يعيد true
+      // له لكل دور)، لكن شاشاتٍ كثيرة تقرأ `roles` مباشرةً بدل hasRole (شرط
+      // canManage / isOwner). نحقن "owner" ضمن الأدوار ليعكس ذلك السلوك فعلياً
+      // في كل الواجهة، لا في موضعٍ واحد. حساب الدعم (isAdmin بلا superadmin) لا يرث.
+      setRoles(
+        adminFlags.isSuperadmin && !nextRoles.includes("owner")
+          ? ([...nextRoles, "owner"] as Role[])
+          : nextRoles,
+      );
       setIsPlatformAdmin(adminFlags.isAdmin);
       setIsPlatformSuperadmin(adminFlags.isSuperadmin);
       setIsActive(nextIsActive);
