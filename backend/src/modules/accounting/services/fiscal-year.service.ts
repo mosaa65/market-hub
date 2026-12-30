@@ -257,6 +257,11 @@ export class FiscalYearService {
   }
 
   // ─── أرصدة الإقفال ───────────────────────────────────────────────────────
+  /**
+   * أرصدة حسابات النتيجة (إيراد/مصروف) والنتيجة الجارية (3921) والمسحوبات (32xx)
+   * **داخل السنة فقط** — من 1/1 إلى 31/12. الحد الأدنى حاسم: بدونه تُضمّ
+   * أرصدة سنوات سابقة غير مسجّلة كمقفلة إلى قيد الإقفال فيُقفلها خطأً.
+   */
   private async closingBalances(tx: PoolClient, year: number, includeDrawings: boolean) {
     const { rows } = await tx.query<{
       code: string;
@@ -272,7 +277,7 @@ export class FiscalYearService {
          JOIN public.journal_entries je
            ON je.id = jl.entry_id AND je.status IN ('POSTED','REVERSED')
          JOIN public.accounts a ON a.id = jl.account_id
-        WHERE je.entry_date <= make_date($1, 12, 31)
+        WHERE je.entry_date BETWEEN make_date($1, 1, 1) AND make_date($1, 12, 31)
           AND (a.account_type IN ('REVENUE','EXPENSE')
                OR a.code = $2
                OR ($3 AND a.account_type = 'EQUITY' AND a.code LIKE '32%'))
@@ -492,6 +497,138 @@ export class FiscalYearService {
         severity: "ok",
         title: "توازن الدفتر",
         detail: `المدين = الدائن = ${money(dr)} حتى ${closeDate}.`,
+      });
+    }
+
+    // فترات ناقصة: السنة تحتاج 12 فترة تغطي كل يوم من 1/1 إلى 31/12.
+    if (periodsTotal > 0 && periodsTotal < 12) {
+      checklist.push({
+        key: "incomplete_periods",
+        severity: "blocker",
+        title: "فترات السنة غير مكتملة",
+        detail: `السنة ${year} فيها ${periodsTotal} فترة فقط من 12. أي تاريخ بلا فترة لا يُسمح بترحيله، فأكمل الفترات الناقصة أولًا.`,
+        link: "/fiscal-periods",
+      });
+    }
+
+    // تغطية كاملة: مجموع أيام الفترات يجب أن يغطي أيام السنة بلا فراغات ولا تداخل.
+    if (periodsTotal > 0) {
+      const cov = await tx.query<{ days: number; overlaps: number }>(
+        `SELECT
+            coalesce((SELECT sum(end_date - start_date + 1)::int FROM public.fiscal_periods WHERE fiscal_year = $1), 0) AS days,
+            (SELECT count(*)::int
+               FROM public.fiscal_periods p
+               JOIN public.fiscal_periods q
+                 ON q.fiscal_year = p.fiscal_year AND q.id <> p.id
+                AND daterange(q.start_date, q.end_date, '[]') && daterange(p.start_date, p.end_date, '[]')
+              WHERE p.fiscal_year = $1) AS overlaps`,
+        [year],
+      );
+      const days = Number(cov.rows[0]?.days ?? 0);
+      const overlaps = Number(cov.rows[0]?.overlaps ?? 0);
+      if (overlaps > 0) {
+        checklist.push({
+          key: "periods_overlap",
+          severity: "blocker",
+          title: "فترات متداخلة",
+          detail: `توجد فترات مالية متداخلة داخل ${year} — يجب ألا يقع أي تاريخ في أكثر من فترة واحدة.`,
+          link: "/fiscal-periods",
+        });
+      } else if (days !== 365 && days !== 366) {
+        checklist.push({
+          key: "periods_gap",
+          severity: "blocker",
+          title: "فجوات في تغطية السنة",
+          detail: `مجموع أيام الفترات ${days} يومًا بدل 365/366 — توجد أيام من ${year} بلا فترة مالية لا يمكن الترحيل فيها.`,
+          link: "/fiscal-periods",
+        });
+      }
+    }
+
+    // قيود مرجّحة داخل السنة لكن بلا فترة تغطي تاريخها (لا يمكن أن تُقفل بأمان).
+    const orphan = await tx.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+         FROM public.journal_entries je
+        WHERE je.status IN ('POSTED','REVERSED')
+          AND je.entry_date BETWEEN make_date($1,1,1) AND make_date($1,12,31)
+          AND NOT EXISTS (
+            SELECT 1 FROM public.fiscal_periods p
+             WHERE je.entry_date BETWEEN p.start_date AND p.end_date)`,
+      [year],
+    );
+    if (Number(orphan.rows[0]?.n ?? 0) > 0) {
+      checklist.push({
+        key: "entries_without_period",
+        severity: "blocker",
+        title: "قيود بلا فترة مالية",
+        detail: `${orphan.rows[0].n} قيد بتاريخ داخل ${year} بلا فترة تغطي تاريخه — أكمل الفترات ثم أعد المحاولة.`,
+        count: Number(orphan.rows[0].n),
+        link: "/fiscal-periods",
+      });
+    }
+
+    // قيود غير متوازنة داخل السنة (خلل بيانات): الإقفال يُبطلها، فيجب إصلاحها أولًا.
+    const unbal = await tx.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+         FROM public.journal_entries je
+        WHERE je.status IN ('POSTED','REVERSED')
+          AND je.entry_date BETWEEN make_date($1,1,1) AND make_date($1,12,31)
+          AND round(je.total_debit, 2) <> round(je.total_credit, 2)`,
+      [year],
+    );
+    if (Number(unbal.rows[0]?.n ?? 0) > 0) {
+      checklist.push({
+        key: "unbalanced_entries",
+        severity: "blocker",
+        title: "قيود غير متوازنة",
+        detail: `${unbal.rows[0].n} قيد داخل ${year} مجموع مدينه لا يساوي دائنه — صحّحها قبل الإقفال.`,
+        count: Number(unbal.rows[0].n),
+        link: "/trial-balance",
+      });
+    }
+
+    // أرصدة أصول/خصوم بعملة أجنبية في السنة ما زالت بحاجة إلى إعادة تقييم.
+    // نفس شرط queryForeignBalances في FxService (سطور قيود مرجّحة ومقومة بعملة أجنبية).
+    const fxForeign = await tx.query<{ n: number }>(
+      `SELECT count(DISTINCT a.code)::int AS n
+         FROM public.journal_lines jl
+         JOIN public.journal_entries je
+           ON je.id = jl.entry_id AND je.status IN ('POSTED','REVERSED')
+         JOIN public.accounts a ON a.id = jl.account_id
+        WHERE je.entry_date BETWEEN make_date($1,1,1) AND make_date($1,12,31)
+          AND jl.currency_code <> (
+                SELECT upper(btrim(currency)) FROM public.company_settings ORDER BY id LIMIT 1
+              )::char(3)
+          AND a.account_type IN ('ASSET','LIABILITY')`,
+      [year],
+    );
+    if (Number(fxForeign.rows[0]?.n ?? 0) > 0) {
+      checklist.push({
+        key: "fx_foreign_balances",
+        severity: "warning",
+        title: "أرصدة بعملات أجنبية",
+        detail: `${fxForeign.rows[0].n} حساب بأصول/خصوم بعملة أجنبية خلال ${year}. يُنصح بتشغيل إعادة تقييم فروق العملة بتاريخ ${closeDate} قبل الإقفال حتى لا تُقفل السنة بفروق غير محققة.`,
+        count: Number(fxForeign.rows[0].n),
+        link: "/fx-revaluation",
+      });
+    }
+
+    // إعادة تقييم عملة مرحّلة داخل السنة تُرحّل فروق غير محققة متاحة.
+    const fxRevals = await tx.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+         FROM public.fx_revaluations r
+        WHERE r.revaluation_date BETWEEN make_date($1,1,1) AND make_date($1,12,31)
+          AND r.status = 'POSTED'`,
+      [year],
+    );
+    if (Number(fxRevals.rows[0]?.n ?? 0) > 0) {
+      checklist.push({
+        key: "fx_revaluations_posted",
+        severity: "info",
+        title: "إعادات تقييم عملة مرحّلة",
+        detail: `${fxRevals.rows[0].n} إعادة تقييم عملة مرحّلة داخل ${year} — ستدخل فروقها غير المحققة في نتيجة السنة المقفلة.`,
+        count: Number(fxRevals.rows[0].n),
+        link: "/fx-revaluation",
       });
     }
 
