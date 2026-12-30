@@ -97,12 +97,13 @@
 
 ## إنشاء قاعدة جديدة أو تحديث قاعدة قائمة
 
-استخدم تسلسل التهيئة المحلي في [مرجع أوامر قواعد البيانات وDocker](../../deployment/database-and-docker-commands.md) لإنشاء قاعدة Docker جديدة. لتحديث قاعدة قائمة، راجع سجلها أولًا عبر المشغّل التراكمي ومعاينته.
+استخدم [دليل تهيئة Supabase المحلية](../../deployment/local-supabase-setup.md) لإنشاء قاعدة Docker جديدة. لتحديث قاعدة قائمة، راجع [دليل ترحيل قواعد البيانات](../../deployment/database-migrations.md) وسجلها أولًا عبر المشغّل التراكمي ومعاينته.
 لا تستخدم `db reset` أو إعادة تطبيق الملفات يدويًا على قاعدة قائمة. لا تستخدم
 `db push --include-all` لمعالجة اختلاف ترتيب الإصدارات، ولا تشغّل إعادة ضبط على
 مشروع مرتبط أو قاعدة تحتوي بيانات مطلوبة.
 
-- أوامر Docker المحلي: [`../../deployment/database-and-docker-commands.md`](../../deployment/database-and-docker-commands.md)
+- أوامر التهيئة المحلية: [`../../deployment/local-supabase-setup.md`](../../deployment/local-supabase-setup.md)
+- أوامر الترحيل المحلي والسحابي: [`../../deployment/database-migrations.md`](../../deployment/database-migrations.md)
 - بذور النظام والعينات: [`../seeds/README.md`](../seeds/README.md)
 - القواعد المعمارية: [`../MIGRATIONS_RULES.md`](../MIGRATIONS_RULES.md)
 

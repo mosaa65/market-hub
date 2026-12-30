@@ -27,7 +27,7 @@
 
 ## Table of Contents | فهرس المحتويات
 
-- 📖 **[مرجع أوامر التشغيل وDocker والترحيلات (Master Runbook)](./deployment/database-and-docker-commands.md)**
+- 📖 **[فهرس أوامر التشغيل والنشر](./deployment/database-and-docker-commands.md)**
 - 📚 **[Documentation Center | مركز التوثيق والخطط الهندسية](docs/README.md)**
 - [Overview](#overview--نظرة-عامة)
 - [Quick Start](#quick-start--بدء-سريع)

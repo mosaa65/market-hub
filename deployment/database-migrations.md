@@ -1,0 +1,81 @@
+# ترحيل قواعد البيانات
+
+شغّل الأوامر من جذر المستودع في PowerShell. [العودة إلى فهرس التشغيل](database-and-docker-commands.md).
+
+## ترحيل قاعدة Docker المحلية القائمة
+
+### قبل التطبيق
+
+خذ نسخة احتياطية أولًا حسب [دليل النسخ الاحتياطي والاستعادة](backup-and-restore.md). افحص أحدث إصدار وترتيب ملفات الترحيل:
+
+```powershell
+Get-ChildItem supabase/migrations -Filter '*.sql' -File |
+  Sort-Object Name |
+  Select-Object -Last 10 -ExpandProperty Name
+
+node scripts/checks/check-migrations-order.mjs
+```
+
+الترحيل المطبق لا يُعدّل لاحقًا. أي إصلاح لقاعدة موجودة يكون بملف ترحيل جديد يأتي بعد آخر إصدار نشط. لا تضف ترحيلًا أقدم من إصدار سبق تطبيقه في أي هدف.
+
+### معاينة محلية دون تنفيذ SQL
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File scripts/db/push-local-admin-migrations.ps1 -DryRun
+```
+
+راجع كل إصدار معلّق. توقف إذا ظهر إصدار غير متوقع، أو إذا كان سجل القاعدة يحتوي إصدارًا لا يوجد ملفه في المصدر. إذا كان السجل فارغًا والمخطط يحتوي كائنات تطبيق، لا تتجاوز حاجز المشغّل ولا تطبق كامل التاريخ فوقه.
+
+### تطبيق محلي بعد مراجعة المعاينة
+
+```powershell
+npm run db:selfhosted:push:local
+```
+
+هذا الأمر يستدعي مشغّل PowerShell نفسه، ويطلب التأكيد، ثم يطبق الترحيلات المعلقة والبذور الأساسية. يمكنك استدعاء السكربت مباشرة إذا أردت رؤية مرحلته بوضوح:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File scripts/db/push-local-production-migrations.ps1
+```
+
+لا تنفذ `supabase db reset` أو `docker compose down -v` على قاعدة فيها بيانات مطلوبة.
+
+### بيانات مدراء المنصة والبذور
+
+إعادة تطبيق البذور الأساسية تتم ضمن مسار الترحيل المحلي. استعادة حسابات مدراء المنصة يدويًا إجراء مستقل، ويغيّر بيانات الحسابات؛ لا تشغّله كتحديث عام:
+
+```powershell
+npm run db:selfhosted:restore-platform-admins:local
+```
+
+بذور عينات التطوير وبيانات الإنتاج المحلي ليست بذور تثبيت العميل. لا تضف بذور العينات إلى حزمة العميل.
+
+### فحص سجل قاعدة Docker
+
+```powershell
+$supabaseComposeArgs = @(
+  '--project-name', 'supabase',
+  '--env-file', 'deploy/supabase-stack/.env',
+  '-f', 'deploy/supabase-stack/docker-compose.yml',
+  '-f', 'deploy/supabase-stack/docker-compose.local-production.override.yaml'
+)
+
+docker compose @supabaseComposeArgs exec -T db psql -U supabase_admin -d postgres `
+  -P pager=off -c 'SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version DESC LIMIT 12;'
+```
+
+قارن النتيجة بين كل هدف؛ لا يكفي أن تكون ملفات الترحيل متطابقة إذا كانت سجلات التطبيق مختلفة.
+
+## ترحيل Supabase Cloud
+
+مسار السحابة منفصل عن Docker المحلي. يتطلب ربط المستودع بمشروع السحابة الصحيح وإعداد رابط ترحيل مباشر داخل البيئة المحلية. لا تستخدم عنوان قاعدة محلية أو رابط pooler لهذا الأمر.
+
+```powershell
+npm run db:cloud:push
+```
+
+راجع معرّف المشروع الذي يعرضه السكربت قبل التأكيد. السكربت يتحقق من سجل الترحيلات والمخطط، ثم يطلب تأكيدًا يضم معرّف المشروع؛ لا تستخدم `db reset --linked` على قاعدة حية.
+
+بعد التطبيق، قارن إصدار آخر migration في السحابة مع المحلي. لا تعدّل ملفًا سبق تطبيقه لتصحيح قيمة عربية؛ أنشئ ترحيلًا أماميًا قابلًا للمراجعة.
