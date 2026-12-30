@@ -83,6 +83,7 @@ import { toast } from "@/components/ui/sonner";
 import { printInvoice, type InvoiceTemplate } from "@/lib/invoice-print";
 import type { InvoiceDoc } from "@/lib/pdf";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
+import { legsFromPrintPayments } from "@/components/communication/operation-success-payment";
 import { OperationSuccessModal } from "@/components/communication";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -2544,6 +2545,10 @@ export function SalesInvoiceComposer({
                   total: lastInvoice.total,
                   paid: lastInvoice.paid,
                   remaining: Math.max(0, lastInvoice.total - lastInvoice.paid),
+                  discount: Number(lastInvoice.doc.discount ?? 0),
+                  currencyCode: lastInvoice.doc.currencyCode ?? null,
+                  exchangeRate: lastInvoice.doc.exchangeRate ?? null,
+                  baseCurrencyCode: lastInvoice.doc.baseCurrencyCode ?? null,
                   linesCount: lastInvoice.doc.lines.length,
                   lines: lastInvoice.doc.lines.map((line) => ({
                     name: line.product,
@@ -2566,6 +2571,7 @@ export function SalesInvoiceComposer({
                 }
               : null
           }
+          paymentLegs={legsFromPrintPayments(lastInvoice?.doc.payments)}
           eventType="invoice_created"
           onPrint={() => {
             setSuccessModalOpen(false);

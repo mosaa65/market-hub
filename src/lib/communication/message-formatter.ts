@@ -1135,20 +1135,62 @@ function extractMessageData(
             : translateStatusToEnglish(rawStatus)
           : null);
       const rawMethod = payment?.method;
-      const methodStr = rawMethod
-        ? translatePaymentMethodForLanguage(
-            rawMethod,
-            language,
-            context.paymentMethodOverrides,
-            payment?.methodId,
-          )
-        : null;
+      const legCount = (invoice?.payments ?? []).filter(
+        (leg) => Math.abs(Number(leg.amount)) > 0.005,
+      ).length;
+      const methodStr =
+        legCount > 1
+          ? ar
+            ? "دفع متعدد"
+            : "Split payment"
+          : rawMethod
+            ? translatePaymentMethodForLanguage(
+                rawMethod,
+                language,
+                context.paymentMethodOverrides,
+                payment?.methodId,
+              )
+            : null;
 
       const financialSummary: Array<{ label: string; value: string }> = [];
+      /*
+       * أرجل الدفع بعملاتها الفعلية: `amount` بعملة الفاتورة، و`originalAmount` بعملة
+       * الرِّجل. عند وجودها لا يُطبع «المدفوع» بعملة الفاتورة وحدها لدفعة تمت بالدولار.
+       */
+      const legs = (invoice?.payments ?? []).filter(
+        (leg) =>
+          Math.abs(Number(leg.amount)) > 0.005 || Math.abs(Number(leg.originalAmount)) > 0.005,
+      );
+      const legCode = (leg: { currencyCode?: string | null }) =>
+        (leg.currencyCode || docCurrency).trim().toUpperCase() || docCurrency;
+      const foreignLegs = legs.filter(
+        (leg) => legCode(leg) !== docCurrency && Number(leg.originalAmount) > 0,
+      );
+      const legText = (leg: (typeof legs)[number]): string => {
+        const code = legCode(leg);
+        if (code === docCurrency) return amountWithBase(leg.amount);
+        const rate = Number(leg.exchangeRate);
+        const original = money(Number(leg.originalAmount), code);
+        const rateStr =
+          code !== baseCurrency && Number.isFinite(rate) && rate > 0
+            ? ` — ${ar ? "سعر الصرف" : "rate"} 1 ${code} = ${money(rate, baseCurrency)}`
+            : "";
+        // عند فاتورة بالأساسية يكفي سطر «المدفوع» للمعادل؛ لا يُكرَّر.
+        const baseEq =
+          (legs.length > 1 || docCurrency !== baseCurrency) &&
+          code !== baseCurrency &&
+          Number.isFinite(rate) &&
+          rate > 0
+            ? ` (≈ ${money(Math.round(Number(leg.originalAmount) * rate * 100) / 100, baseCurrency)})`
+            : "";
+        return `${original}${baseEq}${rateStr}`;
+      };
       const paidSummary =
-        isPurchase && payment?.amount != null
-          ? amountWithExchangeRate(payment.amount, payment.currencyCode, payment.exchangeRate)
-          : amountWithBase(invoice?.paid);
+        invoice?.payments !== undefined
+          ? amountWithBase(invoice?.paid)
+          : isPurchase && payment?.amount != null
+            ? amountWithExchangeRate(payment.amount, payment.currencyCode, payment.exchangeRate)
+            : amountWithBase(invoice?.paid);
       if (fields.showPrices) {
         if (invoice?.total != null) {
           financialSummary.push({
@@ -1161,6 +1203,12 @@ function extractMessageData(
             label: ar ? "المدفوع" : "Paid",
             value: paidSummary,
           });
+          if (legs.length === 1 && foreignLegs.length === 1) {
+            financialSummary.push({
+              label: ar ? "دُفع بعملة" : "Paid in",
+              value: legText(foreignLegs[0]),
+            });
+          }
         }
         if (
           settlementKnown &&
@@ -1200,9 +1248,23 @@ function extractMessageData(
               return `• ${safeLine(line.name)}${details ? `: ${details}` : ""}`;
             })
           : [];
-      const contentSections = invoiceItems.length
+      const contentSections: Array<{ title: string; lines: string[] }> = invoiceItems.length
         ? [{ title: ar ? "🛒 *الأصناف:*" : "🛒 *Items:*", lines: invoiceItems }]
         : [];
+      if (fields.showPrices && settlementKnown && legs.length > 1) {
+        contentSections.push({
+          title: ar ? "💳 *تفاصيل الدفع:*" : "💳 *Payment details:*",
+          lines: legs.map((leg) => {
+            const name = translatePaymentMethodForLanguage(
+              leg.method,
+              language,
+              context.paymentMethodOverrides,
+              leg.methodId ?? undefined,
+            );
+            return `• ${safeLine(name)}: ${legText(leg)}`;
+          }),
+        });
+      }
 
       const compactSummary = ar
         ? `${title} ${ref ? `رقم ${ref}` : ""} ${isPurchase ? "للمورد" : "للعميل"} ${customer?.name || "الكريم"} بقيمة ${amountWithBase(invoice?.total)}${settlementKnown ? ` (المدفوع: ${paidSummary} - المتبقي: ${amountWithBase(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""})` : ""}.`
@@ -1616,7 +1678,7 @@ function extractMessageData(
       const supplierBal = customer?.balance != null ? Number(customer.balance) : null;
       const bal =
         supplierBal != null && Number.isFinite(supplierBal)
-          ? describeSupplierBalance(supplierBal, (n) => amount(n), language)
+          ? describeSupplierBalance(supplierBal, (n) => baseAmount(n), language)
           : "";
       const methodStr =
         isPaymentVoucher && payment?.method
@@ -1632,13 +1694,13 @@ function extractMessageData(
       if (isPaymentVoucher && fields.showPrices && payment?.amount != null) {
         financialSummary.push({
           label: ar ? "المبلغ المصروف" : "Amount paid",
-          value: amount(payment.amount),
+          value: amountWithBase(payment.amount),
         });
       }
       const compactSummary = isPaymentVoucher
         ? ar
-          ? `تم صرف ${amount(payment?.amount)} للمورد ${customer?.name || ""}${ref ? ` بموجب السند ${ref}` : ""}.`
-          : `Paid ${amount(payment?.amount)} to supplier ${customer?.name || ""}${ref ? ` under voucher ${ref}` : ""}.`
+          ? `تم صرف ${amountWithBase(payment?.amount)} للمورد ${customer?.name || ""}${ref ? ` بموجب السند ${ref}` : ""}.`
+          : `Paid ${amountWithBase(payment?.amount)} to supplier ${customer?.name || ""}${ref ? ` under voucher ${ref}` : ""}.`
         : ar
           ? `إشعار حساب المورد ${customer?.name || ""}${bal ? `: رصيد حسابكم لدينا ${bal}` : ""}.`
           : `Supplier account notice for ${customer?.name || ""}${bal ? `: your balance with us ${bal}` : ""}.`;

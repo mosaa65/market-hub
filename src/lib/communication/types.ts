@@ -81,6 +81,20 @@ export interface InvoiceContext {
   currencyCode?: string | null;
   exchangeRate?: number | null;
   baseCurrencyCode?: string | null;
+  /**
+   * أرجل الدفع: `amount` بعملة الفاتورة، و`originalAmount` بعملة الرِّجل الفعلية
+   * `currencyCode`، و`exchangeRate` = كم وحدة أساسية لكل وحدة من عملة الرِّجل.
+   */
+  payments?: InvoicePaymentLegContext[];
+}
+
+export interface InvoicePaymentLegContext {
+  method: string;
+  methodId?: string | null;
+  amount: number;
+  currencyCode?: string | null;
+  originalAmount?: number | null;
+  exchangeRate?: number | null;
 }
 
 export interface InvoiceLineContext {

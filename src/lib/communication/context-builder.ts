@@ -144,6 +144,14 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       currencyCode: options.invoice.currencyCode ?? options.currencyCode ?? null,
       exchangeRate: options.invoice.exchangeRate ?? options.exchangeRate ?? null,
       baseCurrencyCode: options.invoice.baseCurrencyCode ?? options.baseCurrencyCode ?? null,
+      payments: options.invoice.payments?.map((leg) => ({
+        method: leg.method || "",
+        methodId: leg.methodId ?? null,
+        amount: Number(leg.amount ?? 0),
+        currencyCode: leg.currencyCode ?? null,
+        originalAmount: finiteOrNull(leg.originalAmount),
+        exchangeRate: finiteOrNull(leg.exchangeRate),
+      })),
     };
   }
 
