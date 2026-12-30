@@ -227,11 +227,14 @@ export interface SalesInvoiceComposerProps {
   editInvoiceId?: string;
   /** عميل يُحدَّد مسبقاً عند القدوم من بطاقة العميل أو ملفه. */
   initialCustomerId?: string;
+  /** صنف يُضاف تلقائيًا كبند أول عند القدوم من تفاصيل الصنف. */
+  initialProductId?: string;
 }
 
 export function SalesInvoiceComposer({
   editInvoiceId,
   initialCustomerId,
+  initialProductId,
 }: SalesInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
   const navigate = useNavigate();
@@ -368,6 +371,7 @@ export function SalesInvoiceComposer({
 
   // Document lines
   const [cart, setCart] = useState<PosCartLine[]>([]);
+  const initialProductAppliedRef = useRef(false);
   const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
   const [focusLineRequest, setFocusLineRequest] = useState(0);
   const [pendingBatch, setPendingBatch] = useState<{
@@ -894,6 +898,35 @@ export function SalesInvoiceComposer({
     },
     [allowNegativeSales, availableOnHand, batchSettings, cart, isRtl, warehouseId],
   );
+
+  // صنف قادم من تفاصيل المخزون/المنتجات: أضفه بعد جاهزية المستودع ورصيده.
+  useEffect(() => {
+    if (!initialProductId || isEditMode || initialProductAppliedRef.current) return;
+    if (loading || productsLoading) return;
+    if (warehouseId && productsWarehouseId !== warehouseId) return;
+
+    initialProductAppliedRef.current = true;
+    const product = products.find((candidate) => candidate.id === initialProductId);
+    if (!product) {
+      toast.error(
+        isRtl
+          ? "الصنف غير متاح للبيع أو تعذّر تحميله"
+          : "This item is not available for sale or could not be loaded",
+      );
+      return;
+    }
+    addProduct(product);
+  }, [
+    addProduct,
+    initialProductId,
+    isEditMode,
+    isRtl,
+    loading,
+    products,
+    productsLoading,
+    productsWarehouseId,
+    warehouseId,
+  ]);
 
   /**
    * تبديل وحدة السطر: الكمية تعود إلى 1 من الوحدة الجديدة ويتغيّر السعر إلى سعرها.

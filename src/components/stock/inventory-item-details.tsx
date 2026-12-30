@@ -25,6 +25,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
+import { ProductInvoiceActions } from "@/components/products/product-invoice-actions";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { money as formatMoney, qtyCell } from "@/lib/format";
@@ -369,6 +370,7 @@ export function InventoryItemDetailsView({
                 <span>•</span>
                 <span>{scopeLabel}</span>
               </SheetDescription>
+              <ProductInvoiceActions productId={row.id} />
             </div>
           </div>
         </div>

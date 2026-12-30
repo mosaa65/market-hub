@@ -21,6 +21,7 @@ import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tansta
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { InventoryItemPreview } from "@/components/stock/inventory-item-details";
+import { ProductInvoiceActions } from "@/components/products/product-invoice-actions";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useCatalogModules } from "@/lib/catalog-modules";
@@ -2238,6 +2239,11 @@ function ProductsPage() {
                           </>
                         )}
                       </SheetDescription>
+                      <ProductInvoiceActions
+                        productId={selectedProductDetail.id}
+                        canBuy={selectedProductDetail.is_purchasable !== false}
+                        canSell={selectedProductDetail.is_sellable !== false}
+                      />
                     </div>
                   </div>
                 </div>
