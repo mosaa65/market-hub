@@ -12,7 +12,11 @@ import {
   Copy,
   Check,
   Landmark,
+  Coins,
+  Repeat,
 } from "lucide-react";
+import { resolveCurrencySymbol } from "@/lib/format";
+import { currencyDisplayName } from "@/components/communication/operation-success-summary";
 import { VortexDrawerDialog } from "../form/vortex-drawer-dialog";
 import { VortexDateBadge } from "../display/vortex-date-badge";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
@@ -65,8 +69,26 @@ export function VortexTransactionDetailContent({
   transaction: VortexTransaction;
 }) {
   const [copied, setCopied] = React.useState(false);
-  const { currencySymbol } = useCompanyCurrency();
+  const { currencySymbol, currencyCode: companyCode } = useCompanyCurrency();
   const { settings } = useCommunicationSettings();
+
+  /*
+   * عملة السند الفعلية: مبلغ السند بعملته (دولار/ريال سعودي...)، والرصيد المتبقي
+   * بالعملة الأساسية دائمًا. لا يُعرض سند بالدولار برمز الريال.
+   */
+  const baseCode = String(companyCode || "YER")
+    .trim()
+    .toUpperCase();
+  const voucherCode =
+    String(transaction.currencyCode || baseCode)
+      .trim()
+      .toUpperCase() || baseCode;
+  const isForeign = voucherCode !== baseCode;
+  const voucherSymbol = isForeign ? resolveCurrencySymbol(voucherCode) : currencySymbol;
+  const fxRate =
+    isForeign && Number(transaction.exchangeRate) > 0 ? Number(transaction.exchangeRate) : null;
+  const baseEquivalent =
+    fxRate !== null ? Math.round(transaction.amount * fxRate * 100) / 100 : null;
 
   const event =
     transaction.type === "payment"
@@ -96,6 +118,7 @@ export function VortexTransactionDetailContent({
               paymentKnown: false,
               currencyCode: transaction.currencyCode ?? null,
               exchangeRate: transaction.exchangeRate ?? null,
+              baseCurrencyCode: baseCode,
             }
           : undefined,
       payment:
@@ -108,8 +131,9 @@ export function VortexTransactionDetailContent({
               method: transaction.method,
               remainingBalance: transaction.remainingBalance,
               notes: transaction.notes,
-              currencyCode: transaction.currencyCode ?? null,
-              exchangeRate: transaction.exchangeRate ?? null,
+              currencyCode: voucherCode,
+              exchangeRate: fxRate ?? 1,
+              baseCurrencyCode: baseCode,
             }
           : undefined,
       language: "ar",
@@ -154,8 +178,15 @@ export function VortexTransactionDetailContent({
             {amountSign(direction)}
             {formatSystemNumber(transaction.amount)}
           </span>{" "}
-          <span className="text-sm font-bold text-muted-foreground">{currencySymbol}</span>
+          <span className="text-sm font-bold text-muted-foreground">{voucherSymbol}</span>
         </div>
+        {baseEquivalent !== null && fxRate !== null ? (
+          <p className="text-[11px] font-bold text-muted-foreground">
+            <span dir="ltr" className="font-mono [unicode-bidi:isolate]">
+              ≈ {formatSystemNumber(baseEquivalent)} {currencySymbol}
+            </span>
+          </p>
+        ) : null}
         <div className="pt-2">
           <VortexDateBadge date={transaction.date} showWeekday size="sm" />
         </div>
@@ -175,6 +206,44 @@ export function VortexTransactionDetailContent({
           </span>
           <span className="font-bold text-foreground">{transaction.method || "نقداً (كاش)"}</span>
         </div>
+
+        <div className="flex items-center justify-between text-xs pb-2 border-b border-border/50">
+          <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
+            <Coins className="size-3.5 text-primary" /> عملة السند:
+          </span>
+          <span className="font-bold text-foreground">
+            {currencyDisplayName(voucherCode, true)}
+          </span>
+        </div>
+
+        {isForeign && (
+          <>
+            <div className="flex items-center justify-between text-xs pb-2 border-b border-border/50">
+              <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
+                <Repeat className="size-3.5 text-primary" /> سعر الصرف:
+              </span>
+              <span
+                dir="ltr"
+                className="font-mono font-bold text-foreground [unicode-bidi:isolate]"
+              >
+                {fxRate !== null
+                  ? `1 ${voucherCode} = ${formatSystemNumber(fxRate)} ${currencySymbol}`
+                  : "—"}
+              </span>
+            </div>
+            {baseEquivalent !== null && (
+              <div className="flex items-center justify-between text-xs pb-2 border-b border-border/50">
+                <span className="text-muted-foreground font-bold">المصارفة بالعملة الأساسية:</span>
+                <span
+                  dir="ltr"
+                  className="font-mono font-black text-primary [unicode-bidi:isolate]"
+                >
+                  {formatSystemNumber(baseEquivalent)} {currencySymbol}
+                </span>
+              </div>
+            )}
+          </>
+        )}
 
         {(transaction.cashboxName || transaction.bankAccountName) && (
           <div className="flex items-center justify-between text-xs pb-2 border-b border-border/50">
