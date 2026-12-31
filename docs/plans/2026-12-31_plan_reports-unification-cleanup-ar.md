@@ -25,13 +25,13 @@
 
 | # | المهمة | النطاق والملفات الرئيسية | الحالة |
 |---|---|---|---|
-| **E0** | توثيق هذه الخطة وتقسيم المهام بين المهندسين | `docs/plans/2026-12-31_plan_reports-unification-cleanup-ar.md` | قيد التنفيذ |
-| **E1** | حذف مكون التصدير من جميع شاشات التقارير والإبقاء على الطباعة الموحّدة فقط | استبدال `report-export-dialog.tsx` بـ `report-print-dialog.tsx` (طباعة A4 بقالب `luxury-document.ts` + حراري عند الدعم)، إزالة `onExport` وزر «تصدير» من `report-toolbar.tsx` و`report-layout.tsx` (سطح المكتب والجوال)، وتحديث نصوص `stock-reconciliation-template.tsx` | متبقٍ |
-| **E2** | حماية التكلفة والهامش في خادم تقارير المشتريات وتوحيد رمز العملة | إضافة `canViewReportCost` و`applyCostVisibility` في `purchases.functions.ts`، وحماية حقول التكلفة (`entered_unit_cost`, `inventory_cost`, `additional_costs`) عند عدم الصلاحية، واستبدال التكرار النصي `"ر.ي"` بثابت `BASE_CURRENCY_SYMBOL` في ملفات خادم التقارير والقوالب | متبقٍ |
-| **E3** | إزالة بقايا الفرع الوهمي ومصدر `branches` غير الموجود | إزالة توليد `branch_id: "main"` و`branch_name: "الفرع الرئيسي"` من `sales.functions.ts`، وإزالة مصدر `branches` من `options.functions.ts` (لا يوجد جدول `branches`) | متبقٍ |
-| **E4** | حذف المكوّنات اليتيمة غير المستخدمة في التقارير والكشوفات | حذف `src/components/statements/report-filter-menu.tsx` و`column-visibility-menu.tsx` و`account-insights.tsx` (0 استيراد فعلي في `src/`) | متبقٍ |
-| **E5** | توحيد شريط الأدوات وحقل البحث ومنتقي الفترة في شاشة التسويات والجرد | تفعيل `showPeriod: true` (`PeriodControl` المشترك مع الكشوفات) و`showSearch: true` في `stock-reconciliation-template.tsx`، مزامنة الفترة والبحث مع الرابط (`useReportUrlState`)، وحذف حقلي `<input type="date">` الأصليين وحقل البحث المكرر | متبقٍ |
-| **E6** | ضمان مطابقة الطباعة لكامل البيانات المفلترة وليس الصفحة الحالية فقط | إضافة أداة مساعدة `src/lib/reports/load-all-pages.ts` لجلب كل الصفحات عبر الخادم، وربط `loadFullExportPayload` في `detailed-table-template.tsx` و`grouped-ranking-template.tsx` و`daily-summary-template.tsx` و`chart-report-template.tsx` و`exceptions-template.tsx` (غير صحة المخزون) | متبقٍ |
+| **E0** | توثيق هذه الخطة وتقسيم المهام بين المهندسين | `docs/plans/2026-12-31_plan_reports-unification-cleanup-ar.md` | تم ✅ |
+| **E1** | حذف مكون التصدير من جميع شاشات التقارير والإبقاء على الطباعة الموحّدة فقط | استبدال `report-export-dialog.tsx` بـ `report-print-dialog.tsx` (طباعة A4 بقالب `luxury-document.ts` + حراري عند الدعم)، إزالة `onExport` وزر «تصدير» من `report-toolbar.tsx` و`report-layout.tsx` (سطح المكتب والجوال)، وتحديث نصوص `stock-reconciliation-template.tsx` | تم ✅ |
+| **E2** | حماية التكلفة والهامش في خادم تقارير المشتريات وتوحيد رمز العملة | إضافة `canViewReportCost` و`applyCostVisibility` في `purchases.functions.ts`، وحماية حقول التكلفة (`entered_unit_cost`, `inventory_cost`, `additional_costs`) عند عدم الصلاحية، واستبدال التكرار النصي `"ر.ي"` بثابت `BASE_CURRENCY_SYMBOL` في ملفات خادم التقارير والقوالب | تم ✅ |
+| **E3** | إزالة بقايا الفرع الوهمي ومصدر `branches` غير الموجود | إزالة توليد `branch_id: "main"` و`branch_name: "الفرع الرئيسي"` من `sales.functions.ts`، وإزالة مصدر `branches` من `options.functions.ts` (لا يوجد جدول `branches`) | تم ✅ |
+| **E4** | حذف المكوّنات اليتيمة غير المستخدمة في التقارير والكشوفات | حذف `src/components/statements/report-filter-menu.tsx` و`column-visibility-menu.tsx` و`account-insights.tsx` (0 استيراد فعلي في `src/`) | تم ✅ |
+| **E5** | توحيد شريط الأدوات وحقل البحث ومنتقي الفترة في شاشة التسويات والجرد | تفعيل `showPeriod: true` (`PeriodControl` المشترك مع الكشوفات) و`showSearch: true` في `stock-reconciliation-template.tsx`، مزامنة الفترة والبحث مع الرابط (`useReportUrlState`)، وحذف حقلي `<input type="date">` الأصليين وحقل البحث المكرر | تم ✅ |
+| **E6** | ضمان مطابقة الطباعة لكامل البيانات المفلترة وليس الصفحة الحالية فقط | إضافة أداة مساعدة `src/lib/reports/load-all-pages.ts` لجلب كل الصفحات عبر الخادم، وربط `loadFullExportPayload` في `detailed-table-template.tsx` و`grouped-ranking-template.tsx` و`daily-summary-template.tsx` و`chart-report-template.tsx` و`exceptions-template.tsx` (غير صحة المخزون) | تم ✅ |
 
 ---
 
