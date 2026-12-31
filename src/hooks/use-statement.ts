@@ -95,7 +95,13 @@ export interface UseStatementReturn {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const REALTIME_TABLES: Record<StatementEntityType, readonly string[]> = {
-  customer: ["customer_ledger", "sales_invoices", "customer_payments", "sales_returns", "customers"],
+  customer: [
+    "customer_ledger",
+    "sales_invoices",
+    "customer_payments",
+    "sales_returns",
+    "customers",
+  ],
   supplier: [
     "supplier_ledger",
     "purchase_invoices",
@@ -159,7 +165,10 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
       statementKeys.details(entityType, entityId),
     ];
     if (entityType === "customer" || entityType === "supplier") {
-      return [...keys, ["statements", "parties", entityType === "customer" ? "customers" : "suppliers"]];
+      return [
+        ...keys,
+        ["statements", "parties", entityType === "customer" ? "customers" : "suppliers"],
+      ];
     }
     return keys;
   }, [entityType, entityId]);

@@ -79,13 +79,14 @@ export function stripDocumentNumbers(
 }
 
 function normalizeForCompare(value: string): string {
-  return value.replace(/\s+/g, " ").replace(/[—–\-:|·،,.]/g, "").trim().toLowerCase();
+  return value
+    .replace(/\s+/g, " ")
+    .replace(/[—–\-:|·،,.]/g, "")
+    .trim()
+    .toLowerCase();
 }
 
-function settlementSummary(
-  status: string | null | undefined,
-  lang: "ar" | "en",
-): string | null {
+function settlementSummary(status: string | null | undefined, lang: "ar" | "en"): string | null {
   if (!status) return null;
   if (lang === "ar") {
     if (status === "paid") return "مسددة بالكامل";
@@ -179,10 +180,7 @@ export function formatStatementDescription(
       cleanedRaw,
     );
 
-  const primary =
-    cleanedRaw && !isGenericInvoiceLine
-      ? cleanedRaw
-      : fallbackPrimary;
+  const primary = cleanedRaw && !isGenericInvoiceLine ? cleanedRaw : fallbackPrimary;
 
   const secondaryParts: string[] = [];
   const seen = new Set<string>([normalizeForCompare(primary)]);
@@ -202,7 +200,9 @@ export function formatStatementDescription(
   if (walkInName) pushUnique(walkInName);
 
   // طريقة الدفع لحركات السداد والمبيعات (تفصيل عملي ومرتّب).
-  const rawPm = String(row.meta?.paymentMethod ?? "").trim().toLowerCase();
+  const rawPm = String(row.meta?.paymentMethod ?? "")
+    .trim()
+    .toLowerCase();
   if (rawPm) {
     const pmLabel = cataloguePaymentMethodLabel(rawPm, lang);
     if (pmLabel && pmLabel !== "—") {

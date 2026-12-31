@@ -7,7 +7,15 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { searchTerm } from "./shared";
 
 const filterOptionsSchema = z.object({
-  source: z.enum(["customers", "suppliers", "warehouses", "products", "categories", "branches", "users"]),
+  source: z.enum([
+    "customers",
+    "suppliers",
+    "warehouses",
+    "products",
+    "categories",
+    "branches",
+    "users",
+  ]),
   search: z.string().trim().max(80).optional(),
 });
 

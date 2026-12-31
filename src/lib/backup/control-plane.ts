@@ -93,7 +93,10 @@ export interface BackupWorkerStatus {
 export interface BackupLogMetadata {
   backup_id?: string;
   destination?: BackupDestination;
-  destinations?: Record<string, { ok: boolean; skipped?: boolean; location?: string; error?: string }>;
+  destinations?: Record<
+    string,
+    { ok: boolean; skipped?: boolean; location?: string; error?: string }
+  >;
   sha256?: string;
   storage_object_count?: number;
   storage_bytes?: number;

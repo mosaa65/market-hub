@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 export const reverseProductionOrderFn = async (args: {
   data: { orderId: string; reason: string };
 }) => {
-  const { data, error } = await supabase.rpc("reverse_production_order", {
+  const { data, error } = await (supabase.rpc as any)("reverse_production_order", {
     p_order_id: args.data.orderId,
     p_reason: args.data.reason,
   });

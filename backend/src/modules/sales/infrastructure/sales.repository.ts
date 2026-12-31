@@ -729,7 +729,10 @@ export class SalesRepository {
       [invoiceId],
     );
     return rows
-      .map((r) => ({ accountCode: inventoryAccountCodeForClass(r.item_class), cost: Number(r.cost) }))
+      .map((r) => ({
+        accountCode: inventoryAccountCodeForClass(r.item_class),
+        cost: Number(r.cost),
+      }))
       .filter((r) => r.cost > 0);
   }
 

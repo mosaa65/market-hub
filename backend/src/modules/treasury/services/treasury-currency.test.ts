@@ -525,7 +525,7 @@ test("customer refund in foreign currency honours the vessel currency and posts 
   let capturedPayment: any = null;
   const { service, captured } = buildService({
     treasuryRepo: {
-      customerLedgerBalance: async () => -1000,
+      customerLedgerBalance: async () => -265000,
       nextTreasuryPaymentVoucherNumber: async () => "CPV-1",
       insertCustomerPayment: async (_tx: unknown, p: any) => {
         capturedPayment = p;
@@ -667,7 +667,10 @@ test("mixed-currency sequential receipts (USD then SAR) settle one USD invoice w
   const secondLines = journals[1].lines as any[];
   const secondLoss = secondLines.find((l) => l.account_code === "5711");
   assert.equal(secondLoss?.debit, 6000);
-  assert.equal(secondLines.find((l) => l.account_code === "4913"), undefined);
+  assert.equal(
+    secondLines.find((l) => l.account_code === "4913"),
+    undefined,
+  );
   assert.equal(
     secondLines.reduce((s, l) => s + (l.debit ?? 0), 0),
     secondLines.reduce((s, l) => s + (l.credit ?? 0), 0),
@@ -719,7 +722,10 @@ test("overpayment in foreign currency applies FX only to allocated invoice porti
   const lines = captured.journal.lines as any[];
   const gainLine = lines.find((l) => l.account_code === "4913");
   assert.equal(gainLine?.credit, 10000, "FX gain must only apply to the 100 USD allocated portion");
-  assert.equal(lines.find((l) => l.account_code === "5711"), undefined);
+  assert.equal(
+    lines.find((l) => l.account_code === "5711"),
+    undefined,
+  );
   const cashDebit = lines
     .filter((l) => l.account_code === "1101")
     .reduce((s, l) => s + (l.debit ?? 0), 0);
@@ -730,4 +736,3 @@ test("overpayment in foreign currency applies FX only to allocated invoice porti
   assert.equal(debitTotal, 324000);
   assert.equal(creditTotal, 324000);
 });
-

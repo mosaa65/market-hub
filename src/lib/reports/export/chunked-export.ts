@@ -171,7 +171,9 @@ export async function generateReportCSVChunked(
                 return cell(val ? formatBusinessDateTime(String(val)).full : "—");
               }
               if (col.dataType === "date") {
-                return cell(val ? formatBusinessDateTime(String(val), { includeSeconds: false }).date : "—");
+                return cell(
+                  val ? formatBusinessDateTime(String(val), { includeSeconds: false }).date : "—",
+                );
               }
               if (val === null || val === undefined || val === "") return cell("—");
               return cell(reportValueLabel(col.key, val, col.valueMap));

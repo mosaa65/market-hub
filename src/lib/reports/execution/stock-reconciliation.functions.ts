@@ -162,9 +162,7 @@ async function fetchAdjustmentItems(
     );
   } catch (err) {
     if (isMissingColumnError(err)) {
-      return await fetchWithCols(
-        "id,adjustment_id,product_id,quantity,unit_cost,total_cost,note",
-      );
+      return await fetchWithCols("id,adjustment_id,product_id,quantity,unit_cost,total_cost,note");
     }
     throw err;
   }
@@ -372,7 +370,10 @@ async function fetchLookupMaps(
   for (const c of categories) catMap.set(c.id, c.name_ar || c.name || "غير مصنف");
 
   const units = await fetchInChunks<any>(allUomIds, async (chunk) => {
-    const { data } = await supabase.from("units").select("id,name,name_ar,short_name").in("id", chunk);
+    const { data } = await supabase
+      .from("units")
+      .select("id,name,name_ar,short_name")
+      .in("id", chunk);
     return data ?? [];
   });
   const uomMap = new Map<string, string>();
@@ -485,7 +486,9 @@ export const executeStockReconciliationReport = createServerFn({ method: "POST" 
     const enrichedAdjustments: RawStockAdjustment[] = rawAdjustments.map((a) => ({
       ...a,
       warehouse_name: lookups.whMap.get(a.warehouse_id) ?? "—",
-      created_by_name: a.created_by ? lookups.userMap.get(a.created_by) ?? "غير محدد" : "غير محدد",
+      created_by_name: a.created_by
+        ? (lookups.userMap.get(a.created_by) ?? "غير محدد")
+        : "غير محدد",
     }));
 
     const enrichedItems: RawStockAdjustmentItem[] = rawItems.map((it) => {
@@ -497,22 +500,24 @@ export const executeStockReconciliationReport = createServerFn({ method: "POST" 
         barcode: p?.barcode ?? "—",
         product_name: p?.name_ar || p?.name || "—",
         category_id: p?.category_id ?? null,
-        category_name: p?.category_id ? lookups.catMap.get(p.category_id) ?? "غير مصنف" : "غير مصنف",
+        category_name: p?.category_id
+          ? (lookups.catMap.get(p.category_id) ?? "غير مصنف")
+          : "غير مصنف",
         base_uom_id: baseUomId,
-        base_uom_name: baseUomId ? lookups.uomMap.get(baseUomId) ?? "وحدة" : "وحدة",
+        base_uom_name: baseUomId ? (lookups.uomMap.get(baseUomId) ?? "وحدة") : "وحدة",
         item_class: p?.item_class ?? null,
       };
     });
 
     const enrichedMovements: RawAdjustmentMovement[] = rawMovements.map((m) => ({
       ...m,
-      uom_name: m.uom_id ? lookups.uomMap.get(m.uom_id) ?? null : null,
+      uom_name: m.uom_id ? (lookups.uomMap.get(m.uom_id) ?? null) : null,
     }));
 
     const enrichedJournals: RawAdjustmentJournalEntry[] = rawJournals.map((j) => ({
       ...j,
-      created_by_name: j.created_by ? lookups.userMap.get(j.created_by) ?? null : null,
-      posted_by_name: j.posted_by ? lookups.userMap.get(j.posted_by) ?? null : null,
+      created_by_name: j.created_by ? (lookups.userMap.get(j.created_by) ?? null) : null,
+      posted_by_name: j.posted_by ? (lookups.userMap.get(j.posted_by) ?? null) : null,
     }));
 
     const built = buildStockReconciliationReport({
@@ -613,10 +618,9 @@ export const executeStockReconciliationDetail = createServerFn({ method: "POST" 
     const lookups = await fetchLookupMaps(supabase, {
       warehouseIds: [adj.warehouse_id],
       productIds,
-      userIds: [
-        adj.created_by,
-        ...rawJournals.flatMap((j) => [j.created_by, j.posted_by]),
-      ].filter(Boolean) as string[],
+      userIds: [adj.created_by, ...rawJournals.flatMap((j) => [j.created_by, j.posted_by])].filter(
+        Boolean,
+      ) as string[],
       uomIds: rawMovements.map((m) => m.uom_id).filter(Boolean) as string[],
     });
 
@@ -625,7 +629,9 @@ export const executeStockReconciliationDetail = createServerFn({ method: "POST" 
         {
           ...adj,
           warehouse_name: lookups.whMap.get(adj.warehouse_id) ?? "—",
-          created_by_name: adj.created_by ? lookups.userMap.get(adj.created_by) ?? "غير محدد" : "غير محدد",
+          created_by_name: adj.created_by
+            ? (lookups.userMap.get(adj.created_by) ?? "غير محدد")
+            : "غير محدد",
         },
       ],
       items: rawItems.map((it) => {
@@ -637,21 +643,23 @@ export const executeStockReconciliationDetail = createServerFn({ method: "POST" 
           barcode: p?.barcode ?? "—",
           product_name: p?.name_ar || p?.name || "—",
           category_id: p?.category_id ?? null,
-          category_name: p?.category_id ? lookups.catMap.get(p.category_id) ?? "غير مصنف" : "غير مصنف",
+          category_name: p?.category_id
+            ? (lookups.catMap.get(p.category_id) ?? "غير مصنف")
+            : "غير مصنف",
           base_uom_id: baseUomId,
-          base_uom_name: baseUomId ? lookups.uomMap.get(baseUomId) ?? "وحدة" : "وحدة",
+          base_uom_name: baseUomId ? (lookups.uomMap.get(baseUomId) ?? "وحدة") : "وحدة",
           item_class: p?.item_class ?? null,
         };
       }),
       movements: rawMovements.map((m) => ({
         ...m,
-        uom_name: m.uom_id ? lookups.uomMap.get(m.uom_id) ?? null : null,
+        uom_name: m.uom_id ? (lookups.uomMap.get(m.uom_id) ?? null) : null,
       })),
       costTransactions: rawCostTxs,
       journalEntries: rawJournals.map((j) => ({
         ...j,
-        created_by_name: j.created_by ? lookups.userMap.get(j.created_by) ?? null : null,
-        posted_by_name: j.posted_by ? lookups.userMap.get(j.posted_by) ?? null : null,
+        created_by_name: j.created_by ? (lookups.userMap.get(j.created_by) ?? null) : null,
+        posted_by_name: j.posted_by ? (lookups.userMap.get(j.posted_by) ?? null) : null,
       })),
       baseCurrencyCode,
     });
@@ -665,7 +673,9 @@ export const executeStockReconciliationDetail = createServerFn({ method: "POST" 
       try {
         const { data: nearby } = await supabase
           .from("stock_movements")
-          .select("id,product_id,warehouse_id,movement_type,source_type,source_id,quantity,created_at,note")
+          .select(
+            "id,product_id,warehouse_id,movement_type,source_type,source_id,quantity,created_at,note",
+          )
           .eq("warehouse_id", adj.warehouse_id)
           .in("product_id", productIds.slice(0, IN_FILTER_CHUNK_SIZE))
           .gte("created_at", fromIso)
@@ -706,20 +716,29 @@ export const executeStockReconciliationDetail = createServerFn({ method: "POST" 
       movements: canViewCost
         ? rawMovements.map((m) => ({
             ...m,
-            uom_name: m.uom_id ? lookups.uomMap.get(m.uom_id) ?? null : null,
-            product_name: lookups.prodMap.get(m.product_id)?.name_ar ?? lookups.prodMap.get(m.product_id)?.name ?? "—",
+            uom_name: m.uom_id ? (lookups.uomMap.get(m.uom_id) ?? null) : null,
+            product_name:
+              lookups.prodMap.get(m.product_id)?.name_ar ??
+              lookups.prodMap.get(m.product_id)?.name ??
+              "—",
           }))
         : rawMovements.map((m) => ({
             id: m.id,
             product_id: m.product_id,
-            product_name: lookups.prodMap.get(m.product_id)?.name_ar ?? lookups.prodMap.get(m.product_id)?.name ?? "—",
+            product_name:
+              lookups.prodMap.get(m.product_id)?.name_ar ??
+              lookups.prodMap.get(m.product_id)?.name ??
+              "—",
             movement_type: m.movement_type,
             quantity: m.quantity,
             created_at: m.created_at,
           })),
       concurrentMovements: concurrentMovements.map((m) => ({
         ...m,
-        product_name: lookups.prodMap.get(m.product_id)?.name_ar ?? lookups.prodMap.get(m.product_id)?.name ?? "—",
+        product_name:
+          lookups.prodMap.get(m.product_id)?.name_ar ??
+          lookups.prodMap.get(m.product_id)?.name ??
+          "—",
       })),
       accounting: canViewCost ? built.accounting : null,
       costHidden: !canViewCost,

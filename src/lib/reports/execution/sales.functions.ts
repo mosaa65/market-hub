@@ -492,17 +492,20 @@ export async function computeSalesGrouped(
     const customerIds = aggregated.rows
       .map((row) => String(row.id ?? ""))
       .filter((id) => id && id !== "walk-in");
-    const customerRecords = await fetchRowsByIds<{ id: string; name?: string | null; phone?: string | null }>(
-      supabase,
-      {
-        source: "customers",
-        columns: ["id", "name", "phone"],
-        idColumn: "id",
-        ids: customerIds,
-        context: "SalesGroupedCustomerInfo",
-      },
+    const customerRecords = await fetchRowsByIds<{
+      id: string;
+      name?: string | null;
+      phone?: string | null;
+    }>(supabase, {
+      source: "customers",
+      columns: ["id", "name", "phone"],
+      idColumn: "id",
+      ids: customerIds,
+      context: "SalesGroupedCustomerInfo",
+    });
+    const customerInfo = new Map(
+      customerRecords.map((c) => [c.id, { name: c.name, phone: c.phone }]),
     );
-    const customerInfo = new Map(customerRecords.map((c) => [c.id, { name: c.name, phone: c.phone }]));
     finalRows = enrichCustomerSalesRows(aggregated.rows, customerInfo);
   }
 
@@ -543,7 +546,10 @@ export async function computeSalesGrouped(
     if (hasCustomerPostFilter(postFilter)) {
       finalRows = filterCustomerSalesRows(finalRows, postFilter);
       // إعادة حساب حصة المبيعات والمؤشرات الإجمالية لتطابق العملاء المعروضين تماماً.
-      const totalAfter = finalRows.reduce((sum, r) => sum + Math.max(0, Number(r.net_after_returns ?? 0)), 0);
+      const totalAfter = finalRows.reduce(
+        (sum, r) => sum + Math.max(0, Number(r.net_after_returns ?? 0)),
+        0,
+      );
       finalRows = finalRows.map((row) => ({
         ...row,
         sales_share:

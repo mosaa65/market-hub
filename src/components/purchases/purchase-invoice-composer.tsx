@@ -1130,7 +1130,15 @@ export function PurchaseInvoiceComposer({
           : `Added ${added} items to the purchase draft`,
       );
     }
-  }, [initialProductId, initialProductIds, isEditMode, productsLoading, products, handlePickProduct, isRtl]);
+  }, [
+    initialProductId,
+    initialProductIds,
+    isEditMode,
+    productsLoading,
+    products,
+    handlePickProduct,
+    isRtl,
+  ]);
 
   // Update line
   const handleUpdateLine = useCallback((index: number, patch: Partial<PurchaseCartLine>) => {

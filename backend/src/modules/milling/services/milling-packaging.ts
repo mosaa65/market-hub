@@ -65,7 +65,10 @@ export async function assertPackagingSchema(tx: any): Promise<void> {
 }
 
 /** صنف تعبئة صالح: بضاعة مخزنية مملوكة للمنشأة بدور «مواد تعبئة» (ليست أمانة ولا خدمة ولا مادة أولية). */
-export async function loadPackagingProduct(tx: any, productId: string): Promise<PackagingProductInfo> {
+export async function loadPackagingProduct(
+  tx: any,
+  productId: string,
+): Promise<PackagingProductInfo> {
   const { rows } = await tx.query(
     `SELECT p.id::text AS id, coalesce(nullif(btrim(p.name_ar), ''), p.name) AS name,
             p.item_class::text AS item_class, p.item_nature::text AS item_nature,
@@ -78,12 +81,7 @@ export async function loadPackagingProduct(tx: any, productId: string): Promise<
     [productId],
   );
   const p = rows[0];
-  if (
-    !p ||
-    p.item_nature !== "GOOD" ||
-    p.is_custody_item ||
-    p.item_class !== "PACKAGING"
-  ) {
+  if (!p || p.item_nature !== "GOOD" || p.is_custody_item || p.item_class !== "PACKAGING") {
     throw new BusinessRuleError(
       "مادة التعبئة يجب أن تكون صنفاً مخزنياً مملوكاً للمنشأة بدور «مواد تعبئة» — الحبوب والمواد الأولية لا تُصرف كأكياس",
     );
@@ -181,7 +179,10 @@ export async function postIncludedPackaging(
       movementTypeLegacy: "adjustment",
     });
     const cost = round2(totalCost);
-    byAccount.set(product.inventoryAccountCode, round2((byAccount.get(product.inventoryAccountCode) ?? 0) + cost));
+    byAccount.set(
+      product.inventoryAccountCode,
+      round2((byAccount.get(product.inventoryAccountCode) ?? 0) + cost),
+    );
     posted.push({
       productId: l.productId,
       productName: product.name,
@@ -204,7 +205,11 @@ export async function postIncludedPackaging(
       sourceId: args.operationId,
       isSystem: true,
       lines: [
-        { account_code: "5354", debit: total, memo: `مواد تعبئة مستهلكة في الطحن ${args.operationNumber}` },
+        {
+          account_code: "5354",
+          debit: total,
+          memo: `مواد تعبئة مستهلكة في الطحن ${args.operationNumber}`,
+        },
         ...[...byAccount.entries()]
           .filter(([, v]) => v > 0)
           .map(([code, v]) => ({

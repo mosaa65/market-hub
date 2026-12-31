@@ -157,7 +157,10 @@ function parseNullableNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function compareByTimeAndId(a: { created_at: string; id: string }, b: { created_at: string; id: string }): number {
+function compareByTimeAndId(
+  a: { created_at: string; id: string },
+  b: { created_at: string; id: string },
+): number {
   if (a.created_at !== b.created_at) {
     const ta = Date.parse(a.created_at);
     const tb = Date.parse(b.created_at);
@@ -314,7 +317,12 @@ export function buildInventoryLedger(input: {
     const signedQty = excluded ? 0 : dir.signedQty;
 
     // الرصيد التراكمي الموحد: لا يُعاد ضبطه حسب المستودع ولا بين الصفحات.
-    if (src.running_balance !== undefined && src.running_balance !== null && !excluded && Number.isFinite(Number(src.running_balance))) {
+    if (
+      src.running_balance !== undefined &&
+      src.running_balance !== null &&
+      !excluded &&
+      Number.isFinite(Number(src.running_balance))
+    ) {
       runningBalance = round6(Number(src.running_balance));
     } else {
       runningBalance = round6(runningBalance + inQty - outQty);
@@ -333,7 +341,8 @@ export function buildInventoryLedger(input: {
       : baseUomNameAr;
 
     // التكلفة التاريخية الفعلية فقط — لا نرجع إلى products.cost_price إطلاقًا.
-    const rawUnitCost = parseNullableNumber(src.unit_cost) ?? parseNullableNumber(src.ctx_unit_cost);
+    const rawUnitCost =
+      parseNullableNumber(src.unit_cost) ?? parseNullableNumber(src.ctx_unit_cost);
     const rawTotalCost = parseNullableNumber(src.total_cost) ?? parseNullableNumber(src.ctx_value);
     const unitCost = rawUnitCost === null ? null : round9(Math.abs(rawUnitCost));
     const totalCost =
@@ -407,13 +416,13 @@ export function buildInventoryLedger(input: {
 
   const hasSecondaryFilter = Boolean(
     filters.movementType ||
-      filters.movementTypes?.length ||
-      filters.documentType ||
-      filters.documentTypes?.length ||
-      filters.createdBy ||
-      filters.documentStatus ||
-      filters.documentStatuses?.length ||
-      (filters.search ?? "").trim(),
+    filters.movementTypes?.length ||
+    filters.documentType ||
+    filters.documentTypes?.length ||
+    filters.createdBy ||
+    filters.documentStatus ||
+    filters.documentStatuses?.length ||
+    (filters.search ?? "").trim(),
   );
 
   // عند وجود فلتر ثانوي على الصفوف، تبقى المعادلة صحيحة للنتائج المفلترة أيضًا!
@@ -445,8 +454,16 @@ export function buildInventoryLedger(input: {
   }
 
   const openingValue = input.openingInventoryValue ?? null;
-  const totalInboundValue = hasInboundVal ? totalInboundValueSum : (filteredRows.every((r) => r.inbound_quantity === 0) ? 0 : null);
-  const totalOutboundValue = hasOutboundVal ? totalOutboundValueSum : (filteredRows.every((r) => r.outbound_quantity === 0) ? 0 : null);
+  const totalInboundValue = hasInboundVal
+    ? totalInboundValueSum
+    : filteredRows.every((r) => r.inbound_quantity === 0)
+      ? 0
+      : null;
+  const totalOutboundValue = hasOutboundVal
+    ? totalOutboundValueSum
+    : filteredRows.every((r) => r.outbound_quantity === 0)
+      ? 0
+      : null;
 
   const closingInventoryValue =
     openingValue !== null && uncostedMovementsCount === 0

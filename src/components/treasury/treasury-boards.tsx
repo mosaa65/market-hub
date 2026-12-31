@@ -6,13 +6,7 @@
  *   كامل السطور، لا الصفحات المحمّلة.
  */
 import { useMemo, useState } from "react";
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  FileSpreadsheet,
-  ListFilter,
-  Star,
-} from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, FileSpreadsheet, ListFilter, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import { Skeleton } from "@/components/ui/skeleton";

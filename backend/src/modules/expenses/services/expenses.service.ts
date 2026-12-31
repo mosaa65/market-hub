@@ -233,7 +233,13 @@ export class ExpensesService {
       });
     }
 
-    return { entryId, entryNumber, totalAmount: baseTotalAmount, status: initialStatus, version: 1 };
+    return {
+      entryId,
+      entryNumber,
+      totalAmount: baseTotalAmount,
+      status: initialStatus,
+      version: 1,
+    };
   }
 
   /** يحوّل سطور الطلب إلى صفوف سطور ويجمع الإجمالي والضريبة (مصدر واحد للحقيقة). */
@@ -300,10 +306,10 @@ export class ExpensesService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       const { payment, approvalReason, ...expenseInput } = input;
-      const created = (await this.createExpenseInTx(tx, session, {
+      const created = await this.createExpenseInTx(tx, session, {
         ...expenseInput,
         submit: true,
-      }));
+      });
 
       // إعادة إرسال الطلب نفسه بعد نجاحه (انقطاع شبكة بعد الحفظ): لا تكرار.
       if (created.reused && created.status === "POSTED") {
@@ -510,8 +516,7 @@ export class ExpensesService {
         }
       }
     }
-    const expenseCurrency =
-      (expense.currency_code ?? "").trim().toUpperCase() || baseCurrency;
+    const expenseCurrency = (expense.currency_code ?? "").trim().toUpperCase() || baseCurrency;
     const expenseRateRaw = Number(expense.exchange_rate ?? 1);
     const expenseRate = expenseRateRaw > 0 ? expenseRateRaw : 1;
     const expenseOriginalTotal =
@@ -619,7 +624,12 @@ export class ExpensesService {
    */
   private async resolveExpenseCurrency(
     tx: any,
-    input: { currencyCode?: string | null; exchangeRate?: number | null; date: string; context: string },
+    input: {
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      date: string;
+      context: string;
+    },
   ): Promise<{ currencyCode: string; exchangeRate: number; baseCurrencyCode: string }> {
     const baseCurrency = await this.getBaseCurrency(tx);
     const requested = requireExplicitCurrency(input.currencyCode, input.context);
@@ -771,8 +781,7 @@ export class ExpensesService {
         actorId: session.userId,
         fromStatus: expense.status,
         notes:
-          input.note?.trim() ||
-          `سداد بمبلغ ‎${originalAmount.toFixed(2)} ${currency.currencyCode}`,
+          input.note?.trim() || `سداد بمبلغ ‎${originalAmount.toFixed(2)} ${currency.currencyCode}`,
       });
 
       // قيد تسوية السداد: Dr ذمم موردين 2111 (للمورد) أو مصروفات مستحقة 2221 (لغير المورد) / Cr الوعاء المحلول

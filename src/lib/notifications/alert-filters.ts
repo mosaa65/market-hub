@@ -28,14 +28,7 @@ export type AlertLimitFilter =
   | "cash_alert"
   | "invoice_audit";
 
-export type NotificationsTab =
-  | "all"
-  | "danger"
-  | "stock"
-  | "finance"
-  | "audit"
-  | "backup"
-  | "due";
+export type NotificationsTab = "all" | "danger" | "stock" | "finance" | "audit" | "backup" | "due";
 
 export interface AlertFilterPeriod {
   from: string;
@@ -73,12 +66,7 @@ export function isStockAlertKind(kind: AlertKind): boolean {
 }
 
 export function isFinanceAlertKind(kind: AlertKind): boolean {
-  return (
-    kind === "debt_c" ||
-    kind === "debt_s" ||
-    kind === "cash_variance" ||
-    kind === "cash_low"
-  );
+  return kind === "debt_c" || kind === "debt_s" || kind === "cash_variance" || kind === "cash_low";
 }
 
 /**

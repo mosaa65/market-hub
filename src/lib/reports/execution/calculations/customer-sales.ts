@@ -5,12 +5,7 @@ import { round2 } from "../../rules";
 
 export type CustomerCollectionStatus = "settled" | "partial" | "unpaid" | "no_balance";
 export type CustomerCollectionFilter =
-  | "all"
-  | "has_remaining"
-  | "settled"
-  | "partial"
-  | "unpaid"
-  | "has_returns";
+  "all" | "has_remaining" | "settled" | "partial" | "unpaid" | "has_returns";
 
 /** ترميز رقمي مختصر للاستخدام داخل معامل الرابط `rp` بدون كسر مخطط الروابط. */
 export const COLLECTION_FILTER_CODES: Record<CustomerCollectionFilter, number> = {
@@ -85,7 +80,8 @@ export interface CustomerSalesPostFilter {
 export function hasCustomerPostFilter(opts: CustomerSalesPostFilter): boolean {
   const status = (opts.collectionStatus ?? "all").toString().trim();
   const hasStatus = Boolean(status && status !== "all");
-  const hasMin = opts.minNetSales != null && Number.isFinite(opts.minNetSales) && opts.minNetSales > 0;
+  const hasMin =
+    opts.minNetSales != null && Number.isFinite(opts.minNetSales) && opts.minNetSales > 0;
   const hasSearch = Boolean((opts.search ?? "").trim());
   return hasStatus || Boolean(opts.excludeWalkIn) || hasMin || hasSearch;
 }
@@ -115,10 +111,7 @@ export function filterCustomerSalesRows(
       return false;
     }
     if (term) {
-      const hay = [row.customer_name, row.phone]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
+      const hay = [row.customer_name, row.phone].filter(Boolean).join(" ").toLowerCase();
       if (!hay.includes(term)) return false;
     }
     return true;
@@ -202,8 +195,6 @@ export function recomputeCustomerSalesMetrics(
     costAfterReturns: hasCostRow ? round2(costAfterReturns) : null,
     grossMarginAfterReturns: hasCostRow ? round2(grossMarginAfterReturns) : null,
     marginPercentageAfterReturns:
-      hasCostRow && costedNet > 0
-        ? round2((grossMarginAfterReturns / costedNet) * 100)
-        : null,
+      hasCostRow && costedNet > 0 ? round2((grossMarginAfterReturns / costedNet) * 100) : null,
   };
 }

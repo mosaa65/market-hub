@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeftRight, Info, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { QuantityInput } from "@/components/ui/quantity-input";
 import { Label } from "@/components/ui/label";
 
 export interface HealthSettingSpec {
@@ -122,14 +122,18 @@ export function InventoryHealthPanel({
                 <Label htmlFor={`hs-${spec.key}`} className="text-xs">
                   {spec.label}
                 </Label>
-                <Input
+                <QuantityInput
                   id={`hs-${spec.key}`}
-                  type="number"
                   min={0}
-                  inputMode="decimal"
-                  value={draft[spec.key] ?? ""}
+                  decimals={0}
+                  value={draft[spec.key] ? Number(draft[spec.key]) : null}
                   placeholder={spec.placeholder}
-                  onChange={(e) => setDraft((d) => ({ ...d, [spec.key]: e.target.value }))}
+                  onValueChange={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      [spec.key]: value == null ? "" : String(value),
+                    }))
+                  }
                   onKeyDown={(e) => e.key === "Enter" && apply()}
                 />
               </div>

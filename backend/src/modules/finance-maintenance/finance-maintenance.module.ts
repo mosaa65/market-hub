@@ -7,4 +7,4 @@ import { AccountingModule } from "../accounting/accounting.module";
   providers: [FinanceMaintenanceService],
   exports: [FinanceMaintenanceService],
 })
-export class FinanceMaintenanceModule { }
+export class FinanceMaintenanceModule {}

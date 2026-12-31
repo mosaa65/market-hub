@@ -198,6 +198,18 @@ export function treasuryLinesIssue(
             : `Enter the ${resolved.currencyCode} exchange rate for "${label}".`,
       };
     }
+    if (line.bank_account_id) {
+      const bankCurrency = vesselCurrencyOf(options.bankById?.get(line.bank_account_id));
+      if (bankCurrency && bankCurrency !== resolved.currencyCode) {
+        return {
+          index,
+          message:
+            lang === "ar"
+              ? `عملة رصيد البنك «${label}» يجب أن تطابق عملة الحساب الثابتة ${bankCurrency}.`
+              : `The currency of bank balance "${label}" must match the account's fixed currency ${bankCurrency}.`,
+        };
+      }
+    }
     const key = `${treasuryVesselKey(line)}|${resolved.currencyCode}`;
     if (seen.has(key)) {
       return {

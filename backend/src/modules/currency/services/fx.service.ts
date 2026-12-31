@@ -276,7 +276,11 @@ export class FxService {
           missingRateSet.add(b.currency_code.trim().toUpperCase());
           continue;
         }
-        const { baseBefore, baseAfter, gainLoss: rawGain } = computeUnrealizedFx({
+        const {
+          baseBefore,
+          baseAfter,
+          gainLoss: rawGain,
+        } = computeUnrealizedFx({
           foreignBalance,
           oldRate,
           newRate,

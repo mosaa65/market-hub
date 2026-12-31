@@ -34,10 +34,7 @@ test("strips invoice, voucher, return codes and UUIDs", () => {
     "سند قبض — دفعة أولى",
   );
   assert.equal(
-    stripDocumentNumbers(
-      "مرجع 550e8400-e29b-41d4-a716-446655440000 دفعة تحت الحساب",
-      null,
-    ),
+    stripDocumentNumbers("مرجع 550e8400-e29b-41d4-a716-446655440000 دفعة تحت الحساب", null),
     "مرجع دفعة تحت الحساب",
   );
 });
@@ -88,11 +85,13 @@ test("formats sales invoice cleanly without repeating document number", () => {
   );
   assert.equal(result.primary, "فاتورة بيع آجلة");
   assert.ok(result.secondary?.includes("مسددة جزئياً"));
-  assert.ok(!formatStatementDescriptionText(
-    makeRow({ description: "فاتورة بيع رقم: INV-2026-00012" }),
-    "customer",
-    "ar",
-  ).includes("INV-2026-00012"));
+  assert.ok(
+    !formatStatementDescriptionText(
+      makeRow({ description: "فاتورة بيع رقم: INV-2026-00012" }),
+      "customer",
+      "ar",
+    ).includes("INV-2026-00012"),
+  );
 });
 
 test("summarizes payment allocation count without leaking invoice numbers", () => {
