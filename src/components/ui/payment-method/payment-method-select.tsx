@@ -214,6 +214,12 @@ export interface PaymentMethodSelectProps {
   triggerClassName?: string;
   /** يخفي حقل المرجع داخل المنتقي عندما لا تحفظه الشاشة المستضيفة (تعديل سند صرف مورد). */
   hideReference?: boolean;
+  /**
+   * وضع «بلا خزينة المنشأة»: تُعرض وسائل الدفع من الكتالوج الموحّد فقط، دون
+   * بنود الصناديق/البنوك/المحافظ ودون أكواد الحسابات أو تنبيه الربط، ولا يُكتب
+   * أي صندوق أو حساب في التسوية. يُستخدم للسجلات المستقلة عن المنشأة (الدفتر الشخصي).
+   */
+  detachedFromTreasury?: boolean;
 }
 
 function paymentCommandFilter(value: string, search: string): number {
@@ -255,6 +261,7 @@ export function PaymentMethodSelect({
   hideTriggerAccountCode = false,
   triggerClassName,
   hideReference = false,
+  detachedFromTreasury = false,
 }: PaymentMethodSelectProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -430,11 +437,12 @@ export function PaymentMethodSelect({
     ],
   );
 
-  const selectedAccount = accountFor(selected);
+  const selectedAccount = detachedFromTreasury ? null : accountFor(selected);
   const needsReference = Boolean(selected?.requiresReference);
   const isCredit = Boolean(selected?.isCreditTerm) || selected?.ledgerKind === "CREDIT";
 
   const accountMissing =
+    !detachedFromTreasury &&
     !treasuryLoading &&
     !isCredit &&
     (selected?.ledgerKind === "CASH" ||
@@ -463,7 +471,20 @@ export function PaymentMethodSelect({
     ) => {
       recordPaymentUsage(method.id);
       onChange(method);
-      if (onSettlementChange && settlement) {
+      if (detachedFromTreasury && onSettlementChange && settlement) {
+        onSettlementChange({
+          ...settlement,
+          method: method.legacyValue,
+          paymentMethodId: method.id,
+          cashboxId: null,
+          cashboxName: null,
+          bankAccountId: null,
+          bankAccountName: null,
+          chartAccountId: null,
+          reference: settlement.reference ?? "",
+          cheque: null,
+        });
+      } else if (onSettlementChange && settlement) {
         const configured = method.defaultAccount;
 
         let cashbox = null;
@@ -546,6 +567,7 @@ export function PaymentMethodSelect({
       }
     },
     [
+      detachedFromTreasury,
       onChange,
       onSettlementChange,
       settlement,
@@ -652,6 +674,7 @@ export function PaymentMethodSelect({
 
   const groups = React.useMemo(() => {
     const expand = (method: ResolvedPaymentMethod, groupSize: number): VesselEntry[] | null => {
+      if (detachedFromTreasury) return null;
       const kind = method.ledgerKind;
       if (kind !== "CASH" && kind !== "BANK" && kind !== "WALLET") return null;
       const vessels = vesselsByKind[kind];
@@ -683,7 +706,7 @@ export function PaymentMethodSelect({
       build("CARD", groupedMethods.cardList, CreditCard),
       build("OTHER", groupedMethods.otherList, Wallet),
     ].filter((g) => g.entries.length > 0);
-  }, [groupedMethods, vesselsByKind]);
+  }, [detachedFromTreasury, groupedMethods, vesselsByKind]);
 
   const [kindFilter, setKindFilter] = React.useState<PickerKind | "all">("all");
   React.useEffect(() => {
@@ -698,7 +721,7 @@ export function PaymentMethodSelect({
     const methodName = isAr ? method.nameAr : (method.nameEn ?? method.nameAr);
     const methodActive = !isSplitMode && selected?.id === method.id;
     const credit = method.isCreditTerm || method.ledgerKind === "CREDIT";
-    const account = vessel ? null : credit ? null : accountFor(method);
+    const account = vessel || credit || detachedFromTreasury ? null : accountFor(method);
     const active = vessel
       ? methodActive &&
         (vessel.kind === "CASH"
@@ -716,9 +739,11 @@ export function PaymentMethodSelect({
         : methodName
       : credit
         ? t("customerReceivable")
-        : account
-          ? account.name
-          : t("notLinked");
+        : detachedFromTreasury
+          ? ledgerKindLabel(method.ledgerKind, isAr ? "ar" : "en")
+          : account
+            ? account.name
+            : t("notLinked");
     const code = vessel ? vessel.code : (account?.code ?? null);
     return (
       <CommandItem
@@ -901,9 +926,11 @@ export function PaymentMethodSelect({
                     ? (splitSummary ?? (isAr ? "سداد موزع" : "Distributed payment"))
                     : isCredit
                       ? t("customerReceivable")
-                      : selectedAccount
-                        ? selectedAccount.name
-                        : t("notLinked")}
+                      : detachedFromTreasury && selected
+                        ? ledgerKindLabel(selected.ledgerKind, isAr ? "ar" : "en")
+                        : selectedAccount
+                          ? selectedAccount.name
+                          : t("notLinked")}
                 </span>
               </div>
             </div>
