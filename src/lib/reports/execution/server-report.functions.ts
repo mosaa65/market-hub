@@ -10,6 +10,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { applyCostVisibility } from "../cost-visibility";
 import { cachedReport, reportCacheKey } from "./cache";
 import { buildReportResponse, withReportResponse } from "./contract";
+import { resolveCompanyCurrencySymbol } from "./currency";
 import { SERVER_REPORT_HANDLERS } from "./server-reports";
 import { canViewReportCost, paginationSchema, sortSchema } from "./shared";
 
@@ -76,7 +77,10 @@ export const executeServerReport = createServerFn({ method: "POST" })
       const handler = SERVER_REPORT_HANDLERS[data.reportId];
       if (!handler) throw new Error("التقرير المطلوب غير معروف.");
       const supabase: any = context.supabase;
-      const canViewCost = await canViewReportCost(supabase, context.userId);
+      const [canViewCost, currencySymbol] = await Promise.all([
+        canViewReportCost(supabase, context.userId),
+        resolveCompanyCurrencySymbol(supabase),
+      ]);
       const key = reportCacheKey({
         userId: context.userId,
         reportId: data.reportId,
@@ -100,6 +104,7 @@ export const executeServerReport = createServerFn({ method: "POST" })
           uncostedLines: result.uncostedLines,
           openingRow: result.openingRow,
           closingRow: result.closingRow,
+          currencySymbol,
           meta: result.meta,
         }),
       );

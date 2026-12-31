@@ -31,7 +31,8 @@ import {
   paginationSchema,
   toNumber,
 } from "./shared";
-import { BASE_CURRENCY_SYMBOL, withReportResponse } from "./contract";
+import { withReportResponse } from "./contract";
+import { resolveCompanyCurrencySymbol } from "./currency";
 
 const inventoryRequestSchema = z.object({
   reportId: z.string().min(1),
@@ -620,7 +621,10 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
             }
           : ledger.metrics;
 
-      const canViewCost = await canViewReportCost(supabase, (context as any).userId);
+      const [canViewCost, currencySymbol] = await Promise.all([
+        canViewReportCost(supabase, (context as any).userId),
+        resolveCompanyCurrencySymbol(supabase),
+      ]);
 
       return applyCostVisibility(canViewCost, {
         reportId: data.reportId,
@@ -630,7 +634,7 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
         metrics: finalMetrics as unknown as Record<string, number | null>,
         meta: {
           appliedFilters: filters,
-          currencySymbol: BASE_CURRENCY_SYMBOL,
+          currencySymbol,
           page,
           pageSize,
           totalPages: Math.ceil(finalTotalCount / pageSize) || 1,

@@ -7,7 +7,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { resolveDateRangeBoundaries, round2 } from "../rules";
 import { applyCostVisibility } from "../cost-visibility";
 import { canViewReportCost, paginationSchema, searchTerm, sortSchema, toNumber } from "./shared";
-import { BASE_CURRENCY_SYMBOL, sortReportRows, withReportResponse } from "./contract";
+import { sortReportRows, withReportResponse } from "./contract";
+import { resolveCompanyCurrencySymbol } from "./currency";
 import { classificationGapCode } from "./calculations/classification-gaps";
 import { computeLowStockReport, computeSlowMovingReport } from "./inventory-health-reports";
 
@@ -74,6 +75,7 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
       const page = data.pagination?.page ?? 1;
       const pageSize = data.pagination?.pageSize ?? 50;
       const supabase: any = (context as any).supabase;
+      const currencySymbol = await resolveCompanyCurrencySymbol(supabase);
       const boundaries = resolveDateRangeBoundaries(filters.startDate, filters.endDate);
 
       if (data.source === "item_classification_gaps") {
@@ -101,7 +103,7 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
           },
           meta: {
             appliedFilters: filters,
-            currencySymbol: BASE_CURRENCY_SYMBOL,
+            currencySymbol,
             page,
             pageSize,
             totalPages: Math.ceil(totalRowCount / pageSize) || 1,
@@ -132,7 +134,7 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
         const meta: Record<string, any> = {
           ...result.meta,
           appliedFilters: filters,
-          currencySymbol: BASE_CURRENCY_SYMBOL,
+          currencySymbol,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,
@@ -207,7 +209,7 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
         },
         meta: {
           appliedFilters: filters,
-          currencySymbol: BASE_CURRENCY_SYMBOL,
+          currencySymbol,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,

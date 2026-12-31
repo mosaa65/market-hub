@@ -52,7 +52,8 @@ import {
   sortSchema,
   toNumber,
 } from "./shared";
-import { BASE_CURRENCY_SYMBOL, buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { resolveCompanyCurrencySymbol } from "./currency";
 
 const salesRequestSchema = z.object({
   reportId: z.string().min(1),
@@ -149,7 +150,11 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
       });
       const totalRowCount = pageResult.count ?? 0;
 
-      return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
+      const [canViewCost, currencySymbol] = await Promise.all([
+        canViewReportCost(supabase, (context as any).userId),
+        resolveCompanyCurrencySymbol(supabase),
+      ]);
+      return applyCostVisibility(canViewCost, {
         reportId: data.reportId,
         executedAt: new Date().toISOString(),
         totalRowCount,
@@ -164,7 +169,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
           costBasisNotice: salesCostBasis(totals),
           uncostedLines: totals.uncostedLines,
           uncostedNetSales: totals.uncostedNetSales,
-          currencySymbol: BASE_CURRENCY_SYMBOL,
+          currencySymbol,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,

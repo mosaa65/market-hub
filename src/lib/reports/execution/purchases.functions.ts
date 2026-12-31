@@ -16,7 +16,8 @@ import {
 } from "../line-economics";
 import { applyCostVisibility } from "../cost-visibility";
 import { canViewReportCost, fetchAllReportRows, paginationSchema, searchTerm, sortSchema } from "./shared";
-import { BASE_CURRENCY_SYMBOL, buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { resolveCompanyCurrencySymbol } from "./currency";
 import { aggregateRows } from "./aggregate";
 import { cachedReport, reportCacheKey } from "./cache";
 import { fetchRowsByIds, fetchRowsKeyset } from "./fetch";
@@ -86,7 +87,10 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
       const purchaseTotals = new PurchaseAccumulator();
       for (const row of metricsResult.data ?? []) purchaseTotals.addRow(row);
       const totalRowCount = pageResult.count ?? 0;
-      const canViewCost = await canViewReportCost(supabase, (context as any).userId);
+      const [canViewCost, currencySymbol] = await Promise.all([
+        canViewReportCost(supabase, (context as any).userId),
+        resolveCompanyCurrencySymbol(supabase),
+      ]);
       return applyCostVisibility(canViewCost, {
         reportId: data.reportId,
         executedAt: new Date().toISOString(),
@@ -108,7 +112,7 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
         },
         meta: {
           appliedFilters: filters,
-          currencySymbol: BASE_CURRENCY_SYMBOL,
+          currencySymbol,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,
@@ -141,10 +145,14 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       const result = await cachedReport(key, () =>
         computePurchasesGrouped(supabase, data.filters, dimensions, sortField, sortOrder),
       );
-      const canViewCost = await canViewReportCost(supabase, context.userId);
+      const [canViewCost, currencySymbol] = await Promise.all([
+        canViewReportCost(supabase, context.userId),
+        resolveCompanyCurrencySymbol(supabase),
+      ]);
       return applyCostVisibility(
         canViewCost,
         buildReportResponse({
+          currencySymbol,
           reportId: data.reportId,
           allRows: result.rows,
           metrics: result.metrics,
