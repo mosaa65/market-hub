@@ -173,6 +173,61 @@ const empty = renderThermalEscPos(
 );
 check("mapper handles empty line list", empty.blocks.length > 0);
 
+const mixedCurrency = renderThermalEscPos(
+  request({
+    doc: {
+      ...baseDoc,
+      currency: "$",
+      currencyCode: "USD",
+      baseCurrency: "ر.ي",
+      baseCurrencyCode: "YER",
+      exchangeRate: 530,
+      total: 10,
+      payments: [
+        {
+          method: "تحويل",
+          account: "بنك الأمل",
+          amount: 10,
+          currencyCode: "YER",
+          originalAmount: 530,
+          reference: "TRX-8801",
+        },
+      ],
+    },
+  }),
+);
+const mixedCurrencyText = mixedCurrency.blocks.map((block) => block.text).join("\n");
+check("ESC/POS names the configured base currency", mixedCurrencyText.includes("ريال يمني (YER)"));
+check(
+  "ESC/POS prints one foreign-currency payment even without multiple legs",
+  mixedCurrencyText.includes("تحويل - بنك الأمل"),
+);
+check(
+  "ESC/POS shows original and invoice-currency payment amounts",
+  mixedCurrencyText.includes("ر.ي 530") && mixedCurrencyText.includes("$ 10"),
+);
+check("ESC/POS prints the transfer reference", mixedCurrencyText.includes("مرجع: TRX-8801"));
+
+const missingRateEscPos = renderThermalEscPos(
+  request({
+    doc: {
+      ...baseDoc,
+      currency: "$",
+      currencyCode: "USD",
+      baseCurrency: "ر.ي",
+      baseCurrencyCode: "YER",
+      exchangeRate: undefined,
+    },
+  }),
+);
+check(
+  "ESC/POS discloses a missing exchange rate and names the base currency",
+  missingRateEscPos.blocks
+    .map((block) => block.text)
+    .join("\n")
+    .includes("سعر الصرف غير مسجل؛ لا يمكن حساب المعادل بـ ريال يمني (YER)"),
+);
+
 /* ───────────────────────── 3. Transport honesty ────────────────────────── */
 
 const transports = getPrintTransports();
