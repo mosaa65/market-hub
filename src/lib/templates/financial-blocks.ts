@@ -24,9 +24,17 @@ export function formatPrintRate(rate: number): string {
   );
 }
 
-/** «1 USD = ر.ي 2,650» — الرمز يسار الرقم كبقية المبالغ. */
-export function exchangeRateHtml(fromCode: string, rate: number, baseSymbol: string): string {
-  return `<span class="vx-money" dir="ltr" style="display:inline-flex;align-items:baseline;gap:.28em;direction:ltr;unicode-bidi:isolate;white-space:nowrap"><span>1 ${escapeHtml(fromCode)}</span><span>=</span><span style="font-size:.86em;opacity:.82">${escapeHtml(baseSymbol)}</span><span>${formatPrintRate(rate)}</span></span>`;
+/** «1 USD = ر.ي 2,650 (YER)» — الرمز يسار الرقم كبقية المبالغ. */
+export function exchangeRateHtml(
+  fromCode: string,
+  rate: number,
+  baseSymbol: string,
+  baseCode?: string,
+): string {
+  const baseCodeHtml = baseCode
+    ? `<span style="font-size:.78em;opacity:.76">(${escapeHtml(baseCode)})</span>`
+    : "";
+  return `<span class="vx-money" dir="ltr" style="display:inline-flex;align-items:baseline;gap:.28em;direction:ltr;unicode-bidi:isolate;white-space:nowrap"><span>1 ${escapeHtml(fromCode)}</span><span>=</span><span style="font-size:.86em;opacity:.82">${escapeHtml(baseSymbol)}</span><span>${formatPrintRate(rate)}</span>${baseCodeHtml}</span>`;
 }
 
 /**
@@ -64,14 +72,32 @@ export function renderCurrencyRows(
         ),
       );
     if (options?.includeEquivalent !== false && doc.total !== undefined) {
+      const baseName = currencyDisplayName(doc.baseCurrencyCode, rtl);
+      const baseLabel = doc.baseCurrencyCode
+        ? `${baseName} (${doc.baseCurrencyCode.toUpperCase()})`
+        : baseName || baseSymbol;
       parts.push(
         row(
-          rtl ? "المعادل بالعملة الأساسية" : "Base-currency equivalent",
+          rtl ? `المعادل بـ ${baseLabel}` : `Equivalent in ${baseLabel}`,
           formatMoney((Number(doc.total) || 0) * doc.exchangeRate, baseSymbol),
           "accent",
         ),
       );
     }
+  } else if (foreign && options?.includeEquivalent !== false) {
+    const baseName = currencyDisplayName(doc.baseCurrencyCode, rtl);
+    const baseLabel = doc.baseCurrencyCode
+      ? `${baseName} (${doc.baseCurrencyCode.toUpperCase()})`
+      : baseName || doc.baseCurrency || (rtl ? "العملة المحددة" : "configured currency");
+    parts.push(
+      row(
+        rtl ? "تنبيه" : "Warning",
+        rtl
+          ? `سعر الصرف غير مسجل؛ لا يمكن حساب المعادل بـ ${baseLabel}`
+          : `Exchange rate is missing; equivalent in ${baseLabel} cannot be calculated`,
+        "negative",
+      ),
+    );
   }
   return parts.join("");
 }
