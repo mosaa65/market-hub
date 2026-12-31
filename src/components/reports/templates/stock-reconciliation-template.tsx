@@ -1192,7 +1192,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 </table>
                 {filteredLineRows.length > 500 && (
                   <div className="border-t border-border bg-muted/30 px-3 py-2 text-center text-[11px] text-muted-foreground">
-                    يُعرض أول ٥٠٠ بند لتحسين سرعة العرض؛ استخدم التصفية أو التصدير للحصول على جميع
+                    يُعرض أول ٥٠٠ بند لتحسين سرعة العرض؛ استخدم التصفية أو الطباعة للحصول على جميع
                     البنود ({toSystemDigits(filteredLineRows.length)}).
                   </div>
                 )}
