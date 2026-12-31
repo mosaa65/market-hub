@@ -14,6 +14,46 @@ import {
 
 type VoucherKind = "RECEIPT" | "PAYMENT" | "OPENING";
 
+/**
+ * أثر السند على صافي رصيد الجهة (ما للمالك عند الجهة):
+ *   • الصرف يزيده: المالك أعطى الجهة مالًا (قرضًا أو سدادًا أو ردًّا).
+ *   • القبض ينقصه: المالك استلم من الجهة مالًا (تحصيلًا أو قرضًا أو أمانة).
+ *   • الافتتاحي حسب اتجاهه.
+ * يطابق تصنيفات السندات القديمة كلها، فلا يتغير رصيد أي سجل قائم.
+ * موجب = للمالك عند الجهة، سالب = للجهة عند المالك.
+ */
+export const PERSONAL_NET_SIGN_SQL = `CASE
+    WHEN voucher_type = 'PAYMENT' THEN amount
+    WHEN voucher_type = 'RECEIPT' THEN -amount
+    WHEN relation_type = 'OPENING_RECEIVABLE' THEN amount
+    WHEN relation_type = 'OPENING_PAYABLE' THEN -amount
+    ELSE 0 END`;
+
+/** سياق ظهور طريقة الدفع حسب نوع السند، بنفس سياقات سندات القبض والصرف المعتمدة. */
+export const PERSONAL_VOUCHER_PAYMENT_CONTEXT = {
+  RECEIPT: "customer_collection",
+  PAYMENT: "purchases",
+} as const;
+
+/** القيمة القديمة لعمود payment_method (للتوافق مع القراءات السابقة فقط). */
+export function legacyPersonalMethod(ledgerKind: string | null | undefined): "CASH" | "BANK" | "WALLET" | "OTHER" {
+  if (ledgerKind === "CASH") return "CASH";
+  if (ledgerKind === "BANK" || ledgerKind === "CARD") return "BANK";
+  if (ledgerKind === "WALLET") return "WALLET";
+  return "OTHER";
+}
+
+interface CatalogMethodRow {
+  id: string;
+  name_ar: string;
+  ledger_kind: string | null;
+  is_credit_term: boolean;
+  is_active: boolean;
+  enabled: boolean;
+  requires_reference: boolean;
+  effective_contexts: string[] | null;
+}
+
 @Injectable()
 export class PersonalLedgerService {
   constructor(
@@ -47,6 +87,41 @@ export class PersonalLedgerService {
     return `${prefix}-${period}-${String(Number(rows[0]?.sequence_value ?? 1)).padStart(4, "0")}`;
   }
 
+  /**
+   * طريقة الدفع من الكتالوج الموحّد (نفس مصدر سندات القبض والصرف): نشطة
+   * ومفعّلة لسياق السند وليست آجلة ولا مجزأة. لا تُقرأ صناديق المنشأة أو
+   * حساباتها، ولا يُنشأ أي قيد أو حركة خزينة.
+   */
+  private async resolvePaymentMethod(
+    tx: PoolClient,
+    paymentMethodId: string,
+    voucherType: "RECEIPT" | "PAYMENT",
+  ): Promise<CatalogMethodRow> {
+    const { rows } = await tx.query<CatalogMethodRow>(
+      `SELECT id, name_ar, ledger_kind, is_credit_term, is_active, enabled,
+              requires_reference, effective_contexts
+         FROM public.payment_method_catalog_view()
+        WHERE id = $1`,
+      [paymentMethodId],
+    );
+    const method = rows[0];
+    if (!method || !method.is_active || !method.enabled || method.id === "split") {
+      throw new BusinessRuleError("طريقة الدفع غير متاحة؛ اختر طريقة دفع نشطة");
+    }
+    if (method.is_credit_term || method.ledger_kind === "CREDIT") {
+      throw new BusinessRuleError("الدفع الآجل ليس وسيلة دفع فعلية في السند الشخصي");
+    }
+    const context = PERSONAL_VOUCHER_PAYMENT_CONTEXT[voucherType];
+    if (!(method.effective_contexts ?? []).includes(context)) {
+      throw new BusinessRuleError(
+        voucherType === "RECEIPT"
+          ? "طريقة الدفع غير مفعّلة لسندات القبض"
+          : "طريقة الدفع غير مفعّلة لسندات الصرف",
+      );
+    }
+    return method;
+  }
+
   async listParties(session: ServerSession) {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertOwner(tx, session);
@@ -59,27 +134,23 @@ export class PersonalLedgerService {
       );
       const balances = await tx.query(
         `SELECT party_id, currency_code,
-                COALESCE(SUM(CASE
-                  WHEN relation_type IN ('LOAN_GIVEN', 'OPENING_RECEIVABLE') THEN amount
-                  WHEN relation_type = 'REPAYMENT_RECEIVED' THEN -amount
-                  ELSE 0 END), 0) AS receivable,
-                COALESCE(SUM(CASE
-                  WHEN relation_type IN ('LOAN_RECEIVED', 'FUNDS_HELD', 'OPENING_PAYABLE') THEN amount
-                  WHEN relation_type IN ('REPAYMENT_PAID', 'FUNDS_RETURNED') THEN -amount
-                  ELSE 0 END), 0) AS payable,
+                COALESCE(SUM(${PERSONAL_NET_SIGN_SQL}), 0) AS net,
                 MAX(voucher_date) AS last_movement_date
            FROM public.personal_ledger_vouchers
           WHERE owner_user_id = $1::uuid AND status = 'POSTED'
-          GROUP BY party_id, currency_code`,
+          GROUP BY party_id, currency_code
+          ORDER BY currency_code`,
         [session.userId],
       );
       const byParty = new Map<string, Array<Record<string, unknown>>>();
       for (const row of balances.rows) {
         const list = byParty.get(String(row.party_id)) ?? [];
+        const net = Number(row.net ?? 0);
         list.push({
           currencyCode: String(row.currency_code),
-          receivable: Number(row.receivable ?? 0),
-          payable: Number(row.payable ?? 0),
+          net,
+          receivable: net > 0 ? net : 0,
+          payable: net < 0 ? -net : 0,
           lastMovementDate: row.last_movement_date,
         });
         byParty.set(String(row.party_id), list);
@@ -167,7 +238,8 @@ export class PersonalLedgerService {
       const { rows } = await tx.query(
         `SELECT v.id, v.party_id, p.name AS party_name, v.voucher_number,
                 v.voucher_type, v.relation_type, v.voucher_date, v.amount,
-                v.currency_code, v.payment_method, v.reference_no, v.description,
+                v.currency_code, v.payment_method, v.payment_method_id,
+                v.payment_method_name, v.reference_no, v.description,
                 v.notes, v.status, v.reversal_reason, v.created_at
            FROM public.personal_ledger_vouchers v
            JOIN public.personal_ledger_parties p
@@ -213,42 +285,19 @@ export class PersonalLedgerService {
       if (!party) throw new NotFoundError("personal_ledger_party", input.partyId);
       if (!party.is_active) throw new BusinessRuleError("هذا الطرف موقوف؛ فعّله قبل تسجيل حركة جديدة");
 
-      if (["REPAYMENT_RECEIVED", "REPAYMENT_PAID", "FUNDS_RETURNED"].includes(input.relationType)) {
-        const { rows: balanceRows } = await tx.query(
-          `SELECT COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_GIVEN', 'OPENING_RECEIVABLE') THEN amount
-                    WHEN relation_type = 'REPAYMENT_RECEIVED' THEN -amount
-                    ELSE 0 END), 0) AS receivable,
-                  COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_RECEIVED', 'FUNDS_HELD', 'OPENING_PAYABLE') THEN amount
-                    WHEN relation_type IN ('REPAYMENT_PAID', 'FUNDS_RETURNED') THEN -amount
-                    ELSE 0 END), 0) AS payable
-             FROM public.personal_ledger_vouchers
-            WHERE owner_user_id = $1::uuid AND party_id = $2::uuid
-              AND currency_code = $3 AND status = 'POSTED'`,
-          [session.userId, input.partyId, input.currencyCode],
-        );
-        const current = Number(
-          input.relationType === "REPAYMENT_RECEIVED"
-            ? balanceRows[0]?.receivable ?? 0
-            : balanceRows[0]?.payable ?? 0,
-        );
-        if (input.amount > current + 0.00005) {
-          throw new BusinessRuleError(
-            input.relationType === "REPAYMENT_RECEIVED"
-              ? "مبلغ التحصيل أكبر من الرصيد المستحق لك على هذا الشخص"
-              : "مبلغ السداد أكبر من الرصيد المستحق لهذا الشخص",
-          );
-        }
+      const method = await this.resolvePaymentMethod(tx, input.paymentMethodId, input.voucherType);
+      const referenceNo = input.referenceNo?.trim() || null;
+      if (method.requires_reference && !referenceNo) {
+        throw new BusinessRuleError(`طريقة الدفع «${method.name_ar}» تتطلب رقمًا مرجعيًا`);
       }
 
       const voucherNumber = await this.nextNumber(tx, session.userId, input.voucherType, input.voucherDate);
       const { rows } = await tx.query(
         `INSERT INTO public.personal_ledger_vouchers
            (owner_user_id, party_id, voucher_number, voucher_type, relation_type,
-            voucher_date, amount, currency_code, payment_method, reference_no,
-            description, notes, request_key)
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12, $13::uuid)
+            voucher_date, amount, currency_code, payment_method, payment_method_id,
+            payment_method_name, reference_no, description, notes, request_key)
+         VALUES ($1::uuid, $2::uuid, $3, $4, NULL, $5::date, $6, $7, $8, $9, $10, $11, $12, $13, $14::uuid)
          ON CONFLICT (owner_user_id, request_key) DO NOTHING
          RETURNING id`,
         [
@@ -256,12 +305,13 @@ export class PersonalLedgerService {
           input.partyId,
           voucherNumber,
           input.voucherType,
-          input.relationType,
           input.voucherDate,
           input.amount,
           input.currencyCode,
-          input.paymentMethod,
-          input.referenceNo ?? null,
+          legacyPersonalMethod(method.ledger_kind),
+          method.id,
+          method.name_ar,
+          referenceNo,
           input.description,
           input.notes ?? null,
           input.requestKey,
@@ -286,7 +336,7 @@ export class PersonalLedgerService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertOwner(tx, session);
       const { rows } = await tx.query(
-        `SELECT id, party_id, voucher_number, status, relation_type, amount, currency_code
+        `SELECT id, party_id, voucher_number, status
            FROM public.personal_ledger_vouchers
           WHERE owner_user_id = $1::uuid AND id = $2::uuid FOR UPDATE`,
         [session.userId, input.voucherId],
@@ -299,31 +349,6 @@ export class PersonalLedgerService {
           WHERE owner_user_id = $1::uuid AND id = $2::uuid FOR UPDATE`,
         [session.userId, voucher.party_id],
       );
-      if (["LOAN_GIVEN", "OPENING_RECEIVABLE", "LOAN_RECEIVED", "FUNDS_HELD", "OPENING_PAYABLE"].includes(voucher.relation_type)) {
-        const receivableSide = ["LOAN_GIVEN", "OPENING_RECEIVABLE"].includes(voucher.relation_type);
-        const { rows: balanceRows } = await tx.query(
-          `SELECT COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_GIVEN', 'OPENING_RECEIVABLE') THEN amount
-                    WHEN relation_type = 'REPAYMENT_RECEIVED' THEN -amount
-                    ELSE 0 END), 0) AS receivable,
-                  COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_RECEIVED', 'FUNDS_HELD', 'OPENING_PAYABLE') THEN amount
-                    WHEN relation_type IN ('REPAYMENT_PAID', 'FUNDS_RETURNED') THEN -amount
-                    ELSE 0 END), 0) AS payable
-             FROM public.personal_ledger_vouchers
-            WHERE owner_user_id = $1::uuid AND party_id = $2::uuid
-              AND currency_code = $3 AND status = 'POSTED'`,
-          [session.userId, voucher.party_id, voucher.currency_code],
-        );
-        const current = Number(receivableSide ? balanceRows[0]?.receivable ?? 0 : balanceRows[0]?.payable ?? 0);
-        if (current - Number(voucher.amount) < -0.00005) {
-          throw new BusinessRuleError(
-            receivableSide
-              ? "لا يمكن عكس أصل الدين لأن هناك تحصيلات مسجلة عليه؛ اعكس التحصيلات المرتبطة أولًا"
-              : "لا يمكن عكس أصل المبلغ المستحق لأن هناك سدادًا أو ردًا مسجلًا عليه؛ اعكس حركات التسوية أولًا",
-          );
-        }
-      }
       await tx.query(
         `UPDATE public.personal_ledger_vouchers
             SET status = 'REVERSED', reversed_at = now(), reversed_by = $3::uuid,

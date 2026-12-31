@@ -46,28 +46,28 @@ export const listPersonalVouchersSchema = z.object({
 
 export class ListPersonalVouchersDto extends createZodDto(listPersonalVouchersSchema) {}
 
-export const createPersonalVoucherSchema = z
-  .object({
-    partyId: z.string().uuid(),
-    voucherType: z.enum(["RECEIPT", "PAYMENT"]),
-    relationType: z.enum(["LOAN_GIVEN", "LOAN_RECEIVED", "FUNDS_HELD", "REPAYMENT_RECEIVED", "REPAYMENT_PAID", "FUNDS_RETURNED"]),
-    voucherDate: dateKey,
-    amount: z.number().positive(),
-    currencyCode,
-    paymentMethod: z.enum(["CASH", "BANK", "WALLET", "OTHER"]),
-    referenceNo: z.string().trim().max(100).nullable().optional(),
-    description: z.string().trim().max(500).default(""),
-    notes: z.string().trim().max(2000).nullable().optional(),
-    requestKey: z.string().uuid(),
-  })
-  .refine(
-    (value) =>
-      (value.voucherType === "RECEIPT" &&
-        ["LOAN_RECEIVED", "FUNDS_HELD", "REPAYMENT_RECEIVED"].includes(value.relationType)) ||
-      (value.voucherType === "PAYMENT" &&
-        ["LOAN_GIVEN", "REPAYMENT_PAID", "FUNDS_RETURNED"].includes(value.relationType)),
-    { message: "نوع العلاقة لا يطابق نوع السند", path: ["relationType"] },
-  );
+/**
+ * سند قبض/صرف شخصي. نوع العملية يحدده السند نفسه؛ لا يُطلب تصنيف
+ * «طبيعة الحركة». طريقة الدفع معرّف من كتالوج طرق الدفع الموحّد
+ * (public.payment_methods) ولا تختار صندوقًا أو حسابًا للمنشأة.
+ */
+export const createPersonalVoucherSchema = z.object({
+  partyId: z.string().uuid(),
+  voucherType: z.enum(["RECEIPT", "PAYMENT"]),
+  voucherDate: dateKey,
+  amount: z.number().positive(),
+  currencyCode,
+  paymentMethodId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .transform((value) => value.toLowerCase()),
+  referenceNo: z.string().trim().max(100).nullable().optional(),
+  description: z.string().trim().max(500).default(""),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  requestKey: z.string().uuid(),
+});
 
 export class CreatePersonalVoucherDto extends createZodDto(createPersonalVoucherSchema) {}
 
