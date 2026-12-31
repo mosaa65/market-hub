@@ -1,6 +1,6 @@
 import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import {
   BarChart,
@@ -27,6 +27,7 @@ import { ReportLayout } from "../shared/report-layout";
 import { ReportKpiSection } from "../shared/report-kpi-cards";
 import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
+import { loadAllReportPages } from "@/lib/reports/load-all-pages";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { Button } from "@/components/ui/button";
@@ -161,6 +162,15 @@ export function ChartReportTemplate({
     [definition, rows, metrics, filters, currencySymbol],
   );
 
+  const loadFullExportPayload = useCallback(async (): Promise<ReportExportPayload> => {
+    const full = await loadAllReportPages((pagination) =>
+      isPurchases
+        ? executePurchasesGroupedReport({ data: { ...request, pagination, groupBy: purchaseGroupBy } })
+        : executeSalesGroupedReport({ data: { ...request, pagination, groupBy } }),
+    );
+    return { ...exportPayload, rows: full.rows, metrics: full.metrics || metrics };
+  }, [isPurchases, request, purchaseGroupBy, groupBy, exportPayload, metrics]);
+
   return (
     <ReportLayout
       definition={definition}
@@ -169,6 +179,7 @@ export function ChartReportTemplate({
       uncostedLines={metrics.uncostedLines ?? undefined}
       kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
       exportPayload={exportPayload}
+      loadFullExportPayload={loadFullExportPayload}
       toolbar={{
         filterSet: isPurchases ? "purchases" : "sales",
         showSearch: false,

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import type {
   ReportColumnDefinition,
@@ -18,6 +18,7 @@ import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge";
 import { defaultVisibility } from "@/lib/records/column-registry";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
+import { loadAllReportPages } from "@/lib/reports/load-all-pages";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import {
@@ -164,6 +165,31 @@ export function GroupedRankingTemplate({
     [definition, rows, metrics, filters, currencySymbol, visibleColumns],
   );
 
+  const loadFullExportPayload = useCallback(async (): Promise<ReportExportPayload> => {
+    const full = await loadAllReportPages((pagination) =>
+      isPurchasesReport(definition)
+        ? executePurchasesGroupedReport({
+            data: {
+              ...request,
+              pagination,
+              dimensions: request.dimensions as Array<
+                "supplier" | "product" | "warehouse" | "payment_method"
+              >,
+            },
+          })
+        : executeSalesGroupedReport({
+            data: {
+              ...request,
+              pagination,
+              dimensions: request.dimensions as Array<
+                "product" | "customer" | "branch" | "warehouse" | "payment_method"
+              >,
+            },
+          }),
+    );
+    return { ...exportPayload, rows: full.rows, metrics: full.metrics || metrics };
+  }, [definition, request, exportPayload, metrics]);
+
   return (
     <ReportLayout
       definition={definition}
@@ -172,6 +198,7 @@ export function GroupedRankingTemplate({
       uncostedLines={metrics.uncostedLines ?? undefined}
       kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
       exportPayload={exportPayload}
+      loadFullExportPayload={loadFullExportPayload}
       toolbar={{
         filterSet:
           definition.id === "rep-sales-customer"
