@@ -155,6 +155,8 @@ export interface StatementEntity {
   creditLimit: number | null;
   /** الرصيد المخزَّن (cache) للمقارنة والتحقق */
   cachedBalance: number | null;
+  /** تصنيف الوعاء النقدي لكشوفات الخزينة لتخصيص تسميات الرصيد السالب والاتجاه */
+  treasuryKind?: "cashbox" | "bank" | "wallet" | "all" | "unassigned";
 }
 
 /** طلب إنشاء كشف */
