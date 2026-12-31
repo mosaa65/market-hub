@@ -1414,11 +1414,11 @@ export const nestApi = {
     createVoucher: (dto: {
       partyId: string;
       voucherType: "RECEIPT" | "PAYMENT";
-      relationType: "LOAN_GIVEN" | "LOAN_RECEIVED" | "FUNDS_HELD" | "REPAYMENT_RECEIVED" | "REPAYMENT_PAID" | "FUNDS_RETURNED";
       voucherDate: string;
       amount: number;
       currencyCode: string;
-      paymentMethod: "CASH" | "BANK" | "WALLET" | "OTHER";
+      /** معرّف من كتالوج طرق الدفع الموحّد؛ لا يحدد صندوقًا أو حسابًا للمنشأة. */
+      paymentMethodId: string;
       referenceNo?: string | null;
       description?: string;
       notes?: string | null;

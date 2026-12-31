@@ -20,10 +20,46 @@ type Method = {
 };
 
 const METHODS: Record<string, Method> = {
-  cash: { id: "cash", name_ar: "نقدًا", ledger_kind: "CASH", is_credit_term: false, is_active: true, enabled: true, requires_reference: false, effective_contexts: ["customer_collection", "purchases"] },
-  bank_transfer: { id: "bank_transfer", name_ar: "حوالة بنكية", ledger_kind: "BANK", is_credit_term: false, is_active: true, enabled: true, requires_reference: true, effective_contexts: ["customer_collection", "purchases"] },
-  credit: { id: "credit", name_ar: "آجل", ledger_kind: "CREDIT", is_credit_term: true, is_active: true, enabled: true, requires_reference: false, effective_contexts: ["customer_collection", "purchases"] },
-  pos_only: { id: "pos_only", name_ar: "شبكة", ledger_kind: "CARD", is_credit_term: false, is_active: true, enabled: true, requires_reference: false, effective_contexts: ["pos"] },
+  cash: {
+    id: "cash",
+    name_ar: "نقدًا",
+    ledger_kind: "CASH",
+    is_credit_term: false,
+    is_active: true,
+    enabled: true,
+    requires_reference: false,
+    effective_contexts: ["customer_collection", "purchases"],
+  },
+  bank_transfer: {
+    id: "bank_transfer",
+    name_ar: "حوالة بنكية",
+    ledger_kind: "BANK",
+    is_credit_term: false,
+    is_active: true,
+    enabled: true,
+    requires_reference: true,
+    effective_contexts: ["customer_collection", "purchases"],
+  },
+  credit: {
+    id: "credit",
+    name_ar: "آجل",
+    ledger_kind: "CREDIT",
+    is_credit_term: true,
+    is_active: true,
+    enabled: true,
+    requires_reference: false,
+    effective_contexts: ["customer_collection", "purchases"],
+  },
+  pos_only: {
+    id: "pos_only",
+    name_ar: "شبكة",
+    ledger_kind: "CARD",
+    is_credit_term: false,
+    is_active: true,
+    enabled: true,
+    requires_reference: false,
+    effective_contexts: ["pos"],
+  },
 };
 
 function harness(opts: { isOwner?: boolean; partyActive?: boolean } = {}) {
@@ -31,7 +67,8 @@ function harness(opts: { isOwner?: boolean; partyActive?: boolean } = {}) {
   const tx = {
     query: async (sql: string, params: unknown[] = []) => {
       queries.push({ sql, params });
-      if (sql.includes("personal_ledger_vouchers") && sql.includes("request_key = $2")) return { rows: [] };
+      if (sql.includes("personal_ledger_vouchers") && sql.includes("request_key = $2"))
+        return { rows: [] };
       if (sql.includes("FROM public.personal_ledger_parties")) {
         return { rows: [{ id: PARTY, is_active: opts.partyActive ?? true }] };
       }
@@ -40,7 +77,8 @@ function harness(opts: { isOwner?: boolean; partyActive?: boolean } = {}) {
         return { rows: m ? [m] : [] };
       }
       if (sql.includes("personal_ledger_number_counters")) return { rows: [{ sequence_value: 7 }] };
-      if (sql.includes("INSERT INTO public.personal_ledger_vouchers")) return { rows: [{ id: "v-1" }] };
+      if (sql.includes("INSERT INTO public.personal_ledger_vouchers"))
+        return { rows: [{ id: "v-1" }] };
       return { rows: [] };
     },
   };
@@ -73,15 +111,26 @@ test("receipt is saved without a classification, with the catalog method snapsho
   const { service, queries } = harness();
   const result = await service.createVoucher(session, baseInput());
   assert.equal(result.voucherNumber, "PLR-202612-0007");
-  const insert = queries.find((q) => q.sql.includes("INSERT INTO public.personal_ledger_vouchers"))!;
+  const insert = queries.find((q) =>
+    q.sql.includes("INSERT INTO public.personal_ledger_vouchers"),
+  )!;
   assert.match(insert.sql, /\$4, NULL, \$5::date/);
-  assert.deepEqual(insert.params.slice(3, 10), ["RECEIPT", "2026-12-30", 250, "YER", "CASH", "cash", "نقدًا"]);
+  assert.deepEqual(insert.params.slice(3, 10), [
+    "RECEIPT",
+    "2026-12-30",
+    250,
+    "YER",
+    "CASH",
+    "cash",
+    "نقدًا",
+  ]);
 });
 
 test("voucher never touches company cashboxes, ledger, customers or suppliers", async () => {
   const { service, queries } = harness();
   await service.createVoucher(session, baseInput({ voucherType: "PAYMENT" }));
-  const forbidden = /cashbox|bank_accounts|journal|customer_payments|supplier_payments|customers|suppliers|treasury|owner_drawings/i;
+  const forbidden =
+    /cashbox|bank_accounts|journal|customer_payments|supplier_payments|customers|suppliers|treasury|owner_drawings/i;
   for (const q of queries) assert.doesNotMatch(q.sql, forbidden, q.sql);
 });
 
@@ -92,20 +141,40 @@ test("a non-owner is refused", async () => {
 
 test("credit terms and methods not enabled for the voucher context are refused", async () => {
   const { service } = harness();
-  await assert.rejects(service.createVoucher(session, baseInput({ paymentMethodId: "credit" })), /الآجل/);
-  await assert.rejects(service.createVoucher(session, baseInput({ paymentMethodId: "pos_only" })), /غير مفعّلة لسندات القبض/);
   await assert.rejects(
-    service.createVoucher(session, baseInput({ voucherType: "PAYMENT", paymentMethodId: "pos_only" })),
+    service.createVoucher(session, baseInput({ paymentMethodId: "credit" })),
+    /الآجل/,
+  );
+  await assert.rejects(
+    service.createVoucher(session, baseInput({ paymentMethodId: "pos_only" })),
+    /غير مفعّلة لسندات القبض/,
+  );
+  await assert.rejects(
+    service.createVoucher(
+      session,
+      baseInput({ voucherType: "PAYMENT", paymentMethodId: "pos_only" }),
+    ),
     /غير مفعّلة لسندات الصرف/,
   );
-  await assert.rejects(service.createVoucher(session, baseInput({ paymentMethodId: "missing" })), /غير متاحة/);
+  await assert.rejects(
+    service.createVoucher(session, baseInput({ paymentMethodId: "missing" })),
+    /غير متاحة/,
+  );
 });
 
 test("a method that requires a reference needs one", async () => {
   const { service, queries } = harness();
-  await assert.rejects(service.createVoucher(session, baseInput({ paymentMethodId: "bank_transfer" })), /رقمًا مرجعيًا/);
-  await service.createVoucher(session, baseInput({ paymentMethodId: "bank_transfer", referenceNo: " TRX-9 " }));
-  const insert = queries.find((q) => q.sql.includes("INSERT INTO public.personal_ledger_vouchers"))!;
+  await assert.rejects(
+    service.createVoucher(session, baseInput({ paymentMethodId: "bank_transfer" })),
+    /رقمًا مرجعيًا/,
+  );
+  await service.createVoucher(
+    session,
+    baseInput({ paymentMethodId: "bank_transfer", referenceNo: " TRX-9 " }),
+  );
+  const insert = queries.find((q) =>
+    q.sql.includes("INSERT INTO public.personal_ledger_vouchers"),
+  )!;
   assert.equal(insert.params[7], "BANK");
   assert.equal(insert.params[10], "TRX-9");
 });

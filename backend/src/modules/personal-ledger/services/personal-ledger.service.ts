@@ -2,7 +2,11 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  NotFoundError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import {
   CreatePersonalPartyInput,
@@ -36,7 +40,9 @@ export const PERSONAL_VOUCHER_PAYMENT_CONTEXT = {
 } as const;
 
 /** القيمة القديمة لعمود payment_method (للتوافق مع القراءات السابقة فقط). */
-export function legacyPersonalMethod(ledgerKind: string | null | undefined): "CASH" | "BANK" | "WALLET" | "OTHER" {
+export function legacyPersonalMethod(
+  ledgerKind: string | null | undefined,
+): "CASH" | "BANK" | "WALLET" | "OTHER" {
   if (ledgerKind === "CASH") return "CASH";
   if (ledgerKind === "BANK" || ledgerKind === "CARD") return "BANK";
   if (ledgerKind === "WALLET") return "WALLET";
@@ -225,7 +231,14 @@ export class PersonalLedgerService {
             SET name = $3, phone = $4, notes = $5, is_active = $6, updated_at = now()
           WHERE owner_user_id = $1::uuid AND id = $2::uuid
           RETURNING id`,
-        [session.userId, input.partyId, input.name, input.phone ?? null, input.notes ?? null, input.isActive],
+        [
+          session.userId,
+          input.partyId,
+          input.name,
+          input.phone ?? null,
+          input.notes ?? null,
+          input.isActive,
+        ],
       );
       if (!rows[0]) throw new NotFoundError("personal_ledger_party", input.partyId);
       return { partyId: input.partyId };
@@ -273,7 +286,11 @@ export class PersonalLedgerService {
         [session.userId, input.requestKey],
       );
       if (existing[0]) {
-        return { voucherId: existing[0].id, voucherNumber: existing[0].voucher_number, duplicate: true };
+        return {
+          voucherId: existing[0].id,
+          voucherNumber: existing[0].voucher_number,
+          duplicate: true,
+        };
       }
 
       const { rows: partyRows } = await tx.query(
@@ -283,7 +300,8 @@ export class PersonalLedgerService {
       );
       const party = partyRows[0];
       if (!party) throw new NotFoundError("personal_ledger_party", input.partyId);
-      if (!party.is_active) throw new BusinessRuleError("هذا الطرف موقوف؛ فعّله قبل تسجيل حركة جديدة");
+      if (!party.is_active)
+        throw new BusinessRuleError("هذا الطرف موقوف؛ فعّله قبل تسجيل حركة جديدة");
 
       const method = await this.resolvePaymentMethod(tx, input.paymentMethodId, input.voucherType);
       const referenceNo = input.referenceNo?.trim() || null;
@@ -291,7 +309,12 @@ export class PersonalLedgerService {
         throw new BusinessRuleError(`طريقة الدفع «${method.name_ar}» تتطلب رقمًا مرجعيًا`);
       }
 
-      const voucherNumber = await this.nextNumber(tx, session.userId, input.voucherType, input.voucherDate);
+      const voucherNumber = await this.nextNumber(
+        tx,
+        session.userId,
+        input.voucherType,
+        input.voucherDate,
+      );
       const { rows } = await tx.query(
         `INSERT INTO public.personal_ledger_vouchers
            (owner_user_id, party_id, voucher_number, voucher_type, relation_type,
@@ -324,7 +347,11 @@ export class PersonalLedgerService {
           [session.userId, input.requestKey],
         );
         if (duplicateRows[0]) {
-          return { voucherId: duplicateRows[0].id, voucherNumber: duplicateRows[0].voucher_number, duplicate: true };
+          return {
+            voucherId: duplicateRows[0].id,
+            voucherNumber: duplicateRows[0].voucher_number,
+            duplicate: true,
+          };
         }
         throw new BusinessRuleError("تعذر حفظ السند الشخصي");
       }
