@@ -1,13 +1,26 @@
 /**
- * تسجيل سحب للمالك — بنفس تخطيط شاشة إنشاء المصروف.
+ * تسجيل سحب للمالك — بنفس لغة وتجربة شاشات إنشاء المبيعات والمشتريات والمصروفات والقيود الافتتاحية:
  *
- * محاسبيًا: من حـ/ مسحوبات المالك (32xx) إلى حـ/ الصندوق أو البنك.
- * الغرض (سكن، تعليم، مصروف البيت…) تصنيف تحليلي يُحفظ مع السند، وليس حساب مصروف،
- * فلا تتأثر قائمة الدخل بالسحوبات الشخصية.
+ * - السلة (لوحة القرار) على يمين الشاشة وممدودة بالكامل ارتفاعًا مع التاريخ وطرق الدفع
+ *   والملاحظات ومعاينة القيد وبطاقة الإجمالي وزر الحفظ المثبّت بالأسفل.
+ * - منطقة العمل تضم حقل بحث فوري لأغراض السحب بأيقونات وألوان مميزة، وبعد الاختيار
+ *   يظهر الغرض كبند مستقل داخل جدول البنود مع حقل مبلغ مدمج وبيان اختياري.
+ * - محاسبيًا: من حـ/ مسحوبات المالك (32xx) إلى حـ/ الصندوق أو البنك (الغرض تحليلي فقط).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, CheckCircle2, HandCoins, Loader2, ScrollText } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  HandCoins,
+  Landmark,
+  Loader2,
+  ReceiptText,
+  ScrollText,
+  StickyNote,
+} from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
@@ -17,16 +30,23 @@ import { cn } from "@/lib/utils";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
-import { AmountInput } from "@/components/ui/amount-input";
-import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
+import { PosLabeledField } from "@/components/commerce/pos-labeled-field";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { settlementSubmitClass } from "@/components/commerce/invoice-settlement-card";
 import { useDrawingsAccounts, useOwnerDrawingMutations } from "@/hooks/use-owner-drawings";
 import {
-  OWNER_DRAWING_PURPOSES,
   OWNER_DRAWING_PURPOSE_META,
   type OwnerDrawingPurpose,
 } from "@/lib/owner-drawings/purposes";
-import { OwnerDrawingPurposeIcon } from "./owner-drawing-purpose-icon";
+import {
+  OwnerDrawingPurposeAvatar,
+  purposeVisual,
+} from "@/components/owner-drawings/owner-drawing-purpose-icon";
+import { OwnerDrawingPurposeFinder } from "@/components/owner-drawings/owner-drawing-purpose-finder";
+import {
+  OwnerDrawingLineGrid,
+  type DrawingFocusRequest,
+} from "@/components/owner-drawings/owner-drawing-line-grid";
 
 const stepLabel =
   "flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground";
@@ -36,17 +56,6 @@ function StepBadge({ n }: { n: string }) {
     <span className="grid size-4 place-items-center rounded-full bg-primary/10 font-mono text-[9px] text-primary">
       {n}
     </span>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="rounded-2xl border border-border/80 bg-card shadow-sm">
-      <div className="border-b border-border/60 px-3 py-2">
-        <h2 className="text-sm font-bold text-foreground">{title}</h2>
-      </div>
-      <div className="p-2.5">{children}</div>
-    </div>
   );
 }
 
@@ -62,23 +71,24 @@ export function OwnerDrawingCreatePage() {
   const ar = lang === "ar";
   const navigate = useNavigate();
   const scopeRef = useFormNavigationScope<HTMLDivElement>();
+  const finderRef = useRef<HTMLInputElement | null>(null);
 
   const accountsQuery = useDrawingsAccounts();
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
   const { create } = useOwnerDrawingMutations();
 
   const [drawingDate, setDrawingDate] = useState(todayKey());
+  const [selectedPurpose, setSelectedPurpose] = useState<OwnerDrawingPurpose | null>(null);
   const [amount, setAmount] = useState<number | null>(null);
-  const [purpose, setPurpose] = useState<OwnerDrawingPurpose>("HOUSEHOLD");
   const [accountId, setAccountId] = useState("");
   const [description, setDescription] = useState("");
-  const [beneficiary, setBeneficiary] = useState("");
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
     method: "cash",
     paymentMethodId: "cash",
   });
+  const [focusRequest, setFocusRequest] = useState<DrawingFocusRequest | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const requestKey = useRef(crypto.randomUUID());
 
@@ -88,9 +98,45 @@ export function OwnerDrawingCreatePage() {
     setAccountId((accounts.find((a) => a.code === "3211") ?? accounts[0]).id);
   }, [accounts, accountId]);
 
+  const focusFinder = useCallback(() => {
+    requestAnimationFrame(() => finderRef.current?.focus());
+  }, []);
+
+  const focusPayment = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el =
+        scopeRef.current?.querySelector<HTMLElement>(
+          "[data-drawing-payment] button, [data-drawing-payment] [role='combobox']",
+        ) ?? scopeRef.current?.querySelector<HTMLElement>("[data-drawing-submit]");
+      el?.focus();
+    });
+  }, [scopeRef]);
+
+  // تركيز حقل البحث تلقائيًا على الشاشات الكبيرة فقط كي لا يقفز الكيبورد على الجوال.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.matchMedia("(min-width: 1024px)").matches) return;
+    const handle = window.setTimeout(focusFinder, 140);
+    return () => window.clearTimeout(handle);
+  }, [focusFinder]);
+
+  const handleSelectPurpose = useCallback((purpose: OwnerDrawingPurpose) => {
+    setSelectedPurpose(purpose);
+    setFocusRequest({ field: "amount", nonce: Date.now() });
+  }, []);
+
+  const handleRemoveLine = useCallback(() => {
+    setSelectedPurpose(null);
+    setDescription("");
+    setShowErrors(false);
+    focusFinder();
+  }, [focusFinder]);
+
   const account = accounts.find((a) => a.id === accountId) ?? null;
   const value = amount ?? 0;
-  const effectiveDescription = description.trim() || autoDescription(purpose, ar);
+  const effectiveDescription = selectedPurpose
+    ? description.trim() || autoDescription(selectedPurpose, ar)
+    : "";
   const vesselLabel =
     settlement.cashboxName ||
     settlement.bankAccountName ||
@@ -98,10 +144,18 @@ export function OwnerDrawingCreatePage() {
 
   const errors = useMemo(() => {
     const e: Record<string, string> = {};
-    if (!(value > 0)) e.amount = ar ? "أدخل مبلغ السحب" : "Enter an amount";
-    if (!effectiveDescription)
-      e.description = ar ? "اكتب بيان السحب عند اختيار «أخرى»" : "Enter a description for “Other”";
-    if (!accountId)
+    if (!selectedPurpose) {
+      e.purpose = ar ? "اختر غرض السحب من البحث أو القائمة" : "Select a drawing purpose";
+    }
+    if (!(value > 0)) {
+      e.amount = ar ? "أدخل مبلغ السحب" : "Enter an amount";
+    }
+    if (selectedPurpose && !effectiveDescription) {
+      e.description = ar
+        ? "اكتب بيان السحب عند اختيار «أخرى»"
+        : 'Enter a description for "Other"';
+    }
+    if (!accountId) {
       e.account = accountsQuery.isLoading
         ? ar
           ? "جارٍ تحميل حساب المسحوبات…"
@@ -109,28 +163,41 @@ export function OwnerDrawingCreatePage() {
         : ar
           ? "لا يوجد حساب مسحوبات (3211) في شجرة الحسابات"
           : "No drawings account (3211) in the chart of accounts";
-    // بدون اختيار صندوق أو بنك يُصرف من الصندوق الافتراضي، كبقية الشاشات.
-    if (settlement.method === "cheque" || settlement.method === "credit")
+    }
+    if (settlement.method === "cheque" || settlement.method === "credit") {
       e.vessel = ar ? "المسحوبات تُصرف نقدًا أو من بنك" : "Pay from cash or bank";
+    }
     return e;
-  }, [value, accountId, accountsQuery.isLoading, effectiveDescription, settlement, ar]);
-  const err = (k: string) => (showErrors ? errors[k] : undefined);
+  }, [
+    selectedPurpose,
+    value,
+    effectiveDescription,
+    accountId,
+    accountsQuery.isLoading,
+    settlement.method,
+    ar,
+  ]);
 
-  const submit = async () => {
+  const firstError = showErrors ? Object.values(errors)[0] ?? null : null;
+  const canSubmit = Boolean(selectedPurpose) && !create.isPending;
+
+  const submit = useCallback(async () => {
+    if (create.isPending) return;
     setShowErrors(true);
     const first = Object.values(errors)[0];
-    if (first) {
-      toast.error(first);
+    if (first || !selectedPurpose) {
+      toast.error(first ?? (ar ? "اختر غرض السحب أولًا" : "Select a purpose first"));
+      if (!selectedPurpose) focusFinder();
       return;
     }
     try {
       const res = await create.mutateAsync({
         drawingDate,
         amount: value,
-        purpose,
+        purpose: selectedPurpose,
         ownerAccountId: accountId,
         description: effectiveDescription,
-        beneficiaryName: beneficiary.trim() || null,
+        beneficiaryName: null,
         referenceNo: settlement.reference || null,
         notes: notes.trim() || null,
         cashboxId: settlement.bankAccountId ? null : settlement.cashboxId || null,
@@ -161,18 +228,62 @@ export function OwnerDrawingCreatePage() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
-  };
+  }, [
+    create,
+    errors,
+    selectedPurpose,
+    ar,
+    focusFinder,
+    drawingDate,
+    value,
+    accountId,
+    effectiveDescription,
+    settlement,
+    notes,
+    paymentMethod,
+    vesselLabel,
+    navigate,
+  ]);
+
+  /* ─── اختصارات لوحة المفاتيح العامة ─── */
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const removeRef = useRef(handleRemoveLine);
+  removeRef.current = handleRemoveLine;
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault();
-        void submit();
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        void submitRef.current();
+        return;
+      }
+      if (event.key === "F2") {
+        event.preventDefault();
+        focusFinder();
+        return;
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey) {
+        const key = event.key.toLowerCase();
+        if (key === "n" || key === "ى" || event.code === "KeyN") {
+          event.preventDefault();
+          focusFinder();
+          return;
+        }
+        if (event.key === "Delete" || event.key === "Backspace") {
+          if ((document.activeElement as HTMLElement | null)?.closest("[data-drawing-line-grid]")) {
+            event.preventDefault();
+            removeRef.current();
+          }
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [focusFinder]);
+
+  const selectedMeta = selectedPurpose ? OWNER_DRAWING_PURPOSE_META[selectedPurpose] : null;
+  const selectedVisual = selectedPurpose ? purposeVisual(selectedPurpose) : null;
 
   return (
     <div
@@ -181,121 +292,23 @@ export function OwnerDrawingCreatePage() {
       dir={ar ? "rtl" : "ltr"}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-2 p-1.5 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-2 lg:overflow-hidden">
-        <section className="flex min-w-0 flex-col gap-2 lg:min-h-0 lg:overflow-y-auto lg:pe-1 custom-scrollbar">
-          <Section title={ar ? "غرض السحب" : "Purpose"}>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 xl:grid-cols-5">
-              {OWNER_DRAWING_PURPOSES.map((p) => {
-                const meta = OWNER_DRAWING_PURPOSE_META[p];
-                const active = purpose === p;
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    data-form-nav
-                    onClick={() => setPurpose(p)}
-                    aria-pressed={active}
-                    title={ar ? meta.hintAr : meta.hintEn}
-                    className={cn(
-                      "flex h-10 items-center gap-2 rounded-xl border px-2 text-start transition-all active:scale-[0.98]",
-                      active
-                        ? "border-primary/50 bg-primary/[0.08] shadow-sm ring-1 ring-primary/30"
-                        : "border-border/70 bg-surface/50 hover:border-primary/30 hover:bg-muted/40",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "grid size-6 shrink-0 place-items-center rounded-lg",
-                        active
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground",
-                      )}
-                    >
-                      <OwnerDrawingPurposeIcon purpose={p} className="size-3.5" />
-                    </span>
-                    <span className="truncate text-xs font-bold text-foreground">
-                      {ar ? meta.ar : meta.en}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
-
-          <Section title={ar ? "تفاصيل السحب" : "Drawing details"}>
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <PosLabeledField
-                label={ar ? "مبلغ السحب" : "Amount"}
-                emphasis
-                className="sm:col-span-2"
-              >
-                <AmountInput
-                  value={amount}
-                  onValueChange={setAmount}
-                  min={0}
-                  placeholder="0"
-                  invalid={Boolean(err("amount"))}
-                  aria-label={ar ? "مبلغ السحب" : "Amount"}
-                  data-form-nav
-                  wordsClassName="text-[10px]"
-                  containerClassName="min-w-0 [&_input]:h-10 [&_input]:rounded-xl [&_input]:text-base [&_input]:font-black"
-                />
-              </PosLabeledField>
-              <PosLabeledField
-                label={
-                  purpose === "OTHER"
-                    ? ar
-                      ? "البيان (إلزامي)"
-                      : "Description (required)"
-                    : ar
-                      ? "البيان (اختياري)"
-                      : "Description (optional)"
-                }
-                className="sm:col-span-2"
-              >
-                <input
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  data-form-nav
-                  placeholder={
-                    purpose === "OTHER"
-                      ? ar
-                        ? "اكتب بيان السحب"
-                        : "Describe this drawing"
-                      : autoDescription(purpose, ar)
-                  }
-                  className={cn(
-                    POS_FIELD_CLASS,
-                    "w-full",
-                    err("description") && "border-destructive/60",
-                  )}
-                />
-              </PosLabeledField>
-              <PosLabeledField label={ar ? "المستفيد (اختياري)" : "Paid to (optional)"}>
-                <input
-                  value={beneficiary}
-                  onChange={(e) => setBeneficiary(e.target.value)}
-                  data-form-nav
-                  placeholder={ar ? "مثال: مدرسة النور، مالك العقار" : "e.g. school, landlord"}
-                  className={cn(POS_FIELD_CLASS, "w-full")}
-                />
-              </PosLabeledField>
-              <PosLabeledField label={ar ? "ملاحظات (اختياري)" : "Notes (optional)"}>
-                <input
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  data-form-nav
-                  placeholder={ar ? "مثال: رسوم الفصل الثاني لابنين" : "Any extra detail"}
-                  className={cn(POS_FIELD_CLASS, "w-full")}
-                />
-              </PosLabeledField>
-            </div>
-          </Section>
-        </section>
-
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full">
-          <div className="min-h-0 flex-1 lg:overflow-y-auto overscroll-contain custom-scrollbar">
-            <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-3 p-1.5 sm:p-2 lg:grid lg:gap-3 lg:overflow-hidden",
+          // السلة دائمًا على اليمين وممدودة بالكامل في سطح المكتب.
+          ar ? "lg:grid-cols-[360px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_360px]",
+        )}
+      >
+        {/* ═════════ السلة / لوحة القرار (يمين الشاشة وممدودة بالكامل) ═════════ */}
+        <aside
+          className={cn(
+            "order-2 flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full",
+            ar ? "lg:order-1" : "lg:order-2",
+          )}
+        >
+          {/* ترويسة السلة: التاريخ + شارة سحب شخصي */}
+          <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
+            <div className="shrink-0">
               <PosDatePicker
                 value={drawingDate}
                 onChange={setDrawingDate}
@@ -303,43 +316,98 @@ export function OwnerDrawingCreatePage() {
                 label={ar ? "تاريخ السحب" : "Drawing date"}
                 fiscalGuard
               />
-              <span className="ms-auto inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
-                <HandCoins className="size-3.5" />
-                {ar ? "سحب شخصي" : "Personal"}
-              </span>
             </div>
+            <span className="ms-auto inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+              <HandCoins className="size-3 text-primary" />
+              {ar ? "سحب شخصي" : "Personal"}
+            </span>
+          </div>
 
-            <div className="space-y-1.5 px-3 py-2.5">
+          {/* محتوى السلة القابل للتمرير */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
+            {/* ① طرق الدفع / مصدر الصرف */}
+            <div className="space-y-2 px-3 py-2.5">
               <span className={stepLabel}>
                 <StepBadge n={ar ? "١" : "1"} />
-                {ar ? "سُحب من" : "Paid from"}
+                {ar ? "طرق الدفع (سُحب من)" : "Payment method (paid from)"}
               </span>
-              <DynamicPaymentSelector
-                context="expenses"
-                value={paymentMethod}
-                onChange={setPaymentMethod}
-                settlement={settlement}
-                onSettlementChange={(next) => {
-                  setSettlement(next);
-                  if (next.paymentMethodId) setPaymentMethod(next.paymentMethodId);
-                }}
-                includeCredit={false}
-              />
+              <div data-drawing-payment>
+                <DynamicPaymentSelector
+                  context="expenses"
+                  value={paymentMethod}
+                  onChange={setPaymentMethod}
+                  settlement={settlement}
+                  onSettlementChange={(next) => {
+                    setSettlement(next);
+                    if (next.paymentMethodId) setPaymentMethod(next.paymentMethodId);
+                  }}
+                  includeCredit={false}
+                />
+              </div>
               <p className="text-[10px] leading-relaxed text-muted-foreground">
                 {ar
-                  ? "يُسمح بالسحب بالسالب حتى لو لم يكفِ رصيد الوعاء؛ يصبح الرصيد بالسالب، وأول إيداع لاحق يُخصم منه العجز أولًا."
-                  : "Overdraft is allowed when the vessel balance is insufficient; the vessel goes negative and the next deposit covers the deficit first."}
+                  ? "يُسمح بالسحب بالسالب إذا لم يكفِ رصيد الوعاء؛ يُخصم العجز تلقائيًا من أول إيداع لاحق."
+                  : "Overdraft is allowed when the vessel balance is insufficient; the next deposit covers it first."}
               </p>
-              {err("vessel") ? (
+              {showErrors && errors.vessel ? (
                 <p className="flex items-center gap-1.5 text-[11px] font-semibold text-destructive">
-                  <AlertTriangle className="size-3.5" />
-                  {err("vessel")}
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  {errors.vessel}
                 </p>
+              ) : null}
+
+              {/* اختيار حساب المسحوبات فقط إذا كان هناك أكثر من حساب 32xx */}
+              {accounts.length > 1 ? (
+                <div className="pt-1">
+                  <PosLabeledField
+                    label={ar ? "حساب المسحوبات" : "Drawings account"}
+                    icon={<Landmark className="size-3" />}
+                    htmlFor="owner-drawing-account"
+                  >
+                    <select
+                      id="owner-drawing-account"
+                      value={accountId}
+                      onChange={(e) => setAccountId(e.target.value)}
+                      data-form-nav
+                      className="h-9 w-full rounded-xl border border-border/75 bg-surface px-2.5 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
+                    >
+                      {accounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.code} — {acc.name_ar}
+                        </option>
+                      ))}
+                    </select>
+                  </PosLabeledField>
+                </div>
               ) : null}
             </div>
 
             <div className="h-px bg-border/60" aria-hidden />
 
+            {/* ② الملاحظات داخل السلة */}
+            <div className="space-y-1.5 px-3 py-2.5">
+              <PosLabeledField
+                label={ar ? "الملاحظات (اختياري)" : "Notes (optional)"}
+                icon={<StickyNote className="size-3" />}
+                htmlFor="owner-drawing-notes"
+              >
+                <textarea
+                  id="owner-drawing-notes"
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  data-form-nav
+                  placeholder={
+                    ar ? "أضف أي تفاصيل إضافية على السند…" : "Add any extra details for this voucher…"
+                  }
+                  className="w-full resize-none rounded-xl border border-border/75 bg-surface px-2.5 py-2 text-xs text-foreground outline-none transition placeholder:text-muted-foreground/60 hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
+                />
+              </PosLabeledField>
+            </div>
+
+            <div className="h-px bg-border/60" aria-hidden />
+
+            {/* ③ معاينة القيد المحاسبي */}
             <div className="space-y-1.5 px-3 py-2.5">
               <span className={stepLabel}>
                 <StepBadge n={ar ? "٢" : "2"} />
@@ -354,7 +422,7 @@ export function OwnerDrawingCreatePage() {
                     </span>{" "}
                     {account?.name_ar ?? (ar ? "مسحوبات المالك" : "Owner drawings")}
                   </span>
-                  <span className="shrink-0 font-mono font-bold tabular-nums">
+                  <span className="shrink-0 font-mono font-bold tabular-nums [unicode-bidi:isolate]">
                     {toSystemDigits(money(value))}
                   </span>
                 </div>
@@ -362,65 +430,196 @@ export function OwnerDrawingCreatePage() {
                   <span className="min-w-0 truncate">
                     <b>{ar ? "إلى حـ/" : "Cr"}</b> {vesselLabel}
                   </span>
-                  <span className="shrink-0 font-mono font-bold tabular-nums">
+                  <span className="shrink-0 font-mono font-bold tabular-nums [unicode-bidi:isolate]">
                     {toSystemDigits(money(value))}
                   </span>
                 </div>
               </div>
               <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <ScrollText className="size-3" />
+                <ScrollText className="size-3 shrink-0" />
                 {ar
-                  ? "يُرحّل فورًا ويظهر في دفتر الأستاذ وكشف حقوق الملكية"
-                  : "Posts immediately to the ledger and equity statement"}
+                  ? "يُرحّل فورًا إلى دفتر الأستاذ وكشف حقوق الملكية"
+                  : "Posts immediately to ledger and equity statement"}
               </p>
             </div>
           </div>
 
-          <div className="sticky bottom-0 z-10 shrink-0 border-t border-border/70 bg-card/95 px-3 pb-2.5 pt-2 backdrop-blur lg:static">
-            <div className="relative overflow-hidden rounded-xl border border-primary/25 bg-gradient-to-br from-primary/[0.08] via-card to-card px-3 py-2.5 shadow-sm">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-                    {ar ? "مبلغ السحب" : "Drawing amount"}
+          {/* ═══ بطاقة الإجمالي + زر الاعتماد — مثبّتة أسفل السلة ═══ */}
+          <div className="sticky bottom-0 z-10 shrink-0 border-t border-border/70 bg-card/95 px-3 pb-2.5 pt-2 backdrop-blur lg:static lg:bg-card">
+            <section className="rounded-2xl border border-primary/20 bg-primary/[0.055] px-3 py-2 text-card-foreground shadow-sm dark:border-primary/30 dark:bg-primary/[0.12]">
+              <div className="flex items-center justify-between gap-2 border-b border-primary/15 pb-1.5 text-[11px] dark:border-primary/25">
+                <span className="text-muted-foreground">
+                  {ar ? "غرض السحب" : "Purpose"}
+                </span>
+                {selectedPurpose && selectedMeta && selectedVisual ? (
+                  <span
+                    className={cn(
+                      "inline-flex max-w-[65%] items-center gap-1.5 rounded-full border py-0.5 pe-2 ps-0.5 text-[10px] font-bold",
+                      selectedVisual.tint,
+                    )}
+                  >
+                    <OwnerDrawingPurposeAvatar purpose={selectedPurpose} className="size-4.5" />
+                    <span className="truncate">{ar ? selectedMeta.ar : selectedMeta.en}</span>
                   </span>
-                  <span className="block font-mono text-2xl font-black leading-tight tabular-nums text-foreground">
+                ) : (
+                  <span className="text-[10px] font-medium text-muted-foreground/75">
+                    {ar ? "لم يُختر بعد" : "Not selected"}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 py-1 text-xs">
+                <span className="truncate text-muted-foreground">
+                  {ar ? "يُصرف من" : "Paid from"}
+                </span>
+                <span className="max-w-[60%] truncate font-semibold text-foreground">
+                  {vesselLabel}
+                </span>
+              </div>
+
+              <div className="border-t border-primary/20 pt-1.5 dark:border-primary/30">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground">
+                    {ar ? "إجمالي السحب" : "Drawing total"}
+                  </span>
+                  <span className="shrink-0 font-mono text-xl font-black leading-tight tabular-nums text-primary [unicode-bidi:isolate]">
                     {toSystemDigits(money(value))}
                   </span>
                 </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-surface px-2 py-0.5 text-[9px] font-bold text-muted-foreground">
-                  <OwnerDrawingPurposeIcon purpose={purpose} className="size-3" />
-                  {ar
-                    ? OWNER_DRAWING_PURPOSE_META[purpose].ar
-                    : OWNER_DRAWING_PURPOSE_META[purpose].en}
-                </span>
               </div>
-            </div>
+            </section>
 
-            <button
-              type="button"
-              data-form-nav
-              onClick={() => void submit()}
-              disabled={create.isPending}
-              className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-bold text-white shadow-md shadow-emerald-600/20 outline-none transition-all hover:bg-emerald-700 focus:bg-emerald-800 focus:ring-4 focus:ring-emerald-400/45 focus:ring-offset-2 focus:ring-offset-background active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {create.isPending ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="size-4" />
-              )}
-              {ar ? "تسجيل وترحيل السحب" : "Record & post"}
-              <kbd className="ms-1 hidden rounded border border-current/30 px-1 text-[9px] font-medium opacity-80 sm:inline">
-                Ctrl+↵
-              </kbd>
-            </button>
-            <Link
-              to="/owner-drawings"
-              className="mt-1.5 inline-flex h-9 w-full items-center justify-center rounded-xl border border-border/80 bg-surface text-xs font-semibold text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-            >
-              {ar ? "إلغاء" : "Cancel"}
-            </Link>
+            {firstError ? (
+              <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 animate-in fade-in-0 dark:text-rose-300">
+                <AlertCircle className="mt-0.5 size-3 shrink-0" />
+                {firstError}
+              </p>
+            ) : null}
+
+            <div className="mt-2 flex gap-2" dir="ltr">
+              <Link
+                to="/owner-drawings"
+                className="flex h-10 shrink-0 items-center justify-center rounded-xl border border-border/80 bg-surface px-3 text-xs font-bold text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95"
+              >
+                {ar ? "إلغاء" : "Cancel"}
+              </Link>
+              <button
+                type="button"
+                data-form-nav
+                data-drawing-submit
+                onClick={() => void submit()}
+                disabled={!canSubmit}
+                className={settlementSubmitClass({ hasCredit: false, balanced: true })}
+                dir={ar ? "rtl" : "ltr"}
+              >
+                {create.isPending ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="size-4" />
+                )}
+                <span className="truncate">
+                  {ar ? "تسجيل وترحيل السحب" : "Record & post"}
+                </span>
+                <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
+                  Ctrl+↵
+                </kbd>
+              </button>
+            </div>
           </div>
         </aside>
+
+        {/* ═════════ عمود المستند: البحث عن الغرض + جدول البند ═════════ */}
+        <section
+          className={cn(
+            "order-1 flex min-w-0 flex-col lg:h-full lg:min-h-0 lg:overflow-hidden",
+            ar ? "lg:order-2" : "lg:order-1",
+          )}
+        >
+          <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
+            {/* ترويسة المستند */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
+                  <HandCoins className="size-3.5" />
+                </span>
+                <h2 className="text-xs font-bold text-foreground">
+                  {ar ? "بنود السحب" : "Drawing items"}
+                </h2>
+                <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                  {toSystemDigits(selectedPurpose ? 1 : 0)}
+                </span>
+              </div>
+
+              <Link
+                to="/owner-drawings"
+                className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-bold text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
+              >
+                <ReceiptText className="size-3" />
+                {ar ? "سجل المسحوبات" : "Register"}
+                <ArrowRight className="size-3 rtl:rotate-180" />
+              </Link>
+            </div>
+
+            {/* البحث + جدول البند */}
+            <div className="flex min-h-0 flex-1 flex-col gap-3 p-2.5 sm:p-3">
+              <OwnerDrawingPurposeFinder
+                inputRef={finderRef}
+                selectedPurpose={selectedPurpose}
+                isRtl={ar}
+                disabled={create.isPending}
+                onPick={handleSelectPurpose}
+                onEmptyEnter={selectedPurpose ? focusPayment : undefined}
+                onTabForward={() => {
+                  if (selectedPurpose) {
+                    setFocusRequest({ field: "amount", nonce: Date.now() });
+                  } else {
+                    focusPayment();
+                  }
+                }}
+                className="shrink-0"
+              />
+
+              <div className="min-h-0 flex-1 overflow-visible custom-scrollbar lg:overflow-y-auto lg:overscroll-contain">
+                <OwnerDrawingLineGrid
+                  purpose={selectedPurpose}
+                  amount={amount}
+                  description={description}
+                  accountCode={account?.code ?? "32xx"}
+                  isRtl={ar}
+                  showErrors={showErrors}
+                  amountError={errors.amount}
+                  descriptionError={errors.description}
+                  focusRequest={focusRequest}
+                  onSelectPurpose={handleSelectPurpose}
+                  onAmountChange={setAmount}
+                  onDescriptionChange={setDescription}
+                  onRemove={handleRemoveLine}
+                  onRequestFind={focusFinder}
+                  onAfterDescription={focusPayment}
+                />
+              </div>
+
+              <p className="hidden shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground md:flex">
+                <span className="inline-flex items-center gap-0.5">
+                  <kbd className="rounded border border-border/70 bg-surface px-1">F2</kbd>
+                  {ar ? "بحث عن الغرض" : "search purpose"}
+                </span>
+                <span className="inline-flex items-center gap-0.5">
+                  <kbd className="rounded border border-border/70 bg-surface px-1">↵</kbd>
+                  {ar ? "المبلغ ← البيان ← الدفع" : "amount → desc → pay"}
+                </span>
+                <span className="inline-flex items-center gap-0.5">
+                  <kbd className="rounded border border-border/70 bg-surface px-1">Alt+Del</kbd>
+                  {ar ? "حذف البند" : "remove"}
+                </span>
+                <span className="inline-flex items-center gap-0.5">
+                  <kbd className="rounded border border-border/70 bg-surface px-1">Ctrl+↵</kbd>
+                  {ar ? "حفظ وترحيل" : "post"}
+                </span>
+              </p>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );
