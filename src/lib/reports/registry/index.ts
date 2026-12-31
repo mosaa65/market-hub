@@ -19,6 +19,7 @@ import { CLASSIFICATION_GAP_LABELS_AR } from "../labels/classification-gap-label
 import { INVENTORY_SERVER_REPORTS } from "./inventory-reports";
 import { CUSTOMER_ACCOUNT_REPORTS, SUPPLIER_ACCOUNT_REPORTS } from "./party-reports";
 import { SUPPLIER_ITEM_REPORTS } from "./supplier-item-reports";
+import { ANALYTICS_REPORTS } from "./analytics-reports";
 import { CUSTOMER_ANALYTICS_REPORTS } from "./customer-analytics-reports";
 import { CONTROL_SERVER_REPORTS, REPORT_OPERATIONS_DAILY_AUDIT } from "./control-reports";
 
@@ -2649,6 +2650,7 @@ const REPORT_DEFINITIONS: ReportDefinition[] = [
   ...CUSTOMER_ACCOUNT_REPORTS,
   REPORT_CUSTOMERS_TURNOVER,
   ...CUSTOMER_ANALYTICS_REPORTS,
+  ...ANALYTICS_REPORTS,
   ...SUPPLIER_ACCOUNT_REPORTS,
   REPORT_SUPPLIERS_PAYABLES,
   ...SUPPLIER_ITEM_REPORTS,
@@ -2721,4 +2723,5 @@ export * from "./customer-analytics-reports";
 export * from "./inventory-reports";
 export * from "./supplier-item-reports";
 export * from "./control-reports";
+export * from "./analytics-reports";
 export * from "./column-bridge";
