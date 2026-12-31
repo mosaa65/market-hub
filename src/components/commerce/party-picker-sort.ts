@@ -12,7 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
  * - «الأحدث إضافة» يقرأ created_at من جدول العملاء أو الموردين مرة واحدة (كاش).
  */
 export type PartySortId = "usage" | "recent" | "debt" | "credit" | "newest" | "name";
-export type PartyEntity = "customer" | "supplier" | "employee";
+export type PartyEntity = "customer" | "supplier" | "employee" | "personal";
 
 export const PARTY_SORT_IDS: PartySortId[] = [
   "usage",
@@ -25,6 +25,15 @@ export const PARTY_SORT_IDS: PartySortId[] = [
 
 export function partySortLabel(id: PartySortId, entity: PartyEntity, isArabic: boolean): string {
   const supplier = entity === "supplier";
+  if (entity === "personal" && (id === "debt" || id === "credit")) {
+    return id === "debt"
+      ? isArabic
+        ? "لك عنده أكثر"
+        : "Owes you most"
+      : isArabic
+        ? "له عندك"
+        : "You owe";
+  }
   switch (id) {
     case "usage":
       return isArabic ? "الأكثر استخداماً" : "Most used";
@@ -120,7 +129,7 @@ export function usePersistedPartySort(
 export function usePartyCreatedAt(entity: PartyEntity, enabled: boolean) {
   return useQuery({
     queryKey: ["party-picker", "created-at", entity],
-    enabled: enabled && entity !== "employee",
+    enabled: enabled && (entity === "customer" || entity === "supplier"),
     staleTime: 5 * 60_000,
     queryFn: async () => {
       const table = entity === "supplier" ? "suppliers" : "customers";

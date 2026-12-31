@@ -1,16 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  BookUser,
   CirclePlus,
   Edit3,
   Eye,
+  HandCoins,
+  Receipt,
   UserRound,
   UserRoundX,
   UsersRound,
 } from "lucide-react";
+import { PartyAvatar } from "@/components/commerce/party-picker";
+import { IconButton } from "@/components/ui/icon-button";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { cn } from "@/lib/utils";
+import {
+  PersonalLedgerVoucherDialog,
+  type PersonalVoucherDialogType,
+} from "./personal-ledger-voucher-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CurrencySelect } from "@/components/currency/currency-select";
@@ -19,7 +27,7 @@ import { AmountInput } from "@/components/ui/amount-input";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsView } from "@/components/ui/records-view";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
+import { VortexMetricCard } from "@/components/vortex-ui";
 import {
   Sheet,
   SheetContent,
@@ -47,8 +55,6 @@ import { toast } from "@/components/ui/sonner";
 import { todayKey } from "@/lib/time/business-date";
 
 const inputClass = "h-10 rounded-xl";
-const selectClass =
-  "h-10 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
 
 export function PersonalLedgerPartiesPage() {
   const { lang } = useI18n();
@@ -63,6 +69,12 @@ export function PersonalLedgerPartiesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PersonalLedgerParty | null>(null);
   const [selected, setSelected] = useState<PersonalLedgerParty | null>(null);
+  const [voucher, setVoucher] = useState<{
+    type: PersonalVoucherDialogType;
+    partyId: string;
+  } | null>(null);
+  const openVoucher = (type: PersonalVoucherDialogType, party: PersonalLedgerParty) =>
+    setVoucher({ type, partyId: party.id });
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
@@ -109,6 +121,12 @@ export function PersonalLedgerPartiesPage() {
   const totals = useMemo(() => {
     return {
       active: parties.filter((party) => party.is_active).length,
+      receivableCount: parties.filter(
+        (party) => personalBalanceFor(party, currencyCode).receivable > 0.005,
+      ).length,
+      payableCount: parties.filter(
+        (party) => personalBalanceFor(party, currencyCode).payable > 0.005,
+      ).length,
       receivable: parties.reduce(
         (sum, party) => sum + personalBalanceFor(party, currencyCode).receivable,
         0,
@@ -123,17 +141,15 @@ export function PersonalLedgerPartiesPage() {
   const columns: DataTableColumn<PersonalLedgerParty>[] = [
     {
       key: "name",
-      header: ar ? "الشخص / بيانات التواصل" : "Person / contact",
+      header: ar ? "الشخص" : "Person",
       sortable: true,
       cell: (party) => (
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-            <UserRound className="size-4" />
-          </span>
+        <div className="flex items-center gap-2 py-0.5">
+          <PartyAvatar name={party.name} className="size-7 text-[10px]" />
           <div className="min-w-0">
-            <span className="block truncate text-sm font-bold text-foreground">{party.name}</span>
-            <span className="block truncate text-[11px] text-muted-foreground">
-              {party.phone || (ar ? "لا يوجد رقم هاتف" : "No phone number")}
+            <span className="block truncate text-xs font-medium text-foreground">{party.name}</span>
+            <span className="block truncate font-mono text-[10px] text-muted-foreground" dir="ltr">
+              {party.phone ? toSystemDigits(party.phone) : "—"}
             </span>
           </div>
         </div>
@@ -141,22 +157,22 @@ export function PersonalLedgerPartiesPage() {
     },
     {
       key: "receivable",
-      header: ar ? "له عنده" : "Due to owner",
+      header: ar ? "لك عنده" : "Owes you",
       align: "end",
       sortable: true,
       cell: (party) => (
-        <span className="font-mono text-xs font-bold tabular-nums text-emerald-600">
+        <span className="font-mono text-xs font-bold tabular-nums text-amber-600 dark:text-amber-400">
           {personalMoney(personalBalanceFor(party, currencyCode).receivable, currencyCode)}
         </span>
       ),
     },
     {
       key: "payable",
-      header: ar ? "عليه له" : "Due to party",
+      header: ar ? "له عندك" : "You owe",
       align: "end",
       sortable: true,
       cell: (party) => (
-        <span className="font-mono text-xs font-bold tabular-nums text-rose-600">
+        <span className="font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
           {personalMoney(personalBalanceFor(party, currencyCode).payable, currencyCode)}
         </span>
       ),
@@ -173,32 +189,17 @@ export function PersonalLedgerPartiesPage() {
     },
     {
       key: "actions",
-      header: ar ? "إجراءات" : "Actions",
+      header: ar ? "الإجراءات" : "Actions",
       align: "end",
       cell: (party) => (
-        <div className="flex justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            title={ar ? "كشف الحساب" : "Statement"}
-            onClick={(event) => {
-              event.stopPropagation();
-              setSelected(party);
-            }}
-          >
-            <Eye className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            title={ar ? "تعديل" : "Edit"}
-            onClick={(event) => {
-              event.stopPropagation();
-              openEdit(party);
-            }}
-          >
-            <Edit3 className="size-4" />
-          </Button>
+        <div className="inline-flex items-center gap-1 pe-1" onClick={(e) => e.stopPropagation()}>
+          <PartyActions
+            party={party}
+            ar={ar}
+            onStatement={() => setSelected(party)}
+            onEdit={() => openEdit(party)}
+            onVoucher={(type) => openVoucher(type, party)}
+          />
         </div>
       ),
     },
@@ -233,7 +234,7 @@ export function PersonalLedgerPartiesPage() {
 
   async function saveParty() {
     if (!name.trim()) {
-      toast.error(ar ? "اكتب اسم الشخص أو الجهة" : "Enter a person or party name");
+      toast.error(ar ? "اكتب اسم الشخص" : "Enter a name");
       return;
     }
     if (!editing && openingEnabled && !(openingAmount && openingAmount > 0)) {
@@ -253,7 +254,7 @@ export function PersonalLedgerPartiesPage() {
           notes: notes.trim() || null,
           isActive,
         });
-        toast.success(ar ? "تم تحديث بيانات الطرف" : "Party updated");
+        toast.success(ar ? "تم تحديث بيانات الشخص" : "Person updated");
       } else {
         const opening =
           openingEnabled && (openingAmount ?? 0) > 0
@@ -279,59 +280,61 @@ export function PersonalLedgerPartiesPage() {
       resetForm();
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : ar ? "تعذر حفظ الطرف" : "Could not save party",
+        error instanceof Error ? error.message : ar ? "تعذر حفظ الشخص" : "Could not save person",
       );
     }
   }
 
   return (
     <div className="min-w-0 space-y-4 pb-8" dir={ar ? "rtl" : "ltr"}>
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <BookUser className="size-5 text-primary" />
-            <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
-              {ar ? "الأطراف الشخصية" : "Personal parties"}
-            </h1>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {ar
-              ? "أشخاص وجهات يتعامل معهم المالك بماله الخاص، بعيدًا عن قائمة عملاء وموردي المنشأة."
-              : "People and parties the owner deals with personally, apart from company customers and suppliers."}
-          </p>
+      <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
+            {ar ? "الأشخاص" : "People"}
+          </h1>
+          <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+            {toSystemDigits(visibleRows.length.toString())}
+          </span>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" asChild>
-            <Link to="/personal-ledger">{ar ? "رجوع للسجل" : "Back to register"}</Link>
-          </Button>
-          <Button onClick={openCreate}>
-            <CirclePlus className="me-1.5 size-4" />
-            {ar ? "إضافة طرف" : "Add party"}
-          </Button>
+        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95 active:scale-95 sm:px-3.5"
+          >
+            <CirclePlus className="size-4 shrink-0" />
+            <span>{ar ? "إضافة شخص" : "Add person"}</span>
+          </button>
         </div>
-      </header>
+      </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <VortexMetricCard
-          title={ar ? "الأطراف النشطة" : "Active parties"}
+          title={ar ? "الأشخاص النشطون" : "Active people"}
           value={totals.active}
+          type="count"
           currency={false}
-          icon={UsersRound}
-          tone="info"
+          subtitle={`${toSystemDigits(parties.length.toString())} ${ar ? "إجمالي" : "total"}`}
+          icon={<UsersRound className="size-4 text-blue-500" />}
+          gradient="blue"
         />
         <VortexMetricCard
-          title={ar ? `له عند الآخرين · ${currencyCode}` : `Due to owner · ${currencyCode}`}
+          title={ar ? "لك عند الآخرين" : "Owed to you"}
           value={totals.receivable}
+          type="currency"
           currency={symbol}
-          icon={ArrowDownLeft}
-          tone="success"
+          subtitle={`${toSystemDigits(totals.receivableCount.toString())} ${ar ? "شخص" : "people"}`}
+          icon={<ArrowDownLeft className="size-4 text-amber-500" />}
+          gradient="amber"
         />
         <VortexMetricCard
-          title={ar ? `عليه للآخرين · ${currencyCode}` : `Due to others · ${currencyCode}`}
+          title={ar ? "للآخرين عندك" : "You owe"}
           value={totals.payable}
+          type="currency"
           currency={symbol}
-          icon={ArrowUpRight}
-          tone="warning"
+          subtitle={`${toSystemDigits(totals.payableCount.toString())} ${ar ? "شخص" : "people"}`}
+          icon={<ArrowUpRight className="size-4 text-emerald-500" />}
+          gradient="emerald"
         />
       </div>
 
@@ -348,34 +351,24 @@ export function PersonalLedgerPartiesPage() {
         error={partiesQuery.error}
         onRetry={() => void partiesQuery.refetch()}
         empty={{
-          title: ar ? "لا توجد أطراف شخصية" : "No personal parties",
-          description: ar
-            ? "أضف أول شخص لتسجيل ما لك أو ما عليك خارج المنشأة."
-            : "Add the first person to track personal balances outside the company.",
-          action: <Button onClick={openCreate}>{ar ? "إضافة طرف" : "Add party"}</Button>,
+          title: ar ? "لا يوجد أشخاص" : "No people yet",
+          action: <Button onClick={openCreate}>{ar ? "إضافة شخص" : "Add person"}</Button>,
         }}
         toolbar={
           <RecordsToolbar
             searchValue={search}
             onSearchChange={setSearch}
-            searchPlaceholder={ar ? "ابحث بالاسم أو رقم الهاتف…" : "Search name or phone…"}
+            searchPlaceholder={ar ? "البحث بالاسم أو رقم الهاتف..." : "Search name or phone..."}
+            sticky={false}
+            compactSearch={false}
             resultCount={visibleRows.length}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             viewModes={["table", "cards", "list"]}
             hideFilter
-            action={
-              <Button onClick={openCreate}>
-                <CirclePlus className="me-1.5 size-4" />
-                {ar ? "إضافة طرف" : "Add party"}
-              </Button>
-            }
           >
             {activeCurrencies.length > 1 ? (
               <div className="flex items-center gap-2 border-t border-border/50 pt-2">
-                <span className="text-[11px] text-muted-foreground">
-                  {ar ? "عرض الأرصدة بعملة" : "Show balances in"}
-                </span>
                 <CurrencySelect
                   value={currencyCode}
                   onChange={(code) => {
@@ -397,6 +390,7 @@ export function PersonalLedgerPartiesPage() {
             ar={ar}
             onStatement={() => setSelected(party)}
             onEdit={() => openEdit(party)}
+            onVoucher={(type) => openVoucher(type, party)}
           />
         )}
         renderListRow={(party) => (
@@ -407,6 +401,7 @@ export function PersonalLedgerPartiesPage() {
             compact
             onStatement={() => setSelected(party)}
             onEdit={() => openEdit(party)}
+            onVoucher={(type) => openVoucher(type, party)}
           />
         )}
       />
@@ -453,8 +448,79 @@ export function PersonalLedgerPartiesPage() {
         onEdit={() => {
           if (selected) openEdit(selected);
         }}
+        onVoucher={(type) => {
+          if (selected) openVoucher(type, selected);
+        }}
+      />
+
+      <PersonalLedgerVoucherDialog
+        open={voucher !== null}
+        onOpenChange={(open) => {
+          if (!open) setVoucher(null);
+        }}
+        voucherType={voucher?.type ?? "RECEIPT"}
+        partyId={voucher?.partyId ?? null}
       />
     </div>
+  );
+}
+
+function PartyActions({
+  party,
+  ar,
+  onStatement,
+  onEdit,
+  onVoucher,
+}: {
+  party: PersonalLedgerParty;
+  ar: boolean;
+  onStatement: () => void;
+  onEdit: () => void;
+  onVoucher: (type: PersonalVoucherDialogType) => void;
+}) {
+  return (
+    <>
+      {party.is_active ? (
+        <>
+          <IconButton
+            size="sm"
+            variant="ghost"
+            tooltip
+            round
+            ariaLabel={ar ? "سند قبض" : "Receipt"}
+            icon={<Receipt className="text-emerald-600" />}
+            onClick={() => onVoucher("RECEIPT")}
+          />
+          <IconButton
+            size="sm"
+            variant="ghost"
+            tooltip
+            round
+            ariaLabel={ar ? "سند صرف" : "Payment"}
+            icon={<HandCoins className="text-rose-600" />}
+            onClick={() => onVoucher("PAYMENT")}
+          />
+        </>
+      ) : null}
+      <IconButton
+        size="sm"
+        variant="ghost"
+        tooltip
+        round
+        ariaLabel={ar ? "كشف الحساب" : "Statement"}
+        icon={<Eye />}
+        onClick={onStatement}
+      />
+      <IconButton
+        size="sm"
+        variant="ghost"
+        tooltip
+        round
+        ariaLabel={ar ? "تعديل" : "Edit"}
+        icon={<Edit3 />}
+        onClick={onEdit}
+      />
+    </>
   );
 }
 
@@ -465,6 +531,7 @@ function PartyCard({
   compact,
   onStatement,
   onEdit,
+  onVoucher,
 }: {
   party: PersonalLedgerParty;
   currencyCode: string;
@@ -472,65 +539,74 @@ function PartyCard({
   compact?: boolean;
   onStatement: () => void;
   onEdit: () => void;
+  onVoucher: (type: PersonalVoucherDialogType) => void;
 }) {
   const balance = personalBalanceFor(party, currencyCode);
+  const identity = (
+    <div className="flex min-w-0 items-center gap-2">
+      <PartyAvatar name={party.name} className="size-8 text-[11px]" />
+      <div className="min-w-0">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-xs font-bold text-foreground">{party.name}</span>
+          {!party.is_active ? (
+            <StatusBadge tone="neutral" className="px-1.5 py-0 text-[10px]">
+              {ar ? "موقوف" : "Inactive"}
+            </StatusBadge>
+          ) : null}
+        </span>
+        <span className="block truncate font-mono text-[10px] text-muted-foreground" dir="ltr">
+          {party.phone ? toSystemDigits(party.phone) : "—"}
+        </span>
+      </div>
+    </div>
+  );
+  const balances = (
+    <div className={cn("grid grid-cols-2 gap-2", compact && "min-w-[220px]")}>
+      <span className="rounded-xl bg-amber-500/5 px-2 py-1 text-[10px] text-muted-foreground">
+        {ar ? "لك عنده" : "Owes you"}
+        <b className="mt-0.5 block font-mono text-xs text-amber-600 dark:text-amber-400">
+          {personalMoney(balance.receivable, currencyCode)}
+        </b>
+      </span>
+      <span className="rounded-xl bg-emerald-500/5 px-2 py-1 text-[10px] text-muted-foreground">
+        {ar ? "له عندك" : "You owe"}
+        <b className="mt-0.5 block font-mono text-xs text-emerald-600 dark:text-emerald-400">
+          {personalMoney(balance.payable, currencyCode)}
+        </b>
+      </span>
+    </div>
+  );
+  const actions = (
+    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+      <PartyActions
+        party={party}
+        ar={ar}
+        onStatement={onStatement}
+        onEdit={onEdit}
+        onVoucher={onVoucher}
+      />
+    </div>
+  );
+  if (compact) {
+    return (
+      <div
+        className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-3 transition hover:border-primary/30"
+        onClick={onStatement}
+      >
+        {identity}
+        <div className="hidden sm:block">{balances}</div>
+        {actions}
+      </div>
+    );
+  }
   return (
     <div
-      className={`rounded-2xl border border-border/70 bg-card p-3 ${compact ? "flex items-center justify-between gap-3" : "space-y-3"}`}
+      className="card-mullak flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4.5"
+      onClick={onStatement}
     >
-      <button
-        type="button"
-        onClick={onStatement}
-        className="flex min-w-0 items-center gap-2 text-start"
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-          <UserRound className="size-4" />
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-bold">{party.name}</span>
-          <span className="block truncate text-[11px] text-muted-foreground">
-            {party.phone || (ar ? "بدون رقم" : "No phone")}
-          </span>
-        </span>
-      </button>
-      <div className={`grid grid-cols-2 gap-2 ${compact ? "min-w-[220px]" : ""}`}>
-        <span className="rounded-xl bg-emerald-500/5 px-2 py-1 text-[10px] text-muted-foreground">
-          {ar ? "له عنده" : "Due to owner"}
-          <b className="mt-0.5 block font-mono text-xs text-emerald-600">
-            {personalMoney(balance.receivable, currencyCode)}
-          </b>
-        </span>
-        <span className="rounded-xl bg-rose-500/5 px-2 py-1 text-[10px] text-muted-foreground">
-          {ar ? "عليه له" : "Due to party"}
-          <b className="mt-0.5 block font-mono text-xs text-rose-600">
-            {personalMoney(balance.payable, currencyCode)}
-          </b>
-        </span>
-      </div>
-      <div className="flex gap-1">
-        <Button
-          variant="ghost"
-          size="icon"
-          title={ar ? "كشف" : "Statement"}
-          onClick={(event) => {
-            event.stopPropagation();
-            onStatement();
-          }}
-        >
-          <Eye className="size-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          title={ar ? "تعديل" : "Edit"}
-          onClick={(event) => {
-            event.stopPropagation();
-            onEdit();
-          }}
-        >
-          <Edit3 className="size-4" />
-        </Button>
-      </div>
+      {identity}
+      <div className="mt-3 border-t border-border/60 pt-3">{balances}</div>
+      <div className="mt-3 flex justify-end border-t border-border/60 pt-2">{actions}</div>
     </div>
   );
 }
@@ -572,23 +648,19 @@ function PartyFormSheet(props: {
           <SheetTitle>
             {p.editing
               ? p.ar
-                ? "تعديل الطرف الشخصي"
-                : "Edit personal party"
+                ? "تعديل بيانات الشخص"
+                : "Edit person"
               : p.ar
-                ? "إضافة طرف شخصي"
-                : "Add personal party"}
+                ? "إضافة شخص"
+                : "Add person"}
           </SheetTitle>
-          <SheetDescription>
-            {p.ar
-              ? "هذه البيانات محفوظة في دفتر المالك الشخصي فقط."
-              : "These details are saved only in the owner's personal ledger."}
+          <SheetDescription className="sr-only">
+            {p.ar ? "بيانات الشخص" : "Person details"}
           </SheetDescription>
         </SheetHeader>
         <div className="mt-6 space-y-4">
           <label className="block">
-            <span className={inputLabel}>
-              {p.ar ? "اسم الشخص أو الجهة *" : "Person or party name *"}
-            </span>
+            <span className={inputLabel}>{p.ar ? "الاسم *" : "Name *"}</span>
             <Input
               autoFocus
               className={inputClass}
@@ -624,9 +696,7 @@ function PartyFormSheet(props: {
                 ) : (
                   <UserRoundX className="size-4 text-muted-foreground" />
                 )}
-                {p.ar
-                  ? "الطرف نشط ويسمح بتسجيل حركات جديدة"
-                  : "Active party can receive new movements"}
+                {p.ar ? "نشط" : "Active"}
               </span>
               <input
                 type="checkbox"
@@ -638,9 +708,7 @@ function PartyFormSheet(props: {
           ) : (
             <>
               <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2.5 text-sm">
-                <span>
-                  {p.ar ? "إدخال رصيد قائم عند بداية التسجيل" : "Enter an existing opening balance"}
-                </span>
+                <span>{p.ar ? "رصيد افتتاحي" : "Opening balance"}</span>
                 <input
                   type="checkbox"
                   checked={p.openingEnabled}
@@ -654,20 +722,32 @@ function PartyFormSheet(props: {
                     <span className={inputLabel}>
                       {p.ar ? "اتجاه الرصيد" : "Balance direction"}
                     </span>
-                    <select
-                      value={p.openingSide}
-                      onChange={(event) =>
-                        p.setOpeningSide(event.target.value as "RECEIVABLE" | "PAYABLE")
-                      }
-                      className={selectClass}
-                    >
-                      <option value="RECEIVABLE">
-                        {p.ar ? "له عند الطرف — الطرف مدين لي" : "Due to owner — party owes me"}
-                      </option>
-                      <option value="PAYABLE">
-                        {p.ar ? "عليه للطرف — أنا مدين له" : "Due to party — I owe them"}
-                      </option>
-                    </select>
+                    <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-background p-1">
+                      {(["RECEIVABLE", "PAYABLE"] as const).map((side) => (
+                        <button
+                          key={side}
+                          type="button"
+                          aria-pressed={p.openingSide === side}
+                          onClick={() => p.setOpeningSide(side)}
+                          className={cn(
+                            "h-8 rounded-lg text-xs font-bold transition",
+                            p.openingSide === side
+                              ? side === "RECEIVABLE"
+                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "text-muted-foreground hover:bg-muted",
+                          )}
+                        >
+                          {side === "RECEIVABLE"
+                            ? p.ar
+                              ? "لي عنده"
+                              : "Owes me"
+                            : p.ar
+                              ? "له عندي"
+                              : "I owe"}
+                        </button>
+                      ))}
+                    </div>
                   </label>
                   <label>
                     <span className={inputLabel}>{p.ar ? "المبلغ" : "Amount"}</span>
@@ -719,8 +799,8 @@ function PartyFormSheet(props: {
                     ? "حفظ التعديلات"
                     : "Save changes"
                   : p.ar
-                    ? "إضافة إلى الدفتر"
-                    : "Add to ledger"}
+                    ? "إضافة"
+                    : "Add"}
             </Button>
             <Button variant="outline" onClick={() => p.onOpenChange(false)}>
               {p.ar ? "إلغاء" : "Cancel"}
@@ -740,6 +820,7 @@ function PartyStatementSheet({
   loading,
   onClose,
   onEdit,
+  onVoucher,
 }: {
   party: PersonalLedgerParty | null;
   ar: boolean;
@@ -758,6 +839,7 @@ function PartyStatementSheet({
   loading: boolean;
   onClose: () => void;
   onEdit: () => void;
+  onVoucher: (type: PersonalVoucherDialogType) => void;
 }) {
   const balance = personalBalanceFor(party, currencyCode);
   const filtered = vouchers.filter((voucher) => voucher.currency_code === currencyCode);
@@ -774,23 +856,23 @@ function PartyStatementSheet({
             <SheetHeader>
               <SheetTitle>{party.name}</SheetTitle>
               <SheetDescription>
-                {party.phone || (ar ? "كشف حساب شخصي" : "Personal statement")}
+                {party.phone ? toSystemDigits(party.phone) : ar ? "كشف حساب" : "Statement"}
               </SheetDescription>
             </SheetHeader>
             <div className="mt-5 flex gap-2">
-              <div className="flex-1 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3">
+              <div className="flex-1 rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] p-3">
                 <span className="text-[11px] text-muted-foreground">
-                  {ar ? "له عنده" : "Due to owner"}
+                  {ar ? "لك عنده" : "Owes you"}
                 </span>
-                <b className="mt-1 block font-mono text-sm text-emerald-600">
+                <b className="mt-1 block font-mono text-sm text-amber-600 dark:text-amber-400">
                   {personalMoney(balance.receivable, currencyCode)}
                 </b>
               </div>
-              <div className="flex-1 rounded-2xl border border-rose-500/20 bg-rose-500/[0.04] p-3">
+              <div className="flex-1 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3">
                 <span className="text-[11px] text-muted-foreground">
-                  {ar ? "عليه له" : "Due to party"}
+                  {ar ? "له عندك" : "You owe"}
                 </span>
-                <b className="mt-1 block font-mono text-sm text-rose-600">
+                <b className="mt-1 block font-mono text-sm text-emerald-600 dark:text-emerald-400">
                   {personalMoney(balance.payable, currencyCode)}
                 </b>
               </div>
@@ -801,9 +883,26 @@ function PartyStatementSheet({
               </h3>
               <Button variant="outline" size="sm" onClick={onEdit}>
                 <Edit3 className="me-1 size-3.5" />
-                {ar ? "تعديل بيانات" : "Edit details"}
+                {ar ? "تعديل" : "Edit"}
               </Button>
             </div>
+            {party.is_active ? (
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <Button size="sm" className="gap-1.5" onClick={() => onVoucher("RECEIPT")}>
+                  <Receipt className="size-3.5" />
+                  {ar ? "سند قبض" : "Receipt"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
+                  onClick={() => onVoucher("PAYMENT")}
+                >
+                  <HandCoins className="size-3.5" />
+                  {ar ? "سند صرف" : "Payment"}
+                </Button>
+              </div>
+            ) : null}
             <div className="mt-3 space-y-2">
               {loading ? (
                 <div className="rounded-xl border border-border p-4 text-center text-xs text-muted-foreground">
