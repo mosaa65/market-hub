@@ -3,6 +3,7 @@
  * عتبات قابلة للتعديل تُحفظ في الرابط والتقرير المحفوظ، وشرح التعريفات والافتراضات،
  * ورابط للتقرير المرتبط بنفس الفلاتر، وأعلى الأصناف والمستودعات قيمةً مجمّدة.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeftRight, Info, SlidersHorizontal } from "lucide-react";
@@ -173,7 +174,7 @@ export function InventoryHealthPanel({
                     <li key={item.label} className="flex justify-between gap-2">
                       <span className="truncate">{item.label}</span>
                       <span className="tabular-nums">
-                        {fmt(item.value)} {currencySymbol}
+                        {withCurrencySymbol(fmt(item.value), currencySymbol)}
                       </span>
                     </li>
                   ))}

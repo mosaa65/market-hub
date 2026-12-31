@@ -44,6 +44,7 @@
  * the arithmetic, usable by a screen that renders its own layout.
  */
 
+import { withCurrencySymbol } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -319,7 +320,7 @@ export function PaymentPanel(props: PaymentPanelProps) {
   // The screen may opt into the automatic cash<->credit reconciliation.
   usePaymentMethodReconcile({ result, method, onMethodChange, enabled: autoMethod });
 
-  const fmt = (n: number) => (currency ? `${money(n)} ${currency}` : money(n));
+  const fmt = (n: number) => (currency ? `${withCurrencySymbol(money(n), currency)}` : money(n));
 
   return (
     <div className={cn("space-y-3", className)}>

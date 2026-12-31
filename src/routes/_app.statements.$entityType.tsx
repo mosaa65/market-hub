@@ -5,6 +5,7 @@
  * التقارير التشغيلية لها قسم مستقل تماماً تحت /reports ولا تُعرض هنا.
  */
 
+import { withCurrencySymbol } from "@/lib/format";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
@@ -1108,7 +1109,8 @@ export function StatementPage() {
         columnVisibility: visibleColumns,
       });
     return base.filter(
-      (column) => column.key !== "index" && column.key !== "reference" && visibleColumns[column.key],
+      (column) =>
+        column.key !== "index" && column.key !== "reference" && visibleColumns[column.key],
     );
   }, [layout?.columns, settings, partyType, lang, visibleColumns]);
 
@@ -1126,7 +1128,7 @@ export function StatementPage() {
       Math.abs(Number(row.originalAmount)) < 0.005 ? baseValue / rate : Number(row.originalAmount);
     return (
       <Ltr className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
-        {fmtAmount(originalValue)} {currency} ≈
+        {withCurrencySymbol(fmtAmount(originalValue), currency)} ≈
       </Ltr>
     );
   };
@@ -1531,9 +1533,7 @@ export function StatementPage() {
               onChange={setPartyId}
               lang={lang}
               label={selectedAccountLabel}
-              emptyLabel={
-                ar ? `اختر ${selectedAccountLabel}` : `Select ${selectedAccountLabel}`
-              }
+              emptyLabel={ar ? `اختر ${selectedAccountLabel}` : `Select ${selectedAccountLabel}`}
               className="h-10 w-full min-w-0"
             />
           ) : (

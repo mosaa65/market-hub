@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1870,7 +1871,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       ? [
           {
             label: `المواد الخام (${toSystemDigits(rawMaterialCount)})`,
-            value: `${fmtNum(estimatedRawCost)} ${currencySymbol}`,
+            value: `${withCurrencySymbol(fmtNum(estimatedRawCost), currencySymbol)}`,
           } as PosTotalsRow,
         ]
       : []),
@@ -1880,7 +1881,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             label: `مواد التعبئة (${toSystemDigits(packagingCount)})`,
             value: (
               <span className="text-violet-600 dark:text-violet-400">
-                {fmtNum(estimatedPackagingCost)} {currencySymbol}
+                {withCurrencySymbol(fmtNum(estimatedPackagingCost), currencySymbol)}
               </span>
             ),
           } as PosTotalsRow,
@@ -1890,7 +1891,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       ? [
           {
             label: `الديزل (${fmtNum(Number(dieselLine?.quantity) || 0)})`,
-            value: `${fmtNum(estimatedDieselCost)} ${currencySymbol}`,
+            value: `${withCurrencySymbol(fmtNum(estimatedDieselCost), currencySymbol)}`,
           } as PosTotalsRow,
         ]
       : []),
@@ -1903,7 +1904,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             )})`,
             value: (
               <span className="text-sky-600 dark:text-sky-400">
-                {fmtNum(estimatedConversionCost)} {currencySymbol}
+                {withCurrencySymbol(fmtNum(estimatedConversionCost), currencySymbol)}
               </span>
             ),
           } as PosTotalsRow,
@@ -2143,7 +2144,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       ? `${toSystemDigits(rawMaterialCount)} مادة · ${
                           Number.isFinite(estimatedMaterialMass)
                             ? `${fmtNum(estimatedMaterialMass)} كجم`
-                            : `${fmtNum(estimatedRawCost)} ${currencySymbol}`
+                            : `${withCurrencySymbol(fmtNum(estimatedRawCost), currencySymbol)}`
                         }`
                       : undefined
                   }
@@ -2291,7 +2292,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   subtitle="أجور عمالة، وقود مقاس، تعبئة غير مخزنية — ما يخص هذه التشغيلة فقط"
                   chip={
                     costGridLines.length > 0
-                      ? `${toSystemDigits(costGridLines.length)} بند · ${fmtNum(estimatedConversionCost)} ${currencySymbol}`
+                      ? `${toSystemDigits(costGridLines.length)} بند · ${withCurrencySymbol(fmtNum(estimatedConversionCost), currencySymbol)}`
                       : undefined
                   }
                   actions={
@@ -2410,12 +2411,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   subtitle="شوالات وجواني وأكياس تُصرف من المخزون"
                   collapsedHint={
                     packagingCount > 0
-                      ? `${toSystemDigits(packagingCount)} مادة · ${fmtNum(estimatedPackagingCost)} ${currencySymbol}`
+                      ? `${toSystemDigits(packagingCount)} مادة · ${withCurrencySymbol(fmtNum(estimatedPackagingCost), currencySymbol)}`
                       : "اضغط لإضافة شوالات أو أكياس للتشغيلة (اختياري)"
                   }
                   chip={
                     packagingCount > 0
-                      ? `${toSystemDigits(packagingCount)} · ${fmtNum(estimatedPackagingCost)} ${currencySymbol}`
+                      ? `${toSystemDigits(packagingCount)} · ${withCurrencySymbol(fmtNum(estimatedPackagingCost), currencySymbol)}`
                       : undefined
                   }
                   collapsible
@@ -2473,12 +2474,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   subtitle="شوالات الحبوب المفرّغة تعود للمخزون وتُخصم قيمتها من تكلفة الحبوب"
                   collapsedHint={
                     recoveries.length > 0
-                      ? `${toSystemDigits(recoveries.length)} صنف · ${fmtNum(recoveryLinesTotal)} ${currencySymbol}`
+                      ? `${toSystemDigits(recoveries.length)} صنف · ${withCurrencySymbol(fmtNum(recoveryLinesTotal), currencySymbol)}`
                       : "اضغط لإرجاع شوالات الحبوب إلى المخزون (اختياري)"
                   }
                   chip={
                     recoveries.length > 0
-                      ? `− ${fmtNum(recoveryLinesTotal)} ${currencySymbol}`
+                      ? `− ${withCurrencySymbol(fmtNum(recoveryLinesTotal), currencySymbol)}`
                       : undefined
                   }
                   collapsible
@@ -2702,7 +2703,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                           سداد التكاليف المباشرة
                         </span>
                         <span className="font-mono text-[11px] font-bold tabular-nums text-sky-700 dark:text-sky-300">
-                          {fmtNum(directCostsTotal)} {currencySymbol}
+                          {withCurrencySymbol(fmtNum(directCostsTotal), currencySymbol)}
                         </span>
                       </div>
                       <DynamicPaymentSelector
@@ -2779,7 +2780,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       count={visibleMaterialCount}
                       rows={runTotalsRows}
                       totalLabel="إجمالي تكلفة التشغيلة"
-                      total={`${fmtNum(estimatedTotalRunCost)} ${currencySymbol}`}
+                      total={`${withCurrencySymbol(fmtNum(estimatedTotalRunCost), currencySymbol)}`}
                     />
                   </div>
                   {selfReferencingMaterial && (
@@ -2846,7 +2847,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             <div className="min-w-0 flex-1">
               <span className="block text-[10px] text-muted-foreground">إجمالي تكلفة التشغيلة</span>
               <span className="block truncate font-mono text-base font-black tabular-nums text-foreground">
-                {fmtNum(estimatedTotalRunCost)} {currencySymbol}
+                {withCurrencySymbol(fmtNum(estimatedTotalRunCost), currencySymbol)}
               </span>
               <span className="block truncate text-[10px] text-muted-foreground">
                 {visibleMaterialCount} مادة · {outputs.filter((o) => o.productId).length} ناتج

@@ -21,6 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { Ltr } from "@/components/ltr-value";
+import { withCurrencySymbol } from "@/lib/format";
 import { fmtAmount, fmtDate, paymentMethodLabel } from "@/lib/statements/format";
 import type {
   StatementEntityType,
@@ -57,7 +58,7 @@ function amountOf(row: StatementTransaction) {
 
 export function StatementAccountInsights({ result, entityType, lang, currencySymbol }: Props) {
   const ar = lang === "ar";
-  const money = (v: number) => `${fmtAmount(v)}${currencySymbol ? ` ${currencySymbol}` : ""}`;
+  const money = (v: number) => withCurrencySymbol(fmtAmount(v), currencySymbol);
 
   const stats = useMemo<Stat[]>(() => {
     const rows = result.transactions;

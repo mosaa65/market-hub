@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import { ShieldAlert, ArrowRight, ArrowLeft, Loader2, CheckCircle2 } from "lucide-react";
 import {
@@ -165,8 +166,8 @@ export function InvoiceEditConfirmDialog({
       ? [
           {
             label: isRtl ? "تكلفة المواد الخام" : "Material Cost",
-            beforeVal: `${toSystemDigits(money(Number(before.materialCost ?? before.subtotal)))} ${currencySymbol}`,
-            afterVal: `${toSystemDigits(money(Number(after.materialCost ?? after.subtotal)))} ${currencySymbol}`,
+            beforeVal: `${withCurrencySymbol(toSystemDigits(money(Number(before.materialCost ?? before.subtotal))), currencySymbol)}`,
+            afterVal: `${withCurrencySymbol(toSystemDigits(money(Number(after.materialCost ?? after.subtotal))), currencySymbol)}`,
             changed:
               Math.abs(
                 Number(before.materialCost ?? before.subtotal) -
@@ -175,16 +176,16 @@ export function InvoiceEditConfirmDialog({
           },
           {
             label: isRtl ? "تكاليف التحويل" : "Conversion Cost",
-            beforeVal: `${toSystemDigits(money(Number(before.conversionCost ?? 0)))} ${currencySymbol}`,
-            afterVal: `${toSystemDigits(money(Number(after.conversionCost ?? 0)))} ${currencySymbol}`,
+            beforeVal: `${withCurrencySymbol(toSystemDigits(money(Number(before.conversionCost ?? 0))), currencySymbol)}`,
+            afterVal: `${withCurrencySymbol(toSystemDigits(money(Number(after.conversionCost ?? 0))), currencySymbol)}`,
             changed:
               Math.abs(Number(before.conversionCost ?? 0) - Number(after.conversionCost ?? 0)) >
               0.005,
           },
           {
             label: isRtl ? "إجمالي تكلفة التشغيلة" : "Total Run Cost",
-            beforeVal: `${toSystemDigits(money(before.total))} ${currencySymbol}`,
-            afterVal: `${toSystemDigits(money(after.total))} ${currencySymbol}`,
+            beforeVal: `${withCurrencySymbol(toSystemDigits(money(before.total)), currencySymbol)}`,
+            afterVal: `${withCurrencySymbol(toSystemDigits(money(after.total)), currencySymbol)}`,
             changed: Math.abs(totalDiff) > 0.005,
             highlightClass: "font-black text-foreground",
           },
@@ -193,28 +194,28 @@ export function InvoiceEditConfirmDialog({
         ? [
             {
               label: isRtl ? "الخصم" : "Discount",
-              beforeVal: `${toSystemDigits(money(before.discount))} ${currencySymbol}`,
-              afterVal: `${toSystemDigits(money(after.discount))} ${currencySymbol}`,
+              beforeVal: `${withCurrencySymbol(toSystemDigits(money(before.discount)), currencySymbol)}`,
+              afterVal: `${withCurrencySymbol(toSystemDigits(money(after.discount)), currencySymbol)}`,
               changed: Math.abs(before.discount - after.discount) > 0.005,
             },
             {
               label: isRtl ? "صافي الإجمالي" : "Net Total",
-              beforeVal: `${toSystemDigits(money(before.total))} ${currencySymbol}`,
-              afterVal: `${toSystemDigits(money(after.total))} ${currencySymbol}`,
+              beforeVal: `${withCurrencySymbol(toSystemDigits(money(before.total)), currencySymbol)}`,
+              afterVal: `${withCurrencySymbol(toSystemDigits(money(after.total)), currencySymbol)}`,
               changed: Math.abs(totalDiff) > 0.005,
               highlightClass: "font-black text-foreground",
             },
             {
               label: isRtl ? "المدفوع" : "Paid",
-              beforeVal: `${toSystemDigits(money(before.paid))} ${currencySymbol}`,
-              afterVal: `${toSystemDigits(money(after.paid))} ${currencySymbol}`,
+              beforeVal: `${withCurrencySymbol(toSystemDigits(money(before.paid)), currencySymbol)}`,
+              afterVal: `${withCurrencySymbol(toSystemDigits(money(after.paid)), currencySymbol)}`,
               changed: Math.abs(before.paid - after.paid) > 0.005,
               highlightClass: "font-bold text-emerald-600 dark:text-emerald-400",
             },
             {
               label: isRtl ? "المتبقي الآجل" : "Remaining Due",
-              beforeVal: `${toSystemDigits(money(before.remaining))} ${currencySymbol}`,
-              afterVal: `${toSystemDigits(money(after.remaining))} ${currencySymbol}`,
+              beforeVal: `${withCurrencySymbol(toSystemDigits(money(before.remaining)), currencySymbol)}`,
+              afterVal: `${withCurrencySymbol(toSystemDigits(money(after.remaining)), currencySymbol)}`,
               changed: Math.abs(before.remaining - after.remaining) > 0.005,
               highlightClass:
                 after.remaining > 0 ? "font-bold text-rose-500" : "font-bold text-muted-foreground",

@@ -15,6 +15,7 @@
  *  - حذف «صفحة 1 من 1» الثابت وعبارة «جميع الحقوق محفوظة»؛ ترقيم الصفحات حقيقي.
  */
 
+import { withCurrencySymbol } from "@/lib/format";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
@@ -165,7 +166,9 @@ export function generateReportPrintHtml(
           { label: "الرصيد الافتتاحي", html: num(fmtQty(metrics.openingBalance)) },
           { label: "إجمالي الوارد (+)", html: num(fmtQty(metrics.totalInbound)), tone: "pos" },
           { label: "إجمالي الصادر (−)", html: num(fmtQty(metrics.totalOutbound)), tone: "neg" },
-          ...(metrics.netMovement !== undefined && metrics.netMovement !== null ? [{ label: "صافي الحركة", html: num(fmtQty(metrics.netMovement)) }] : []),
+          ...(metrics.netMovement !== undefined && metrics.netMovement !== null
+            ? [{ label: "صافي الحركة", html: num(fmtQty(metrics.netMovement)) }]
+            : []),
           { label: "الرصيد الختامي", html: num(fmtQty(metrics.closingBalance)), tone: "ink" },
         ]
       : [];
@@ -358,9 +361,21 @@ export function generateSingleStockReconciliationPrintHtml(
   ];
   if (!costHidden) {
     kpis.push(
-      { label: "قيمة العجز", value: `${formatAmountNumber(Number(doc.total_shortage_value ?? 0))} ${currency}`, tone: "neg" },
-      { label: "قيمة الزيادة", value: `${formatAmountNumber(Number(doc.total_surplus_value ?? 0))} ${currency}`, tone: "pos" },
-      { label: "صافي القيمة المالية", value: `${formatAmountNumber(Number(doc.net_value_variance ?? 0))} ${currency}`, tone: "ink" },
+      {
+        label: "قيمة العجز",
+        value: `${withCurrencySymbol(formatAmountNumber(Number(doc.total_shortage_value ?? 0)), currency)}`,
+        tone: "neg",
+      },
+      {
+        label: "قيمة الزيادة",
+        value: `${withCurrencySymbol(formatAmountNumber(Number(doc.total_surplus_value ?? 0)), currency)}`,
+        tone: "pos",
+      },
+      {
+        label: "صافي القيمة المالية",
+        value: `${withCurrencySymbol(formatAmountNumber(Number(doc.net_value_variance ?? 0)), currency)}`,
+        tone: "ink",
+      },
     );
   }
 
@@ -395,16 +410,34 @@ export function generateSingleStockReconciliationPrintHtml(
       const uomText =
         l.count_uom_name && l.count_uom_name !== l.base_uom_name
           ? `${l.base_uom_name} (العد: ${l.count_uom_name} × ${l.uom_conversion_factor ?? 1})`
-          : l.base_uom_name ?? "—";
+          : (l.base_uom_name ?? "—");
       const cells = [
         cell(String(l.sku ?? "—"), "start"),
         cell(String(l.product_name ?? "—"), "start"),
         cell(String(uomText), "center"),
-        cell(l.system_qty === null || l.system_qty === undefined ? "غير متاح" : num(Number(l.system_qty)), "end", true),
-        cell(l.counted_qty === null || l.counted_qty === undefined ? "غير متاح" : num(Number(l.counted_qty)), "end", true),
+        cell(
+          l.system_qty === null || l.system_qty === undefined
+            ? "غير متاح"
+            : num(Number(l.system_qty)),
+          "end",
+          true,
+        ),
+        cell(
+          l.counted_qty === null || l.counted_qty === undefined
+            ? "غير متاح"
+            : num(Number(l.counted_qty)),
+          "end",
+          true,
+        ),
         cell(`${qtyVar > 0 ? "+" : ""}${num(qtyVar)}`, "end", true),
         cell(String(vLabel), "center"),
-        cell(l.post_balance === null || l.post_balance === undefined ? "غير متاح" : num(Number(l.post_balance)), "end", true),
+        cell(
+          l.post_balance === null || l.post_balance === undefined
+            ? "غير متاح"
+            : num(Number(l.post_balance)),
+          "end",
+          true,
+        ),
       ];
       if (!costHidden) {
         cells.push(

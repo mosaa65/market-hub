@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -690,7 +691,7 @@ function ClosedYearCard({
         />
         <InfoTile
           label={ar ? "النتيجة المرحّلة" : "Result posted"}
-          value={`${money(Math.abs(summary.net_result))} ${currency}`}
+          value={`${withCurrencySymbol(money(Math.abs(summary.net_result)), currency)}`}
           hint={summary.net_result >= 0 ? (ar ? "ربح" : "Profit") : ar ? "خسارة" : "Loss"}
           mono
         />
@@ -1335,8 +1336,8 @@ function CloseYearDialog({
           </DialogTitle>
           <DialogDescription>
             {ar
-              ? `سيُرحَّل ${net >= 0 ? "صافي ربح" : "صافي خسارة"} قدره ${money(Math.abs(net))} ${currency} إلى الأرباح المحتجزة، وتُقفل كل فترات السنة. لا يمكن التراجع إلا بإعادة فتح يقوم بها المالك.`
-              : `A net ${net >= 0 ? "profit" : "loss"} of ${money(Math.abs(net))} ${currency} goes to retained earnings and all periods are locked. Only the owner can reopen.`}
+              ? `سيُرحَّل ${net >= 0 ? "صافي ربح" : "صافي خسارة"} قدره ${withCurrencySymbol(money(Math.abs(net)), currency)} إلى الأرباح المحتجزة، وتُقفل كل فترات السنة. لا يمكن التراجع إلا بإعادة فتح يقوم بها المالك.`
+              : `A net ${net >= 0 ? "profit" : "loss"} of ${withCurrencySymbol(money(Math.abs(net)), currency)} goes to retained earnings and all periods are locked. Only the owner can reopen.`}
           </DialogDescription>
         </DialogHeader>
 

@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fuel, Wand2, ChevronDown, HardHat } from "lucide-react";
@@ -204,7 +205,10 @@ export function MillingOperationCosts({
   const unit = selectedFuel?.baseUnit || "لتر";
   const showPicker = pickerOpen || (!value.dieselProductId && fuel.items.length > 0);
 
-  const summary = useMemo(() => `${fmt(total)} ${currency}`.trim(), [total, currency]);
+  const summary = useMemo(
+    () => `${withCurrencySymbol(fmt(total), currency)}`.trim(),
+    [total, currency],
+  );
 
   const totalsRef = useRef(onTotalsChange);
   totalsRef.current = onTotalsChange;
@@ -901,9 +905,7 @@ function DieselBreakdownPanel({
                     <span aria-hidden>×</span>
                     <span>{fmt(unitPrice)}</span>
                     <span aria-hidden>=</span>
-                    <strong>
-                      {fmt(total)} {currency}
-                    </strong>
+                    <strong>{withCurrencySymbol(fmt(total), currency)}</strong>
                   </>
                 )}
               </div>
@@ -931,7 +933,7 @@ function DieselBreakdownPanel({
                       </span>
                       <span className="shrink-0 text-end font-mono [unicode-bidi:isolate]">
                         <span className="block font-bold tabular-nums text-foreground">
-                          {fmt(row.cost)} {currency}
+                          {withCurrencySymbol(fmt(row.cost), currency)}
                         </span>
                         <span className="block text-[10.5px] font-semibold tabular-nums text-amber-700 dark:text-amber-300">
                           {fmt(row.liters, 3)} {unit}
@@ -958,7 +960,7 @@ function DieselBreakdownPanel({
                 الإجمالي · {fmt(quantity, 3)} {unit}
               </span>
               <span className="font-mono text-amber-700 [unicode-bidi:isolate] dark:text-amber-300">
-                {fmt(total)} {currency}
+                {withCurrencySymbol(fmt(total), currency)}
               </span>
             </div>
           </section>

@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { useEffect, useMemo, useRef } from "react";
 import { AlertCircle, CheckCircle2, Landmark, Plus, Trash2, WalletCards } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
@@ -495,8 +496,7 @@ export function SplitPaymentEditor({
                         : null;
                   // جميع الأوعية (صناديق، بنوك، ومحافظ) متعددة العملات: نحتفظ بعملة السطر الحالية.
                   const nextCurrency =
-                    row.currencyCode ||
-                    suggestedCurrencyFor(method, cashboxId ?? bankAccountId);
+                    row.currencyCode || suggestedCurrencyFor(method, cashboxId ?? bankAccountId);
                   setLineCurrency(row.key, nextCurrency, {
                     methodId,
                     reference: "",
@@ -547,7 +547,10 @@ export function SplitPaymentEditor({
                       {" · "}
                       {isAr ? "المعادل:" : "Equivalent:"}{" "}
                       <span className="tabular-nums" dir="ltr">
-                        {money(tenderBaseAmount(row, baseCurrency))} {baseCurrency}
+                        {withCurrencySymbol(
+                          money(tenderBaseAmount(row, baseCurrency)),
+                          baseCurrency,
+                        )}
                       </span>
                     </>
                   ) : null}

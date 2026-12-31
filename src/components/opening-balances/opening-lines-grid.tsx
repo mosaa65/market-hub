@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   handleLineCellNavigation,
@@ -556,7 +557,7 @@ const OpeningLineRow = memo(function OpeningLineRow({
           {isDebit ? (isRtl ? "مدين" : "Dr") : isRtl ? "دائن" : "Cr"}
           {isForeign && (
             <span className="ms-1 font-mono [direction:ltr]">
-              {toSystemDigits(money(originalAmount))} {lineCurrency}
+              {withCurrencySymbol(toSystemDigits(money(originalAmount)), lineCurrency)}
               {!(Number(line.exchange_rate) > 0) && (
                 <span className="ms-1 font-sans font-semibold text-amber-600 dark:text-amber-400">
                   {isRtl ? "بلا سعر" : "no rate"}

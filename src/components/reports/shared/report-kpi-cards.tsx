@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -52,7 +53,7 @@ export function formatKpi(kpi: Pick<ReportKpi, "value" | "kind">, currency: stri
   if (kpi.value === null) return "—";
   if (kpi.kind === "count") return toSystemDigits(String(Math.round(kpi.value)));
   if (kpi.kind === "percent") return `${toSystemDigits(kpi.value.toFixed(1))}%`;
-  return `${formatAmountNumber(kpi.value)} ${currency}`.trim();
+  return `${withCurrencySymbol(formatAmountNumber(kpi.value), currency)}`.trim();
 }
 
 interface ReportKpiCardsProps {

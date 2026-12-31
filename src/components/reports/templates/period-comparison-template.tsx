@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import {
@@ -121,7 +122,8 @@ export function PeriodComparisonTemplate({ definition }: { definition: ReportDef
   const format = (value: number | null, row: ComparisonRow) => {
     if (value === null) return "—";
     if (row.format === "percentage") return `${formatAmountNumber(value)}%`;
-    if (row.format === "money") return `${formatAmountNumber(value)} ${currencySymbol}`;
+    if (row.format === "money")
+      return `${withCurrencySymbol(formatAmountNumber(value), currencySymbol)}`;
     return formatAmountNumber(value);
   };
 
@@ -248,7 +250,9 @@ export function PeriodComparisonTemplate({ definition }: { definition: ReportDef
                     width={64}
                   />
                   <Tooltip
-                    formatter={(value: number) => `${formatAmountNumber(value)} ${currencySymbol}`}
+                    formatter={(value: number) =>
+                      `${withCurrencySymbol(formatAmountNumber(value), currencySymbol)}`
+                    }
                   />
                   <Legend />
                   <Bar

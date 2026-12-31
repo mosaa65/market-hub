@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrencySymbol } from "@/lib/format";
 import { AutoFitText } from "@/components/ui/auto-fit-text";
 import * as React from "react";
 import { useMemo, useState, useCallback } from "react";
@@ -713,8 +714,10 @@ export function ProductionCostDetailDrawer({
                           {isRtl ? "مجموع تكلفة المواد الخام" : "Total Raw Material Cost"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-foreground">
-                          {toSystemDigits(formatSystemNumber(totals.materialLines))}{" "}
-                          {currencySymbol}
+                          {withCurrencySymbol(
+                            toSystemDigits(formatSystemNumber(totals.materialLines)),
+                            currencySymbol,
+                          )}
                         </td>
                       </tr>
                     </tfoot>
@@ -843,7 +846,10 @@ export function ProductionCostDetailDrawer({
                             : "Total Output Inventory Value"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-emerald-600 dark:text-emerald-400">
-                          {toSystemDigits(formatSystemNumber(totals.products))} {currencySymbol}
+                          {withCurrencySymbol(
+                            toSystemDigits(formatSystemNumber(totals.products)),
+                            currencySymbol,
+                          )}
                         </td>
                       </tr>
                     </tfoot>
@@ -938,7 +944,10 @@ export function ProductionCostDetailDrawer({
                             : "Total recovered to packaging stock"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-violet-700 dark:text-violet-300">
-                          {toSystemDigits(formatSystemNumber(totals.recovery))} {currencySymbol}
+                          {withCurrencySymbol(
+                            toSystemDigits(formatSystemNumber(totals.recovery)),
+                            currencySymbol,
+                          )}
                         </td>
                       </tr>
                     </tfoot>
@@ -1063,7 +1072,10 @@ export function ProductionCostDetailDrawer({
                           {isRtl ? "مجموع تكاليف التحويل" : "Total Conversion Expenses"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-foreground">
-                          {toSystemDigits(formatSystemNumber(totals.conversion))} {currencySymbol}
+                          {withCurrencySymbol(
+                            toSystemDigits(formatSystemNumber(totals.conversion)),
+                            currencySymbol,
+                          )}
                         </td>
                       </tr>
                     </tfoot>
@@ -1117,7 +1129,10 @@ export function ProductionCostDetailDrawer({
                         </span>
                       </div>
                       <div className="text-end font-mono font-bold text-destructive">
-                        {toSystemDigits(formatSystemNumber(cost))} {currencySymbol}
+                        {withCurrencySymbol(
+                          toSystemDigits(formatSystemNumber(cost)),
+                          currencySymbol,
+                        )}
                       </div>
                     </div>
                   );
