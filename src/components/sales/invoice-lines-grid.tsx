@@ -63,6 +63,8 @@ export interface InvoiceLinesGridProps {
   onUpdate: (index: number, patch: Partial<PosCartLine>) => void;
   /** وحدات البيع المتاحة للسطر (من `product.sale_uoms` + الأساسية). */
   unitOptionsFor?: (line: PosCartLine) => UnitOption[];
+  /** الرصيد المتاح لهذا البند بوحدة البيع بعد حجز البنود الأخرى من الصنف نفسه. */
+  availableQuantityForLine?: (line: PosCartLine, index: number) => number | null;
   /** تغيير وحدة السطر — الشاشة تعيد سعر الوحدة وتحدّث الكمية. */
   onUnitChange?: (index: number, uomId: string | null) => void;
   onRemove: (index: number) => void;
@@ -91,6 +93,7 @@ interface InvoiceLineRowProps {
   isRtl: boolean;
   showProfit: boolean;
   unitOptions: UnitOption[];
+  availableQuantity: number | null;
   registerCell: (row: number, field: "qty" | "price", el: HTMLInputElement | null) => void;
   onFocusRow: (index: number) => void;
   onUpdate: (index: number, patch: Partial<PosCartLine>) => void;
@@ -110,6 +113,7 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
   isRtl,
   showProfit,
   unitOptions,
+  availableQuantity,
   registerCell,
   onFocusRow,
   onUpdate,
@@ -122,6 +126,20 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
   const unitCost = lineUnitCost(line);
   const lineProfit = unitCost == null ? null : computeProfit(lineAmount, unitCost * lineQty);
   const lineTone = profitTone(lineProfit?.marginPct ?? null);
+  const stockTracked = hasTrackedStock(line.product);
+  const available = stockTracked
+    ? Math.max(
+        0,
+        Number(
+          availableQuantity ??
+            Number(line.product.on_hand || 0) / Math.max(Number(line.uomFactor ?? 1), 1e-9),
+        ),
+      )
+    : null;
+  const exceedsAvailable = available != null && lineQty > available + 1e-9;
+  const depletesAvailable =
+    !exceedsAvailable && available != null && lineQty > 0 && lineQty >= available - 1e-9;
+  const productCode = line.product.barcode || line.product.sku;
   const qtyRef = React.useCallback(
     (el: HTMLInputElement | null) => registerCell(index, "qty", el),
     [registerCell, index],
@@ -134,9 +152,18 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
   return (
     <tr
       onFocusCapture={() => onFocusRow(index)}
-      className={cn("group transition-colors", active ? "bg-primary/5" : "hover:bg-muted/30")}
+      className={cn(
+        "group transition-colors",
+        exceedsAvailable
+          ? "border-2 border-rose-500/65 bg-rose-500/[0.07]"
+          : depletesAvailable
+            ? "border border-amber-500/60 bg-amber-500/[0.05]"
+            : active
+              ? "bg-primary/5"
+              : "hover:bg-muted/30",
+      )}
     >
-      <td className="px-2 py-2 text-center align-middle font-mono text-[11px] text-muted-foreground">
+      <td className="px-2 py-1.5 text-center align-middle font-mono text-[11px] text-muted-foreground">
         <div className="flex items-center justify-center gap-1">
           <span className="opacity-0 transition group-hover:opacity-100">
             <GripVertical className="size-3 cursor-grab text-muted-foreground/60" />
@@ -145,60 +172,63 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
         </div>
       </td>
 
-      <td className="px-3 py-2 align-middle">
-        <span className="block max-w-[34ch] truncate text-[13px] font-semibold text-foreground">
-          {line.product.name}
-        </span>
-        <span className="mt-0.5 block">
+      <td className="px-3 py-1.5 align-middle">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="block min-w-0 max-w-[34ch] truncate text-[13px] font-semibold leading-5 text-foreground">
+            {line.product.name}
+          </span>
           <ItemRoleBadge
             itemClass={line.product.item_class}
             itemNature={line.product.item_nature}
             inventoryPolicy={line.product.inventory_policy}
             isRtl={isRtl}
+            iconOnly
           />
-        </span>
-        {line.batchNumber && (
-          <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
-            {isRtl ? "دفعة" : "Batch"}: {line.batchNumber}
-          </span>
-        )}
-        {unitCost != null && (
-          <span className="mt-1 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded bg-muted/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            <span>
-              {isRtl ? "سعر الشراء" : "Purchase price"}:{" "}
-              <span className="font-mono font-semibold text-foreground/80">{money(unitCost)}</span>
+        </div>
+        <div className="mt-0.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap text-[9px] leading-4 text-muted-foreground">
+          {productCode && (
+            <span className="min-w-0 max-w-[14ch] shrink truncate font-mono" title={productCode}>
+              {productCode}
             </span>
-            {showProfit && lineQty > 0 && Number(line.unitPrice) > 0 && (
-              <span className={cn("font-semibold", PROFIT_TONE_TEXT[lineTone])}>
-                {isRtl ? "ربح الوحدة" : "Unit profit"}:{" "}
-                <span className="font-mono">{money(Number(line.unitPrice) - unitCost)}</span>
+          )}
+          {unitCost != null && (
+            <span className="shrink-0" title={isRtl ? "تكلفة الوحدة" : "Unit cost"}>
+              {isRtl ? "التكلفة" : "Cost"}:
+              <span className="ms-1 font-mono font-semibold text-foreground/75">
+                {money(unitCost)}
               </span>
-            )}
-          </span>
-        )}
-        <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-          {(line.product.sku || line.product.barcode) && (
-            <span className="font-mono">{line.product.sku || line.product.barcode}</span>
+            </span>
+          )}
+          {available != null && (
+            <span
+              className={cn(
+                "shrink-0 rounded px-1",
+                exceedsAvailable
+                  ? "bg-rose-500/10 font-semibold text-rose-700 dark:text-rose-300"
+                  : depletesAvailable
+                    ? "bg-amber-500/10 font-semibold text-amber-700 dark:text-amber-300"
+                    : "bg-muted/50 text-muted-foreground",
+              )}
+              title={
+                isRtl
+                  ? `المتاح قبل هذا البند: ${toSystemDigits(String(available))} ${line.uomLabel || ""}`
+                  : `Available before this line: ${toSystemDigits(String(available))} ${line.uomLabel || ""}`
+              }
+            >
+              {isRtl ? "المتاح" : "Available"} {toSystemDigits(String(available))}
+            </span>
+          )}
+          {line.batchNumber && (
+            <span className="shrink-0 font-mono" title={line.batchNumber}>
+              {isRtl ? "دفعة" : "Batch"}: {line.batchNumber}
+            </span>
           )}
           {line.spec && (
-            <span className="rounded border border-primary/20 bg-primary/[0.07] px-1 text-[9px] font-semibold text-primary">
+            <span className="shrink-0 rounded border border-primary/20 bg-primary/[0.07] px-1 font-semibold text-primary">
               {isRtl ? "مواصفات" : "Spec"}
             </span>
           )}
-          {(() => {
-            if (!hasTrackedStock(line.product)) return null;
-            const factor = line.uomFactor ?? 1;
-            if ((Number(line.quantity) || 0) * factor <= Number(line.product.on_hand)) return null;
-            const available = line.product.on_hand / Math.max(factor, 1e-9);
-            return (
-              <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
-                {isRtl
-                  ? `يتجاوز المتاح ${toSystemDigits(String(Math.round(available * 100) / 100))} ${line.uomLabel || ""}`
-                  : `over stock ${toSystemDigits(String(Math.round(available * 100) / 100))} ${line.uomLabel || ""}`}
-              </span>
-            );
-          })()}
-        </span>
+        </div>
       </td>
 
       <td className="px-2 py-2 align-middle text-center">
@@ -246,8 +276,8 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
             }}
             onKeyDown={(e) => onCellKeyDown(e, index, "qty")}
             {...lineCellProps(index, "qty")}
-            className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [text-align:center] [direction:ltr]"
-            containerClassName="[&_input]:h-8 [&_input]:text-center"
+            className="h-9 rounded-lg border-border bg-surface px-2 text-center text-sm font-bold tabular-nums text-foreground [text-align:center] [direction:ltr]"
+            containerClassName="[&_input]:h-9 [&_input]:text-center [&_input]:text-sm [&_input]:font-bold"
             aria-label={isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`}
           />
         </div>
@@ -344,6 +374,7 @@ export function InvoiceLinesGrid({
   isRtl,
   onUpdate,
   unitOptionsFor,
+  availableQuantityForLine,
   onUnitChange,
   onRemove,
   onMove,
@@ -537,6 +568,7 @@ export function InvoiceLinesGrid({
                 isRtl={isRtl}
                 showProfit={showProfit}
                 unitOptions={unitOptionsFor?.(line) ?? EMPTY_UNIT_OPTIONS}
+                availableQuantity={availableQuantityForLine?.(line, index) ?? null}
                 registerCell={registerCell}
                 onFocusRow={setActiveRow}
                 onUpdate={onUpdate}

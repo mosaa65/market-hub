@@ -841,6 +841,25 @@ export function SalesInvoiceComposer({
     [originalBaseQtyByProduct, rawOnHandById],
   );
 
+  const availableQuantityForLine = useCallback(
+    (line: PosCartLine, index: number) => {
+      if (!hasTrackedStock(line.product)) return null;
+      const reservedByOtherLines = cart.reduce(
+        (sum, other, otherIndex) =>
+          otherIndex === index || other.product.id !== line.product.id
+            ? sum
+            : sum + lineBaseQuantity(other.quantity, other.uomFactor),
+        0,
+      );
+      return availableInUnit({
+        available: availableOnHand(line.product),
+        reservedByOtherLines,
+        factor: line.uomFactor,
+      });
+    },
+    [availableOnHand, cart],
+  );
+
   /* --------------------------------------------------------------- POS */
 
   /**
@@ -2229,6 +2248,7 @@ export function SalesInvoiceComposer({
                         focusLineRequest={focusLineRequest}
                         isRtl={isRtl}
                         onUpdate={updateLine}
+                        availableQuantityForLine={availableQuantityForLine}
                         unitOptionsFor={unitOptionsFor}
                         onUnitChange={changeLineUom}
                         onRemove={removeLine}

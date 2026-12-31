@@ -21,6 +21,7 @@ import {
   ConvertStockDto,
 } from "../dto/stock.dto";
 import { normalizeAndBalanceOpeningLines } from "./opening-balance-lines";
+import { readBaseCurrency } from "../../../common/money";
 import {
   netJournalDifference,
   openingJournalLines,
@@ -560,7 +561,6 @@ export class StockService {
     session: ServerSession,
     input: { effectiveDate: string; lines: any; notes?: string | null },
   ) {
-    const lines = normalizeAndBalanceOpeningLines(input.lines);
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
@@ -570,6 +570,9 @@ export class StockService {
           "Only owner, manager or accountant may manage opening balances",
         );
       }
+      // H-7: تمرير العملة الأساسية حتى يُرفض السطر الأجنبي بلا سعر صرف صريح.
+      const baseCurrency = await readBaseCurrency(tx);
+      const lines = normalizeAndBalanceOpeningLines(input.lines, baseCurrency);
 
       const { rows: seqRows } = await tx.query<{ n: string }>(
         "SELECT public.fn_next_document_number('opening_balance', NULL::uuid, NULL::uuid, NULL::uuid, $1::timestamp) AS n",
@@ -594,7 +597,6 @@ export class StockService {
     session: ServerSession,
     input: { documentId: string; effectiveDate: string; lines: any; notes?: string | null },
   ) {
-    const lines = normalizeAndBalanceOpeningLines(input.lines);
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertAnyRole(
         session,
@@ -602,6 +604,8 @@ export class StockService {
         "Only owner, manager or accountant may manage opening balances",
         tx,
       );
+      const baseCurrency = await readBaseCurrency(tx);
+      const lines = normalizeAndBalanceOpeningLines(input.lines, baseCurrency);
       const { rows: documents } = await tx.query<{ status: string }>(
         "SELECT status FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
         [input.documentId],
