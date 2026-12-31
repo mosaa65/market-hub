@@ -25,6 +25,11 @@ import {
   type CashSourceFailure,
   type CashSourceSpec,
 } from "./cash-source-health";
+import {
+  missingSplitParentIds,
+  parentsWithoutScopedSplits,
+  queryByIdChunks,
+} from "./split-completion";
 
 export const CASH_ENTITY_ID = "treasury";
 const CASH_ACCOUNT_PREFIX = "treasury:";
@@ -904,6 +909,18 @@ export async function loadCashStatement(
       : target.kind === "account"
         ? `from_bank_account_id.eq.${target.id},to_bank_account_id.eq.${target.id}`
         : null;
+  /*
+   * سطور الدفع المجزأ تُصفّى بوعائها هي لا بوعاء رأس المستند، فرأس المستند المجزأ
+   * بلا صندوق ولا بنك. نشمل أيضًا السطور بلا وعاء لتُسند لاحقًا إلى الوعاء
+   * الافتراضي لطريقتها (assignRealVessel) كما يفعل الخادم عند الترحيل.
+   */
+  const splitWithoutVessel = "and(cashbox_id.is.null,bank_account_id.is.null)";
+  const splitVesselFilter = isSingleTarget
+    ? `${singleCol}.eq.${target.id},${splitWithoutVessel}`
+    : groupAccountFilter
+      ? `${groupAccountFilter},${splitWithoutVessel}`
+      : null;
+  const completesSplitParents = isSingleTarget || target.kind === "group";
 
   // استعلامات التقسيمات تُجلب كاملة فقط عند الحاجة (أو مقيّدة بالوعاء، مع جلب التقسيمات لتحديد السندات المفصّلة)
   const [
@@ -945,18 +962,13 @@ export async function loadCashStatement(
         groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
       )
       .order("created_at", { ascending: true }),
-    applySingleVessel(
-      (supabase as any)
-        .from("customer_payment_splits")
-        .select(
-          "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
-        )
-        .not("payment_id", "is", null),
-    )
-      .or(
-        groupAccountFilter ??
-          (isSingleTarget ? `${singleCol}.eq.${target.id}` : "payment_id.not.is.null"),
+    (supabase as any)
+      .from("customer_payment_splits")
+      .select(
+        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
       )
+      .not("payment_id", "is", null)
+      .or(splitVesselFilter ?? "payment_id.not.is.null")
       .order("occurred_at", { ascending: true }),
     applySingleVessel(
       (supabase as any)
@@ -970,19 +982,14 @@ export async function loadCashStatement(
         groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
       )
       .order("created_at", { ascending: true }),
-    applySingleVessel(
-      (supabase as any)
-        .from("customer_payment_splits")
-        .select(
-          "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
-        )
-        .not("invoice_id", "is", null)
-        .is("payment_id", null),
-    )
-      .or(
-        groupAccountFilter ??
-          (isSingleTarget ? `${singleCol}.eq.${target.id}` : "invoice_id.not.is.null"),
+    (supabase as any)
+      .from("customer_payment_splits")
+      .select(
+        "id,payment_id,invoice_id,method,amount,cashbox_id,bank_account_id,payment_method_id,reference_no,occurred_at,created_by,currency_code,exchange_rate,original_amount",
       )
+      .not("invoice_id", "is", null)
+      .is("payment_id", null)
+      .or(splitVesselFilter ?? "invoice_id.not.is.null")
       .order("occurred_at", { ascending: true }),
     applySingleVessel(
       (supabase as any)
@@ -996,18 +1003,13 @@ export async function loadCashStatement(
         groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
       )
       .order("created_at", { ascending: true }),
-    applySingleVessel(
-      (supabase as any)
-        .from("payment_splits")
-        .select(
-          "id,document_type,document_id,method,amount,reference,cashbox_id,bank_account_id,payment_method_id,occurred_at,created_by",
-        )
-        .eq("document_type", "purchase_invoice"),
-    )
-      .or(
-        groupAccountFilter ??
-          (isSingleTarget ? `${singleCol}.eq.${target.id}` : "document_id.not.is.null"),
+    (supabase as any)
+      .from("payment_splits")
+      .select(
+        "id,document_type,document_id,method,amount,reference,cashbox_id,bank_account_id,payment_method_id,occurred_at,created_by,currency_code,exchange_rate,original_amount",
       )
+      .eq("document_type", "purchase_invoice")
+      .or(splitVesselFilter ?? "document_id.not.is.null")
       .order("occurred_at", { ascending: true }),
     // جميع المصروفات القديمة غير المرحلة للنظام الجديد (بغض النظر عن payment_method)
     (supabase as any)
@@ -1358,6 +1360,132 @@ export async function loadCashStatement(
   const collectionPayments = paymentsRes.error
     ? []
     : ((paymentsRes.data ?? []) as unknown as CustomerPaymentRow[]);
+  const purchaseInvoices = purchasesRes.error
+    ? []
+    : ((purchasesRes.data ?? []) as unknown as PurchasePaidRow[]);
+
+  /*
+   * مستندات مجلوبة لأن رأسها يحمل الوعاء لكن لها سطور تقسيم في أوعية أخرى فقط:
+   * لا يُعرض مبلغ رأسها على هذا الوعاء (وإلا ظهر المبلغ كاملًا على وعاء واحد).
+   */
+  const salesSplitElsewhere = new Set<string>();
+  const paymentsSplitElsewhere = new Set<string>();
+  const purchasesSplitElsewhere = new Set<string>();
+
+  if (completesSplitParents) {
+    const salesSplitRows = (salesSplitsRes.error ? [] : (salesSplitsRes.data ?? [])) as Array<{
+      invoice_id: string | null;
+    }>;
+    const paymentSplitRows = (
+      customerSplitsRes.error ? [] : (customerSplitsRes.data ?? [])
+    ) as Array<{ payment_id: string | null }>;
+    const purchaseSplitRows = (
+      purchaseSplitsRes.error ? [] : (purchaseSplitsRes.data ?? [])
+    ) as Array<{ document_id: string | null }>;
+
+    const salesSelect =
+      "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, customers(name)";
+    const paymentsSelect =
+      "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, currency_code, exchange_rate, original_amount, customers(name)";
+    const purchasesSelect =
+      "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, suppliers(name)";
+
+    const [
+      missingSales,
+      missingPayments,
+      missingPurchases,
+      salesSplitOwners,
+      paymentSplitOwners,
+      purchaseSplitOwners,
+    ] = await Promise.all([
+      queryByIdChunks<PurchasePaidRow>(
+        salesRes.error
+          ? []
+          : missingSplitParentIds(
+              salesInvoices.map((r) => r.id),
+              salesSplitRows.map((r) => r.invoice_id),
+            ),
+        (ids) => (supabase as any).from("sales_invoices").select(salesSelect).in("id", ids),
+      ),
+      queryByIdChunks<CustomerPaymentRow>(
+        paymentsRes.error
+          ? []
+          : missingSplitParentIds(
+              collectionPayments.map((r) => r.id),
+              paymentSplitRows.map((r) => r.payment_id),
+            ),
+        (ids) => (supabase as any).from("customer_payments").select(paymentsSelect).in("id", ids),
+      ),
+      queryByIdChunks<PurchasePaidRow>(
+        purchasesRes.error
+          ? []
+          : missingSplitParentIds(
+              purchaseInvoices.map((r) => r.id),
+              purchaseSplitRows.map((r) => r.document_id),
+            ),
+        (ids) => (supabase as any).from("purchase_invoices").select(purchasesSelect).in("id", ids),
+      ),
+      queryByIdChunks<{ invoice_id: string | null }>(
+        parentsWithoutScopedSplits(
+          salesInvoices.map((r) => r.id),
+          salesSplitRows.map((r) => r.invoice_id),
+        ),
+        (ids) =>
+          (supabase as any)
+            .from("customer_payment_splits")
+            .select("invoice_id")
+            .is("payment_id", null)
+            .in("invoice_id", ids),
+      ),
+      queryByIdChunks<{ payment_id: string | null }>(
+        parentsWithoutScopedSplits(
+          collectionPayments.map((r) => r.id),
+          paymentSplitRows.map((r) => r.payment_id),
+        ),
+        (ids) =>
+          (supabase as any)
+            .from("customer_payment_splits")
+            .select("payment_id")
+            .in("payment_id", ids),
+      ),
+      queryByIdChunks<{ document_id: string | null }>(
+        parentsWithoutScopedSplits(
+          purchaseInvoices.map((r) => r.id),
+          purchaseSplitRows.map((r) => r.document_id),
+        ),
+        (ids) =>
+          (supabase as any)
+            .from("payment_splits")
+            .select("document_id")
+            .eq("document_type", "purchase_invoice")
+            .in("document_id", ids),
+      ),
+    ]);
+
+    const completion = summarizeCashSources(
+      [
+        { key: "sales_invoices(split)", result: missingSales, core: true },
+        { key: "customer_payments(split)", result: missingPayments, core: true },
+        { key: "purchase_invoices(split)", result: missingPurchases, core: true },
+        { key: "customer_payment_splits(sale)", result: salesSplitOwners, core: true },
+        { key: "customer_payment_splits(payment)", result: paymentSplitOwners, core: true },
+        { key: "payment_splits(purchase)", result: purchaseSplitOwners, core: true },
+      ],
+      lang,
+    );
+    failedSources.push(...completion.failures);
+    warnings.push(...completion.warnings);
+
+    salesInvoices.push(...missingSales.data);
+    collectionPayments.push(...missingPayments.data);
+    purchaseInvoices.push(...missingPurchases.data);
+    for (const row of salesSplitOwners.data)
+      if (row.invoice_id) salesSplitElsewhere.add(row.invoice_id);
+    for (const row of paymentSplitOwners.data)
+      if (row.payment_id) paymentsSplitElsewhere.add(row.payment_id);
+    for (const row of purchaseSplitOwners.data)
+      if (row.document_id) purchasesSplitElsewhere.add(row.document_id);
+  }
 
   const customerPaymentSplits = customerSplitsRes.error
     ? []
@@ -1452,6 +1580,7 @@ export async function loadCashStatement(
       }
       continue;
     }
+    if (paymentsSplitElsewhere.has(row.id)) continue;
     if (Number(row.amount ?? 0) > 0 && !detailedPaymentIds.has(row.id)) {
       const entry = customerPaymentToCashEntry(row, lang);
       entries.push(entry);
@@ -1488,6 +1617,7 @@ export async function loadCashStatement(
       }
       continue;
     }
+    if (salesSplitElsewhere.has(invoice.id)) continue;
     const originalSalePaid = Math.max(
       0,
       Number(invoice.paid ?? 0) - (customerPaymentsByInvoice.get(invoice.id) ?? 0),
@@ -1505,9 +1635,7 @@ export async function loadCashStatement(
     return groups;
   }, new Map<string, typeof purchasePaymentSplits>());
 
-  for (const invoice of (purchasesRes.error
-    ? []
-    : (purchasesRes.data ?? [])) as unknown as PurchasePaidRow[]) {
+  for (const invoice of purchaseInvoices) {
     const splits = purchaseSplitsByInvoice.get(invoice.id) ?? [];
     if (splits.length) {
       for (const split of splits) {
@@ -1534,6 +1662,7 @@ export async function loadCashStatement(
       }
       continue;
     }
+    if (purchasesSplitElsewhere.has(invoice.id)) continue;
     const entry = supplierPaymentToCashEntry(invoice, lang);
     if (!entry) continue;
     entry.sourceKind = "derived";
