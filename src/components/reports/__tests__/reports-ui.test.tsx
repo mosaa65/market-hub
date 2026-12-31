@@ -105,6 +105,9 @@ const text = (html: string) =>
 {
   const layout = read("shared/report-layout.tsx");
   assert.match(layout, /SavedReportControls/, "عناصر الحفظ في رأس كل تقرير");
+  assert.match(layout, /ReportPrintDialog/, "حوار الطباعة الموحّد مرتبط بكل تقرير");
+  assert.doesNotMatch(read("shared/report-toolbar.tsx"), /onExport/, "لا زر تصدير في شريط أدوات التقارير");
+  assert.doesNotMatch(read("templates/stock-reconciliation-template.tsx"), /type="date"/, "لا حقول تاريخ أصلية في تقرير الجرد");
 }
 
 // ── وجهة النقر ────────────────────────────────────────────────────

@@ -41,7 +41,6 @@
     "test:scripts": "node scripts/checks/run-tsx-tests.mjs",
     "test:statements": "npx tsx src/lib/statements/__tests__/engine.test.ts && npx tsx src/lib/statements/__tests__/detail-columns.test.ts",
     "test:print-engine": "npx tsx src/lib/templates/__tests__/print-engine.test.ts",
-    "test:reports-export": "npx tsx src/lib/reports/__tests__/reports-export.test.ts",
     "test:report-rules": "npx tsx src/lib/reports/__tests__/calculation-rules.test.ts",
     "test:report-line-economics": "npx tsx src/lib/reports/__tests__/line-economics.test.ts",
     "test:report-period": "npx tsx src/lib/reports/__tests__/report-period.test.ts",

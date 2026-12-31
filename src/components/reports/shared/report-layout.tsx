@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import type { ReportDefinition } from "@/lib/reports/types";
-import { ReportExportDialog } from "./report-export-dialog";
+import { ReportPrintDialog } from "./report-print-dialog";
 import { ReportHeader } from "./report-header";
 import { SavedReportControls } from "./saved-report-controls";
 import { ReportToolbar, type ReportToolbarProps } from "./report-toolbar";
@@ -15,10 +15,10 @@ export interface ReportLayoutProps {
   headerActions?: ReactNode;
   /** صف البطاقات بين العنوان وشريط الأدوات. */
   kpis?: ReactNode;
-  toolbar: Omit<ReportToolbarProps, "onPrint" | "onExport">;
-  /** بيانات الطباعة والتصدير؛ بدونها لا يظهر الزران. */
+  toolbar: Omit<ReportToolbarProps, "onPrint">;
+  /** بيانات الطباعة الموحّدة؛ بدونها لا يظهر زر الطباعة. */
   exportPayload?: ReportExportPayload;
-  /** جلب كامل النتائج المفلترة عند التصدير أو الطباعة. */
+  /** جلب كامل النتائج المفلترة عند الطباعة. */
   loadFullExportPayload?: () => Promise<ReportExportPayload>;
   children: ReactNode;
   /** الترقيم أسفل الجدول. */
@@ -48,8 +48,7 @@ export function ReportLayout({
   footer,
 }: ReportLayoutProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [exportMode, setExportMode] = useState<"print" | "export">("print");
+  const [printOpen, setPrintOpen] = useState(false);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -62,11 +61,6 @@ export function ReportLayout({
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
-
-  const openDialog = (mode: "print" | "export") => {
-    setExportMode(mode);
-    setExportOpen(true);
-  };
 
   return (
     <div
@@ -90,8 +84,7 @@ export function ReportLayout({
 
       <ReportToolbar
         {...toolbar}
-        onPrint={exportPayload ? () => openDialog("print") : undefined}
-        onExport={exportPayload ? () => openDialog("export") : undefined}
+        onPrint={exportPayload ? () => setPrintOpen(true) : undefined}
       />
 
       {children}
@@ -99,12 +92,11 @@ export function ReportLayout({
       {footer}
 
       {exportPayload ? (
-        <ReportExportDialog
-          open={exportOpen}
-          onOpenChange={setExportOpen}
+        <ReportPrintDialog
+          open={printOpen}
+          onOpenChange={setPrintOpen}
           payload={exportPayload}
           loadFullPayload={loadFullExportPayload}
-          defaultMode={exportMode}
         />
       ) : null}
     </div>

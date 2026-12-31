@@ -19,6 +19,7 @@ import { CLASSIFICATION_GAP_LABELS_AR } from "../labels/classification-gap-label
 import { INVENTORY_SERVER_REPORTS } from "./inventory-reports";
 import { CUSTOMER_ACCOUNT_REPORTS, SUPPLIER_ACCOUNT_REPORTS } from "./party-reports";
 import { SUPPLIER_ITEM_REPORTS } from "./supplier-item-reports";
+import { ANALYTICS_REPORTS } from "./analytics-reports";
 import { CUSTOMER_ANALYTICS_REPORTS } from "./customer-analytics-reports";
 import { CONTROL_SERVER_REPORTS, REPORT_OPERATIONS_DAILY_AUDIT } from "./control-reports";
 
@@ -2290,7 +2291,7 @@ export const REPORT_CUSTOMERS_TURNOVER: ReportDefinition = {
   viewTemplate: "grouped_ranking",
   titleAr: "كشف مبيعات ومتحصلات العملاء",
   titleEn: "Customer Sales & Collections",
-  descriptionAr: "تحليل مبيعات العملاء وإجمالي المبالغ المسددة والمتبقية لكل عميل.",
+  descriptionAr: "تحليل مبيعات العملاء والمبالغ المسددة على الفواتير خلال الفترة (للتحصيل الفعلي من السندات والدفتر راجع أرصدة العملاء وسجل سندات القبض).",
   dataProviderId: "dp-sales-register",
   dataSourceName: "sales_register",
   rowGrainAr: "عميل مجمّع خلال الفترة",
@@ -2546,7 +2547,7 @@ export const REPORT_SUPPLIERS_PAYABLES: ReportDefinition = {
   viewTemplate: "detailed_table",
   titleAr: "كشف مستحقات والتزامات الموردين",
   titleEn: "Supplier Payables & Invoices",
-  descriptionAr: "متابعة التزامات التوريد وفواتير المشتريات المؤكدة لكل مورد.",
+  descriptionAr: "تفصيل فواتير المشتريات المؤكدة لكل مورد خلال الفترة (للرصيد الفعلي بعد السداد والمرتجعات راجع أرصدة الموردين).",
   dataProviderId: "dp-purchase-register",
   dataSourceName: "purchase_register",
   rowGrainAr: "فاتورة شراء وتوريد",
@@ -2649,6 +2650,7 @@ const REPORT_DEFINITIONS: ReportDefinition[] = [
   ...CUSTOMER_ACCOUNT_REPORTS,
   REPORT_CUSTOMERS_TURNOVER,
   ...CUSTOMER_ANALYTICS_REPORTS,
+  ...ANALYTICS_REPORTS,
   ...SUPPLIER_ACCOUNT_REPORTS,
   REPORT_SUPPLIERS_PAYABLES,
   ...SUPPLIER_ITEM_REPORTS,
@@ -2721,4 +2723,5 @@ export * from "./customer-analytics-reports";
 export * from "./inventory-reports";
 export * from "./supplier-item-reports";
 export * from "./control-reports";
+export * from "./analytics-reports";
 export * from "./column-bridge";

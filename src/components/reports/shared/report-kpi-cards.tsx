@@ -123,11 +123,16 @@ export function ReportKpiCards({
 export function ReportKpiSection({
   definition,
   currencySymbol,
+  serverMetrics,
 }: {
   definition: ReportDefinition;
   currencySymbol: string;
+  serverMetrics?: Record<string, unknown> | null;
 }) {
-  const { kpis, loading, hasCurrent, compareRange, compare } = useReportKpis(definition);
+  const { kpis, loading, hasCurrent, compareRange, compare } = useReportKpis(
+    definition,
+    serverMetrics,
+  );
   return (
     <ReportKpiCards
       kpis={kpis}
