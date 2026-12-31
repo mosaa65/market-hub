@@ -177,6 +177,7 @@ export function directionLabel(
   direction: StatementDirection,
   entityType: StatementEntityType,
   lang: "ar" | "en",
+  treasuryKind?: "cashbox" | "bank" | "wallet" | "all" | "unassigned",
 ): string {
   const ar = lang === "ar";
   if (direction === "zero") return ar ? "رصيد صافٍ (صفر)" : "Settled (zero)";
@@ -201,13 +202,36 @@ export function directionLabel(
         : "Debit — advance to supplier";
   }
 
-  return direction === "debit"
-    ? ar
-      ? "رصيد متاح"
-      : "Available balance"
-    : ar
-      ? "عجز في الصندوق"
-      : "Cash deficit";
+  if (direction === "debit") {
+    if (treasuryKind === "bank") return ar ? "رصيد بنكي متاح" : "Available bank balance";
+    if (treasuryKind === "wallet") return ar ? "رصيد محفظة متاح" : "Available wallet balance";
+    return ar ? "رصيد متاح" : "Available balance";
+  }
+
+  switch (treasuryKind) {
+    case "bank":
+      return ar
+        ? "رصيد سالب — سحب على المكشوف (حساب بنكي)"
+        : "Negative balance — bank overdraft";
+    case "wallet":
+      return ar
+        ? "رصيد سالب — تجاوز رصيد المحفظة الإلكترونية"
+        : "Negative balance — e-wallet overdraft";
+    case "all":
+      return ar
+        ? "رصيد سالب مجمّع — راجع أرصدة الصناديق والبنوك والمحافظ"
+        : "Negative consolidated balance — check vessels";
+    case "unassigned":
+      return ar
+        ? "رصيد سالب لحركات غير مسندة لوعاء"
+        : "Negative balance on unassigned movements";
+    case "cashbox":
+      return ar
+        ? "رصيد سالب — عجز أو سحب زائد من الصندوق"
+        : "Negative balance — cashbox deficit/overdraft";
+    default:
+      return ar ? "رصيد سالب (سحب مكشوف)" : "Negative balance (overdraft)";
+  }
 }
 
 /** لون دلالي للرصيد — يستخدمه العرض والطباعة */
