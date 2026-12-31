@@ -88,6 +88,64 @@ const html = renderUnifiedDocument({
 });
 check("A4 shows the exchange rate", text(html).includes("530"));
 check("A4 shows base equivalent", text(html).includes("53,000"));
+check("A4 names the configured base currency", text(html).includes("المعادل بـ ريال يمني (YER)"));
+
+const invoiceTemplateIds = [
+  "standard",
+  "elegant",
+  "formal",
+  "thermal",
+  "thermal-qr",
+  "thermal-milling",
+  "milling-clean",
+  "milling-master",
+] as const;
+for (const templateId of invoiceTemplateIds) {
+  const paperId = templateId.startsWith("thermal") ? "thermal-80" : "a4";
+  const templateHtml = renderUnifiedDocument({
+    doc: {
+      ...settled,
+      docType: "customer_invoice",
+      number: "INV-CURRENCY",
+      date: "2026-12-25T10:00:00Z",
+      title: "فاتورة",
+    } as any,
+    documentType: "customer_invoice",
+    templateId,
+    paperId,
+    rtl: true,
+  });
+  check(
+    `${templateId} identifies the equivalent currency by configured name`,
+    text(templateHtml).includes("المعادل بـ ريال يمني (YER)"),
+  );
+  check(
+    `${templateId} preserves the Arabic document direction`,
+    templateHtml.includes('<html dir="rtl" lang="ar">'),
+  );
+}
+
+const missingRateHtml = renderUnifiedDocument({
+  doc: {
+    docType: "customer_invoice",
+    title: "فاتورة",
+    number: "INV-NO-RATE",
+    date: "2026-12-25",
+    lines: [],
+    currencyCode: "USD",
+    baseCurrencyCode: "YER",
+    baseCurrency: "ر.ي",
+    total: 10,
+  } as any,
+  templateId: "standard",
+  paperId: "a4",
+  rtl: true,
+});
+check(
+  "missing foreign exchange rate is explicitly disclosed",
+  text(missingRateHtml).includes("سعر الصرف غير مسجل") &&
+    text(missingRateHtml).includes("ريال يمني (YER)"),
+);
 
 check("tafqeet uses the document currency", numberToArabicWords(25, "USD").includes("دولار"));
 
