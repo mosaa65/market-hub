@@ -42,6 +42,9 @@ export interface PeriodControlProps {
   /** وضع المقارنة الحالي. يظهر منتقي المقارنة فقط عند تمرير `onCompareChange`. */
   compare?: ReportCompareMode;
   onCompareChange?: (mode: ReportCompareMode) => void;
+  /** وضع «كما في تاريخ» لتقارير الأرصدة والتقييم وأعمار الذمم (اختياري). */
+  asOf?: string;
+  onAsOfChange?: (day: string) => void;
 }
 
 function parseDay(value: string): Date | null {
@@ -92,7 +95,7 @@ function CompareOptions({
         role="radiogroup"
         aria-label={isAr ? "المقارنة" : "Compare with"}
       >
-        {REPORT_COMPARE_MODES.map((mode) => {
+        {REPORT_COMPARE_MODES.filter((mode) => mode !== "custom").map((mode) => {
           const selected = mode === value;
           const disabled = mode !== "none" && !hasRange;
           const hint = mode === "none" ? null : compareRangeText(from, to, mode);
@@ -143,8 +146,26 @@ export function PeriodControl({
   className,
   compare = "none",
   onCompareChange,
+  asOf,
+  onAsOfChange,
 }: PeriodControlProps) {
   const isAr = lang.startsWith("ar");
+  if (onAsOfChange) {
+    return (
+      <div className={cn("inline-flex flex-wrap items-center gap-1.5", embedded ? "" : "rounded-full border border-border/70 bg-surface px-2 py-1", className)}>
+        <span className="px-1.5 text-[11px] font-semibold text-muted-foreground">
+          {isAr ? "كما في" : "As of"}
+        </span>
+        <PosDatePicker
+          value={asOf ?? ""}
+          onChange={onAsOfChange}
+          allowEmpty
+          className="h-8 rounded-full border-border/70 bg-background px-3 font-mono text-xs"
+          controlClassName="min-w-[9.5rem]"
+        />
+      </div>
+    );
+  }
   const [manualOpen, setManualOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);

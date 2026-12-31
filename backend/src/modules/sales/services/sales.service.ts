@@ -1618,10 +1618,13 @@ export class SalesService {
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
       }
 
-      if (tenderSplits.length > 0 && input.customerId) {
-        for (const split of tenderSplits) {
+      // نفس قاعدة الإنشاء: تُسجَّل كل قنوات الخزينة (مجزأة أو دفع مباشر موثق بعملته)،
+      // ولو كان العميل نقديًا عابرًا بلا حساب — وإلا اختفت أجزاء الدفع من كشف
+      // الصندوق/البنك/المحفظة ومن جلسة الكاشير بعد تعديل الفاتورة.
+      if (recordedTenderSplits.length > 0) {
+        for (const split of recordedTenderSplits) {
           await this.salesRepo.insertCustomerPaymentSplit(tx, {
-            customerId: input.customerId,
+            customerId: input.customerId ?? null,
             invoiceId,
             paymentMethod: split.method,
             paymentMethodId: split.paymentMethodId ?? null,

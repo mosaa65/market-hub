@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
-  Download,
   ListFilter,
   Loader2,
   MoreHorizontal,
@@ -282,7 +281,6 @@ export interface ReportToolbarProps {
   /** بدونه لا يظهر مبدّل الجدول والرسم. */
   onViewChange?: (view: ReportViewTemplateType) => void;
   onPrint?: () => void;
-  onExport?: () => void;
   /** يُكتب في أسماء الشرائح عند اختيار عنصر واحد. */
   className?: string;
 }
@@ -368,7 +366,7 @@ function useChips(
  * شريط أدوات التقرير الموحّد والثابت عند التمرير.
  *
  * يجمع ما كان في شريطين: الفترة والمقارنة، والبحث، والفلترة، والأعمدة،
- * وطريقة العرض، والطباعة والتصدير، ثم شرائح الفلاتر النشطة تحته.
+ * وطريقة العرض، والطباعة، ثم شرائح الفلاتر النشطة تحته.
  * على الجوال تبقى الفترة والبحث والفلترة، والباقي في قائمة «المزيد».
  */
 export function ReportToolbar({
@@ -386,7 +384,6 @@ export function ReportToolbar({
   currentView,
   onViewChange,
   onPrint,
-  onExport,
   className,
 }: ReportToolbarProps) {
   const { state, update, resetFilters } = useReportUrlState();
@@ -548,23 +545,10 @@ export function ReportToolbar({
               <span className="hidden lg:inline">طباعة</span>
             </Button>
           ) : null}
-          {onExport ? (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onExport}
-              disabled={loading}
-              className="h-9 gap-1.5 rounded-full px-3 text-xs"
-              title="تصدير التقرير"
-            >
-              <Download className="size-3.5" aria-hidden />
-              <span className="hidden lg:inline">تصدير</span>
-            </Button>
-          ) : null}
         </div>
 
         {/* ── قائمة «المزيد» على الجوال ── */}
-        {hasColumns || onViewChange || onPrint || onExport ? (
+        {hasColumns || onViewChange || onPrint ? (
           <div className="md:hidden">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -598,19 +582,13 @@ export function ReportToolbar({
                     {isChart ? "عرض الجدول" : "عرض الرسم البياني"}
                   </DropdownMenuItem>
                 ) : null}
-                {(hasColumns || onViewChange) && (onPrint || onExport) ? (
+                {(hasColumns || onViewChange) && onPrint ? (
                   <DropdownMenuSeparator />
                 ) : null}
                 {onPrint ? (
                   <DropdownMenuItem onSelect={onPrint} disabled={loading}>
                     <Printer className="size-3.5" aria-hidden />
                     طباعة
-                  </DropdownMenuItem>
-                ) : null}
-                {onExport ? (
-                  <DropdownMenuItem onSelect={onExport} disabled={loading}>
-                    <Download className="size-3.5" aria-hidden />
-                    تصدير
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuContent>
