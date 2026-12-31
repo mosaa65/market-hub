@@ -29,15 +29,18 @@ assert.equal(customerAdvance[0].amount, 325.5);
 assert.equal(customerAdvance[0].side, "CREDIT");
 assert.equal(customerAdvance[1].side, "DEBIT");
 
-const legacyLine = normalizeAndBalanceOpeningLines([
-  {
-    section: "PAYABLE",
-    credit: 900,
-    description: "رصيد المورد",
-    supplier_id: "supplier-1",
-  },
-  { section: "CASH", debit: 900, description: "صندوق", currency_code: "YER" },
-]);
+const legacyLine = normalizeAndBalanceOpeningLines(
+  [
+    {
+      section: "PAYABLE",
+      credit: 900,
+      description: "رصيد المورد",
+      supplier_id: "supplier-1",
+    },
+    { section: "CASH", debit: 900, description: "صندوق", currency_code: "YER" },
+  ],
+  "YER",
+);
 assert.equal(legacyLine.length, 2);
 assert.equal(legacyLine[0].amount, 900);
 assert.equal(legacyLine[0].side, "CREDIT");
