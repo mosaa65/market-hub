@@ -124,6 +124,7 @@ const REALTIME_TABLES: Record<StatementEntityType, readonly string[]> = {
     "treasury_transfers",
     "sales_returns",
     "purchase_returns",
+    "owner_drawings",
     "cashboxes",
     "company_bank_accounts",
   ],

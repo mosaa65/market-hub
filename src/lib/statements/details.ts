@@ -18,6 +18,7 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { resolveAtomicVesselPair } from "./adapters/invoice-cash-reconciliation";
 import type { LedgerEntry, StatementEntityType } from "./types";
 
 /** حالة سداد المستند */
@@ -246,6 +247,8 @@ export async function loadStatementRowDetails(
     treasuryVouchers,
     treasuryTransfers,
     expensePayments,
+    legacyExpenses,
+    ownerDrawings,
   ] = await Promise.all([
     fetchByIds("sales_returns", "id", uniq(ids.sales_return ?? []), "*", warnings),
     fetchByIds("purchase_returns", "id", uniq(ids.purchase_return ?? []), "*", warnings),
@@ -254,13 +257,9 @@ export async function loadStatementRowDetails(
     fetchByIds("supplier_refunds", "id", uniq(ids.supplier_refund ?? []), "*", warnings),
     fetchByIds("treasury_vouchers", "id", uniq(ids.treasury_voucher ?? []), "*", warnings),
     fetchByIds("treasury_transfers", "id", uniq(ids.treasury_transfer ?? []), "*", warnings),
-    fetchByIds(
-      "expense_payments",
-      "id",
-      uniq([...(ids.expense_payment ?? []), ...(ids.expense ?? [])]),
-      "*",
-      warnings,
-    ),
+    fetchByIds("expense_payments", "id", uniq(ids.expense_payment ?? []), "*", warnings),
+    fetchByIds("expenses", "id", uniq(ids.expense ?? []), "*", warnings),
+    fetchByIds("owner_drawings", "id", uniq(ids.owner_drawing ?? []), "*", warnings),
   ]);
 
   // الفواتير المرتبطة بالسندات والمرتجعات تُجلب أيضاً لعرض رقمها
@@ -324,6 +323,8 @@ export async function loadStatementRowDetails(
     ...treasuryVouchers,
     ...treasuryTransfers,
     ...expensePayments,
+    ...legacyExpenses,
+    ...ownerDrawings,
   ];
 
   // 2) القواميس: المخازن، الصناديق، الحسابات البنكية/المحافظ، المستخدمون
@@ -386,7 +387,8 @@ export async function loadStatementRowDetails(
     treasury_voucher: byId(treasuryVouchers),
     treasury_transfer: byId(treasuryTransfers),
     expense_payment: byId(expensePayments),
-    expense: byId(expensePayments),
+    expense: byId(legacyExpenses),
+    owner_drawing: byId(ownerDrawings),
   };
   const salesItemsAgg = aggregateItems(salesItems, "invoice_id", lang);
   const purchaseItemsAgg = aggregateItems(purchaseItems, "invoice_id", lang);
@@ -489,8 +491,8 @@ export async function loadStatementRowDetails(
       }
     }
 
-    const cashboxId = entry.cashboxId ?? str(header?.cashbox_id);
-    const bankId = entry.bankAccountId ?? entry.walletId ?? str(header?.bank_account_id);
+    // إسناد ذرّي للوعاء: لا نخلط أبداً بنك سطر التقسيم بصندوق رأس الفاتورة
+    const { cashboxId, bankAccountId: bankId } = resolveAtomicVesselPair(entry, header);
     d.treasury = treasuryName(cashboxId, bankId);
     d.warehouse = nameOf(warehouseById.get(str(header?.warehouse_id) ?? ""));
     d.paymentReference =
