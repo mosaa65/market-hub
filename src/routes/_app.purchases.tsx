@@ -1575,7 +1575,9 @@ function PurchasesPage() {
                                 <span className="text-muted-foreground">{t("common.total")}</span>
                                 <div className="flex flex-col items-end">
                                   <span className="truncate font-mono text-sm font-bold text-foreground">
-                                    <Ltr>{money(originalTotal)}</Ltr>
+                                    <Ltr>
+                                      {money(originalTotal, inv.currency_code ?? undefined)}
+                                    </Ltr>
                                   </span>
                                   {formatForeignInvoiceTotal(
                                     inv,
@@ -1839,7 +1841,7 @@ function PurchasesPage() {
                                 {isRtl ? "الإجمالي:" : "Total:"}
                               </div>
                               <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
-                                <Ltr>{money(originalTotal)}</Ltr>
+                                <Ltr>{money(originalTotal, inv.currency_code ?? undefined)}</Ltr>
                               </div>
                               {formatForeignInvoiceTotal(
                                 inv,

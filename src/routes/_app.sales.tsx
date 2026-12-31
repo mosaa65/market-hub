@@ -2125,7 +2125,7 @@ export function SalesPage() {
                       </span>
                       <div className="flex flex-col items-end">
                         <span className="truncate font-mono text-sm font-bold text-foreground">
-                          {toSystemDigits(money(originalTotal))}
+                          {toSystemDigits(money(originalTotal, inv.currency_code ?? undefined))}
                         </span>
                         {formatForeignSalesTotal(inv, originalTotal) && (
                           <span className="truncate font-mono text-[10px] font-medium text-muted-foreground">
@@ -2361,7 +2361,7 @@ export function SalesPage() {
                       {isRtl ? "الإجمالي:" : "Total:"}
                     </div>
                     <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
-                      {toSystemDigits(money(originalTotal))}
+                      {toSystemDigits(money(originalTotal, inv.currency_code ?? undefined))}
                     </div>
                     {formatForeignSalesTotal(inv, originalTotal) && (
                       <div className="truncate font-mono text-[10px] font-medium text-muted-foreground">

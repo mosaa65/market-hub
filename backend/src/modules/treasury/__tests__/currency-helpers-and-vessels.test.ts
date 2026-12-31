@@ -217,3 +217,34 @@ test("Y3: line consistency defaults to reject; warn/off remain explicit opt-outs
     else process.env.ACCOUNTING_LINE_CONSISTENCY_MODE = prev;
   }
 });
+
+test("M-6: deactivating a vessel on a shared account is blocked while the account has a non-zero balance", async () => {
+  const tx = {
+    query: async (sql: string) => {
+      if (sql.includes("SELECT account_id::text AS account_id"))
+        return { rows: [{ account_id: "acc-1" }] };
+      if (sql.includes("FROM public.cashboxes WHERE account_id")) return { rows: [{ n: "2" }] }; // مشترك
+      if (sql.includes("original_debit - jl.original_credit")) {
+        return { rows: [{ currency_code: "USD", balance: "100", base_balance: "265000" }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const svc = new TreasuryVesselsService(
+    { withTransaction: (fn: any) => fn(tx) } as never,
+    { hasRole: async () => true } as never,
+    { delete: () => undefined } as never,
+    { resolveRateInner: async () => ({ rate: 2650 }) } as never,
+  );
+  await assert.rejects(
+    svc.setActive(
+      { userId: "u", role: "owner", claims: {} } as never,
+      {
+        type: "cashbox",
+        id: "cb-1",
+        isActive: false,
+      } as never,
+    ),
+    /مشترك الحساب/,
+  );
+});

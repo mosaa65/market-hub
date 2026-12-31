@@ -522,38 +522,42 @@ export class TreasuryVesselsService {
       );
       if (!rows[0]) throw new NotFoundError(input.type, input.id);
       if (!input.isActive) {
+        // M-6: لا يُتجاوز فحص الرصيد لوعاء مشترك الحساب — إن كان الحساب يحمل رصيداً
+        // غير صفري (بأي عملة أو بالقيمة الأساسية) يُرفض التعطيل لأي من الأوعية المشتركة.
+        // الحساب المشترك لا يُميّز حركات كل وعاء على حدة في الأستاذ، فالتحقق الصارم
+        // (منع التعطيل حتى تصفير الحساب) بديل آمن عن السكوت عنه.
         const shared = await this.isSharedAccount(tx, rows[0].account_id);
-        if (!shared) {
-          const { rows: bal } = await tx.query<{
-            currency_code: string;
-            balance: string;
-            base_balance: string;
-          }>(
-            `SELECT jl.currency_code::text AS currency_code,
-                    sum(jl.original_debit - jl.original_credit)::text AS balance,
-                    sum(jl.debit - jl.credit)::text AS base_balance
-               FROM public.journal_lines jl
-               JOIN public.journal_entries je ON je.id = jl.entry_id
-              WHERE jl.account_id = $1::uuid AND je.status IN ('POSTED', 'REVERSED')
-              GROUP BY jl.currency_code
-             HAVING abs(sum(jl.original_debit - jl.original_credit)) >= 0.005
-                 OR abs(sum(jl.debit - jl.credit)) >= 0.005`,
-            [rows[0].account_id],
+        const { rows: bal } = await tx.query<{
+          currency_code: string;
+          balance: string;
+          base_balance: string;
+        }>(
+          `SELECT jl.currency_code::text AS currency_code,
+                  sum(jl.original_debit - jl.original_credit)::text AS balance,
+                  sum(jl.debit - jl.credit)::text AS base_balance
+             FROM public.journal_lines jl
+             JOIN public.journal_entries je ON je.id = jl.entry_id
+            WHERE jl.account_id = $1::uuid AND je.status IN ('POSTED', 'REVERSED')
+            GROUP BY jl.currency_code
+           HAVING abs(sum(jl.original_debit - jl.original_credit)) >= 0.005
+               OR abs(sum(jl.debit - jl.credit)) >= 0.005`,
+          [rows[0].account_id],
+        );
+        if (bal.length > 0) {
+          const list = bal
+            .map((b) => {
+              const orig = roundMoney(Number(b.balance));
+              const base = roundMoney(Number(b.base_balance));
+              return Math.abs(orig) >= 0.005
+                ? `${orig} ${b.currency_code}`
+                : `${base} (قيمة أساسية متبقية لـ ${b.currency_code})`;
+            })
+            .join("، ");
+          throw new BusinessRuleError(
+            shared
+              ? `لا يمكن تعطيل وعاء مشترك الحساب ورصيد حسابه غير صفري (${list}) — صفّر الحساب أو افصل حساب الوعاء أولاً`
+              : `لا يمكن تعطيل وعاء رصيده غير صفري (${list}) — حوّل الرصيد أولاً`,
           );
-          if (bal.length > 0) {
-            const list = bal
-              .map((b) => {
-                const orig = roundMoney(Number(b.balance));
-                const base = roundMoney(Number(b.base_balance));
-                return Math.abs(orig) >= 0.005
-                  ? `${orig} ${b.currency_code}`
-                  : `${base} (قيمة أساسية متبقية لـ ${b.currency_code})`;
-              })
-              .join("، ");
-            throw new BusinessRuleError(
-              `لا يمكن تعطيل وعاء رصيده غير صفري (${list}) — حوّل الرصيد أولاً`,
-            );
-          }
         }
       }
       await tx.query(
