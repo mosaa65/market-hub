@@ -521,14 +521,16 @@ export type LineConsistencyMode = "warn" | "reject" | "off";
 
 /**
  * وضع فحص اتساق السطور من ACCOUNTING_LINE_CONSISTENCY_MODE:
- * - warn (الافتراضي): يُرحّل القيد ويُسجّل audit_logs بالمخالفات.
- * - reject: يرفض القيد كاملاً (يُفعَّل بعد فترة التحذير — مخاطرة Y3 في الخطة).
- * - off: تعطيل (للطوارئ فقط).
+ * - reject (الافتراضي): يرفض القيد كاملاً عند أي مخالفة عملة/سعر/أصلي.
+ *   حُوِّل الافتراضي من warn إلى reject بعد إغلاق الأخطاء الحرجة (Y3)
+ *   حتى لا تُرحَّل قيود مشوهة العملة صامتة.
+ * - warn: يُرحّل القيد ويُسجّل audit_logs بالمخالفات (خيار تراجع مؤقت).
+ * - off: تعطيل كامل (للطوارئ فقط).
  */
 export function lineConsistencyMode(): LineConsistencyMode {
   const raw = (process.env.ACCOUNTING_LINE_CONSISTENCY_MODE ?? "").trim().toLowerCase();
-  if (raw === "reject" || raw === "off") return raw;
-  return "warn";
+  if (raw === "warn" || raw === "off") return raw;
+  return "reject";
 }
 
 export interface LineCurrencyViolation {
