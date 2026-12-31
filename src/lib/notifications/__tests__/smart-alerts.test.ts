@@ -35,8 +35,15 @@ test("builds stagnant product alerts only for positive stock beyond threshold", 
       { id: "p2", name: "Active Item", name_ar: "صنف نشط", created_at: "2026-01-01T00:00:00Z" },
       { id: "p3", name: "Zero Stock", name_ar: "صنف صفر", created_at: "2026-01-01T00:00:00Z" },
     ],
-    new Map([["p1", 12], ["p2", 5], ["p3", 0]]),
-    new Map([["p1", "2026-09-01"], ["p2", "2026-12-20"]]),
+    new Map([
+      ["p1", 12],
+      ["p2", 5],
+      ["p3", 0],
+    ]),
+    new Map([
+      ["p1", "2026-09-01"],
+      ["p2", "2026-12-20"],
+    ]),
     { today: "2026-12-29", stagnantDays: 60, isAr: true },
   );
 
@@ -71,7 +78,11 @@ test("builds cash variance alerts without summing currencies and flags low/negat
       { id: "c2", name_ar: "خزينة احتياطية", account_id: "acc2", is_active: true },
       { id: "c3", name_ar: "خزينة قوية", account_id: "acc3", is_active: true },
     ],
-    new Map([["acc1", -50], ["acc2", 300], ["acc3", 5000]]),
+    new Map([
+      ["acc1", -50],
+      ["acc2", 300],
+      ["acc3", 5000],
+    ]),
     { lowBalanceThreshold: 500, isAr: true, today: "2026-12-29" },
   );
 

@@ -8,6 +8,7 @@
  * E5: عمولة التحويل (Y9)، الصرافة داخل الصندوق نفسه (Y2)، والرصيد المتاح لكل
  * عملة من دفتر الأستاذ قبل التأكيد (Y7/Y11).
  */
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -515,7 +516,7 @@ export function TreasuryTransferDialog({
               />
               {(amount ?? 0) > 0 && (toAmount ?? 0) > 0 && (
                 <p className="text-[11px] text-muted-foreground">
-                  {`تحويل صرافة: 1 ${fromCurrency} = ${(Number(toAmount) / Number(amount)).toFixed(4)} ${toCurrency}`}
+                  {`تحويل صرافة: 1 ${fromCurrency} = ${withCurrencySymbol((Number(toAmount) / Number(amount)).toFixed(4), toCurrency)}`}
                 </p>
               )}
             </div>
@@ -664,7 +665,7 @@ export function TreasuryTransferDialog({
             )}
           >
             {isExchange
-              ? `تحويل صرافة: ${(amount ?? 0).toLocaleString("en-US")} ${fromCurrency} → ${(toAmount ?? 0).toLocaleString("en-US")} ${toCurrency} — القيد: مدين «${toOpt.name}» / دائن «${fromOpt.name}»`
+              ? `تحويل صرافة: ${withCurrencySymbol((amount ?? 0).toLocaleString("en-US"), fromCurrency)} → ${withCurrencySymbol((toAmount ?? 0).toLocaleString("en-US"), toCurrency)} — القيد: مدين «${toOpt.name}» / دائن «${fromOpt.name}»`
               : `القيد: مدين «${toOpt.name}» / دائن «${fromOpt.name}»`}
             {effectiveFee > 0 && feeBorneBy !== "third_party"
               ? ` — عمولة ${money(effectiveFee, plan.feeCurrency ?? fromCurrency)} على ${feeBorneBy === "sender" ? "المرسل" : "المستلم"}`

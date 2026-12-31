@@ -219,7 +219,6 @@ export const REPORT_INVENTORY_MOVEMENT_SUMMARY: ReportDefinition = {
   exportCapabilities,
 };
 
-
 export const REPORT_INVENTORY_STOCK_RECONCILIATION: ReportDefinition = {
   id: "rep-inventory-stock-reconciliation",
   domain: "inventory",

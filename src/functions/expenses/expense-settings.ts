@@ -79,7 +79,7 @@ export const deleteExpenseCategoryFn = async (args: { data: { id: string } }) =>
 const setExpenseCategoryAccountFn = async (args: {
   data: { categoryId: string; accountId: string | null };
 }) => {
-  const { data, error } = await supabase.rpc("set_expense_category_account", {
+  const { data, error } = await (supabase.rpc as any)("set_expense_category_account", {
     p_category_id: args.data.categoryId,
     p_account_id: args.data.accountId,
   });

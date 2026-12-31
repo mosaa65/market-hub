@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-empty-object-type -- Supabase emits {} for RPCs with no arguments. */
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
@@ -2437,15 +2438,11 @@ export type Database = {
     };
     Functions: {
       allocate_sales_invoice_item_batches: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       assert_payment_splits_balance: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       assert_period_open: {
@@ -2455,15 +2452,11 @@ export type Database = {
         Returns: string;
       };
       assert_split_payment_document_balance: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       assign_account_costing_scope_from_parent: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       audit_item_policy_snapshot: {
@@ -2477,15 +2470,11 @@ export type Database = {
         Returns: string;
       };
       backup_settings_before_write: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       business_now: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       business_timestamp: {
@@ -2496,27 +2485,19 @@ export type Database = {
         Returns: string;
       };
       business_timezone: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       business_today: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       can_author_payment_methods: {
-        Args: {
-
-        };
+        Args: {};
         Returns: boolean;
       };
       can_operate_milling: {
-        Args: {
-
-        };
+        Args: {};
         Returns: boolean;
       };
       can_read_expense_entry: {
@@ -2533,9 +2514,7 @@ export type Database = {
         Returns: boolean;
       };
       can_view_milling: {
-        Args: {
-
-        };
+        Args: {};
         Returns: boolean;
       };
       cancel_backup_job: {
@@ -2545,21 +2524,15 @@ export type Database = {
         Returns: string;
       };
       capture_milling_service_estimate_from_intake: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       company_costing_method: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       consume_purchase_return_item_batches: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       create_opening_balance: {
@@ -2577,9 +2550,7 @@ export type Database = {
         Returns: number;
       };
       customer_balance_reconciliation_report: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       customer_credit_limit_allows: {
@@ -2603,15 +2574,11 @@ export type Database = {
         Returns: string;
       };
       enforce_invoice_product_flags: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       expense_actor: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       expense_assert_capability: {
@@ -2629,15 +2596,11 @@ export type Database = {
         Returns: boolean;
       };
       expense_category_management: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       expense_category_postable_accounts: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       expense_detail: {
@@ -2785,9 +2748,7 @@ export type Database = {
         Returns: string;
       };
       get_chart_of_accounts_tree: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       get_company_cost_layer_totals: {
@@ -2797,9 +2758,7 @@ export type Database = {
         Returns: Json[];
       };
       get_dashboard_inventory_summary: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json;
       };
       gin_extract_query_trgm: {
@@ -2933,63 +2892,43 @@ export type Database = {
         Returns: string;
       };
       guard_allocated_expense_reversal: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_company_production_material_scope: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_company_stock_movement_scope: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_expense_category_workflow_account: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_expense_draft_post_reason: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_four_payment_method_catalogue: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_four_payment_method_write: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_production_company_stock_scope: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_purchase_invoice_walk_in_name: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_purchase_return_item_origin: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_reverse_production_with_shared_expenses: {
@@ -2999,27 +2938,19 @@ export type Database = {
         Returns: string;
       };
       guard_sales_invoice_walk_in_name: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_split_tender_approved: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       guard_supplier_payment_cash_supplier: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       handle_new_user: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       has_role: {
@@ -3114,15 +3045,11 @@ export type Database = {
         Returns: Json[];
       };
       next_expense_reference: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_invoice_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_journal_number: {
@@ -3132,51 +3059,35 @@ export type Database = {
         Returns: string;
       };
       next_purchase_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_purchase_return_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_sales_return_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_stock_adjustment_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_stock_opening_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_supplier_voucher_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       next_transfer_number: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       normalize_auth_user_token_columns: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       payment_method_catalog_id: {
@@ -3186,9 +3097,7 @@ export type Database = {
         Returns: string;
       };
       payment_method_catalog_view: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       payment_method_clean_label: {
@@ -3223,39 +3132,27 @@ export type Database = {
         Returns: string;
       };
       payment_method_settings_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       payment_methods_authoring_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       payment_methods_delete_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       platform_admin_audit: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       platform_admin_audit_self: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       policy_runtime_functions: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string[];
       };
       post_opening_balance: {
@@ -3265,9 +3162,7 @@ export type Database = {
         Returns: string;
       };
       prevent_last_active_store_owner_removal: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       product_quantity_in_base: {
@@ -3297,9 +3192,7 @@ export type Database = {
         Returns: number;
       };
       production_cost_sources: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       production_expense_line_available: {
@@ -3309,15 +3202,11 @@ export type Database = {
         Returns: Json[];
       };
       production_guard_cost_allocation_write: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       production_guard_posted_void_output: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       production_inventory_account_code: {
@@ -3327,9 +3216,7 @@ export type Database = {
         Returns: string;
       };
       production_link_movement_to_order: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       production_mass_in_kg: {
@@ -3391,21 +3278,15 @@ export type Database = {
         Returns: number;
       };
       reject_cash_supplier_opening_balance: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       reject_custody_items_in_commercial_documents: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       reject_paid_credit_sale_creation: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       request_backup_job: {
@@ -3417,15 +3298,11 @@ export type Database = {
         Returns: string;
       };
       require_purchase_batch_for_batch_items: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       required_payment_ledger_accounts: {
-        Args: {
-
-        };
+        Args: {};
         Returns: Json[];
       };
       resolve_default_settlement_vessel: {
@@ -3481,9 +3358,7 @@ export type Database = {
         Returns: string;
       };
       restore_sales_return_item_batches: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       reverse_opening_balance: {
@@ -3494,9 +3369,7 @@ export type Database = {
         Returns: string;
       };
       rpc_allowlist: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string[];
       };
       sales_line_cost: {
@@ -3534,9 +3407,7 @@ export type Database = {
         Returns: boolean;
       };
       show_limit: {
-        Args: {
-
-        };
+        Args: {};
         Returns: number;
       };
       show_trgm: {
@@ -3602,165 +3473,111 @@ export type Database = {
         Returns: boolean;
       };
       sync_item_class_from_policy: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       sync_product_base_uom: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       sync_product_cost_price_from_layer: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       sync_purchase_invoice_item_batch: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_customer_ledger_sync_balance: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_customer_ledger_system_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_customers_system_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_expense_capture_approval_rank: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_expense_entries_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_expense_lines_sync_total: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_expense_payments_sync_entry: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_guard_item_policy_change: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_journal_entries_no_delete: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_landed_cost_items_currency_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_platform_admins_keep_superadmin: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_prevent_custody_doc_number_change: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_prevent_invoice_number_change: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_prevent_milling_doc_number_change: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_prevent_production_order_number_change: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_prevent_voucher_number_change: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_set_updated_at: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_stock_movements_engine_only: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_supplier_ledger_sync_balance: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       tg_suppliers_system_guard: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       touch_grain_type_updated_at: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       trg_purchase_invoice_to_supplier_ledger: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       trg_purchase_return_to_supplier_ledger: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       unit_is_referenced: {
@@ -3785,9 +3602,7 @@ export type Database = {
         Returns: string;
       };
       validate_expense_category_account: {
-        Args: {
-
-        };
+        Args: {};
         Returns: string;
       };
       word_similarity: {

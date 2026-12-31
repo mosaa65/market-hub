@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import { CalendarDays, History, Loader2, Save, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -63,7 +64,7 @@ export function CurrencyRateQuickEditor({
       // يحدّث السعر الفعّال في الفواتير والسندات المفتوحة فورًا.
       await qc.invalidateQueries({ queryKey: ["currency"] });
       toast.success(
-        `تم تسجيل سعر اليوم: 1 ${currency.code} = ${formatFxRate(rate)} ${baseCurrency}`,
+        `تم تسجيل سعر اليوم: 1 ${currency.code} = ${withCurrencySymbol(formatFxRate(rate), baseCurrency)}`,
       );
       onDone();
     } catch (err) {
@@ -112,9 +113,8 @@ export function CurrencyRateQuickEditor({
           <p className="font-bold">
             سعر اليوم مسجّل: 1 {currency.code} ={" "}
             <span className="font-mono tabular-nums [unicode-bidi:isolate]">
-              {formatFxRate(lastRate)}
-            </span>{" "}
-            {baseCurrency}
+              {withCurrencySymbol(formatFxRate(lastRate), baseCurrency)}
+            </span>
           </p>
           <p className="mt-0.5 text-[10px] opacity-80">
             يُسجَّل سعر واحد لكل يوم. لتصحيحه افتح الإعدادات ← العملات وأسعار الصرف.

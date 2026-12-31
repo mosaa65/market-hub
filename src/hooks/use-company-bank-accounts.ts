@@ -33,7 +33,10 @@ export function useCompanyBankAccounts(kind?: BankAccountKind) {
   const accounts = useMemo(() => query.data ?? [], [query.data]);
   const activeAccounts = useMemo(() => accounts.filter((a) => a.is_active), [accounts]);
   const banks = useMemo(() => activeAccounts.filter((a) => a.kind === "BANK"), [activeAccounts]);
-  const wallets = useMemo(() => activeAccounts.filter((a) => a.kind === "WALLET"), [activeAccounts]);
+  const wallets = useMemo(
+    () => activeAccounts.filter((a) => a.kind === "WALLET"),
+    [activeAccounts],
+  );
   const defaultBank = useMemo(() => banks.find((b) => b.is_default) ?? banks[0], [banks]);
   const defaultWallet = useMemo(() => wallets.find((w) => w.is_default) ?? wallets[0], [wallets]);
 

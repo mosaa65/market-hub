@@ -21,7 +21,10 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export const WALKIN_SUPPLIER_PREFIX = "walkin:";
 
 export function isWalkInSupplierId(supplierId: string): boolean {
-  return supplierId.startsWith(WALKIN_SUPPLIER_PREFIX) && supplierId.length > WALKIN_SUPPLIER_PREFIX.length;
+  return (
+    supplierId.startsWith(WALKIN_SUPPLIER_PREFIX) &&
+    supplierId.length > WALKIN_SUPPLIER_PREFIX.length
+  );
 }
 
 function assertSupplierUuid(supplierId: string): void {

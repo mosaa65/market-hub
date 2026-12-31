@@ -104,12 +104,7 @@ export function computeVoucherSettlementInBase(input: {
   const converted = convertVoucherAmountToBase(enteredAmount, ctx);
   if (converted == null) return null;
 
-  if (
-    snapToReference &&
-    ctx.isForeign &&
-    referenceBaseAmount != null &&
-    referenceBaseAmount > 0
-  ) {
+  if (snapToReference && ctx.isForeign && referenceBaseAmount != null && referenceBaseAmount > 0) {
     const tol = voucherRoundingTolerance(ctx);
     if (Math.abs(converted - referenceBaseAmount) <= tol) {
       return round2(referenceBaseAmount);

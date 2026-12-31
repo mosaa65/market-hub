@@ -47,7 +47,11 @@ interface ReportDataTableProps {
   /** التقرير الذي يحدد وجهة النقر على الصف (فاتورة، كشف حساب، كشف صنف). */
   drillFrom?: Pick<ReportDefinition, "id" | "domain" | "dataSourceName" | "drillDown">;
   /** تنسيق مخصص اختياري لبعض الخلايا (مثل روابط المستندات وتمييز الوارد/الصادر). */
-  renderCell?: (col: ReportColumnDefinition, row: Record<string, any>, fallback: ReactNode) => ReactNode;
+  renderCell?: (
+    col: ReportColumnDefinition,
+    row: Record<string, any>,
+    fallback: ReactNode,
+  ) => ReactNode;
   /** فتح تفاصيل الصف عند النقر (في حال عدم وجود drillFrom). */
   onRowClick?: (row: Record<string, any>) => void;
 }
@@ -161,7 +165,10 @@ export function ReportDataTable({
         return formatBusinessDateTime(str, { includeSeconds: false }).date;
       }
       case "datetime": {
-        const formatted = formatBusinessDateTime(String(val), { includeSeconds: true, isRtl: true });
+        const formatted = formatBusinessDateTime(String(val), {
+          includeSeconds: true,
+          isRtl: true,
+        });
         return <Ltr className="font-mono text-[11px]">{toSystemDigits(formatted.full)}</Ltr>;
       }
       case "status_badge": {
@@ -360,7 +367,9 @@ export function ReportDataTable({
                         key={col.key}
                         className={`py-2.5 px-3 whitespace-nowrap tabular-nums ${alignClass}`}
                       >
-                        {renderCell ? renderCell(col, row, formatCellValue(row[col.key], col, row)) : formatCellValue(row[col.key], col, row)}
+                        {renderCell
+                          ? renderCell(col, row, formatCellValue(row[col.key], col, row))
+                          : formatCellValue(row[col.key], col, row)}
                       </td>
                     );
                   })}

@@ -190,7 +190,11 @@ interface Invoice {
 const PURCHASE_INVOICE_SELECT =
   "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,currency_code,exchange_rate,base_currency_code,purchase_returns(id,return_number,total,refund_method,created_at),suppliers(name,phone),warehouses(name,name_ar)";
 
-function formatForeignInvoiceTotal(inv: Invoice, baseAmount: number, fallbackBase: string): string | null {
+function formatForeignInvoiceTotal(
+  inv: Invoice,
+  baseAmount: number,
+  fallbackBase: string,
+): string | null {
   const code = inv.currency_code?.trim().toUpperCase();
   const base = (inv.base_currency_code || fallbackBase)?.trim().toUpperCase();
   const rate = Number(inv.exchange_rate ?? 0);
@@ -1573,9 +1577,19 @@ function PurchasesPage() {
                                   <span className="truncate font-mono text-sm font-bold text-foreground">
                                     <Ltr>{money(originalTotal)}</Ltr>
                                   </span>
-                                  {formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency) && (
+                                  {formatForeignInvoiceTotal(
+                                    inv,
+                                    originalTotal,
+                                    companyBaseCurrency,
+                                  ) && (
                                     <span className="truncate font-mono text-[10px] font-medium text-muted-foreground">
-                                      <Ltr>{formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency)}</Ltr>
+                                      <Ltr>
+                                        {formatForeignInvoiceTotal(
+                                          inv,
+                                          originalTotal,
+                                          companyBaseCurrency,
+                                        )}
+                                      </Ltr>
                                     </span>
                                   )}
                                 </div>
@@ -1827,9 +1841,19 @@ function PurchasesPage() {
                               <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
                                 <Ltr>{money(originalTotal)}</Ltr>
                               </div>
-                              {formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency) && (
+                              {formatForeignInvoiceTotal(
+                                inv,
+                                originalTotal,
+                                companyBaseCurrency,
+                              ) && (
                                 <div className="truncate font-mono text-[10px] font-medium text-muted-foreground">
-                                  <Ltr>{formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency)}</Ltr>
+                                  <Ltr>
+                                    {formatForeignInvoiceTotal(
+                                      inv,
+                                      originalTotal,
+                                      companyBaseCurrency,
+                                    )}
+                                  </Ltr>
                                 </div>
                               )}
                               {bd.hasReturns && (

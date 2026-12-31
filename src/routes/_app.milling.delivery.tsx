@@ -4,6 +4,7 @@
  * بدون تمرير للصفحة (Zero-Scroll)، سلة تسليم موحدة في اليسار، شريط بحث ذكي للأصناف
  * المتاحة برصيد العميل، دعم كامل للكيبورد واختصارات سريعة، واحتساب آلي للمتبقي.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { useCompanyCurrency as useBaseCurrencyLabel } from "@/hooks/use-company-currency";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1658,7 +1659,7 @@ function DeliveryReceiptSummary({
                       : "text-emerald-600 dark:text-emerald-400",
                   )}
                 >
-                  {fmtNum(Math.abs(balance))} {currencySymbol}
+                  {withCurrencySymbol(fmtNum(Math.abs(balance)), currencySymbol)}
                 </dd>
                 <dd className="text-[10px] text-muted-foreground">
                   {balance > 0 ? "مستحق عليه" : balance < 0 ? "رصيد له" : "خالص"}

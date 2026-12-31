@@ -437,14 +437,16 @@ export class TreasuryRepository {
     tx: PoolClient,
     supplierId: string,
     excludeInvoiceId?: string | null,
-  ): Promise<Array<{
-    id: string;
-    invoice_number: string;
-    total: string;
-    paid: string;
-    currency_code?: string | null;
-    exchange_rate?: string | null;
-  }>> {
+  ): Promise<
+    Array<{
+      id: string;
+      invoice_number: string;
+      total: string;
+      paid: string;
+      currency_code?: string | null;
+      exchange_rate?: string | null;
+    }>
+  > {
     const { rows } = await tx.query<{
       id: string;
       invoice_number: string;
@@ -597,14 +599,16 @@ export class TreasuryRepository {
     tx: PoolClient,
     customerId: string,
     excludeInvoiceId?: string | null,
-  ): Promise<Array<{
-    id: string;
-    invoice_number: string;
-    total: string;
-    paid: string;
-    currency_code?: string | null;
-    exchange_rate?: string | null;
-  }>> {
+  ): Promise<
+    Array<{
+      id: string;
+      invoice_number: string;
+      total: string;
+      paid: string;
+      currency_code?: string | null;
+      exchange_rate?: string | null;
+    }>
+  > {
     const { rows } = await tx.query<{
       id: string;
       invoice_number: string;

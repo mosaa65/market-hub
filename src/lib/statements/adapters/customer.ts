@@ -22,7 +22,10 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export const WALKIN_CUSTOMER_PREFIX = "walkin:";
 
 export function isWalkInCustomerId(customerId: string): boolean {
-  return customerId.startsWith(WALKIN_CUSTOMER_PREFIX) && customerId.length > WALKIN_CUSTOMER_PREFIX.length;
+  return (
+    customerId.startsWith(WALKIN_CUSTOMER_PREFIX) &&
+    customerId.length > WALKIN_CUSTOMER_PREFIX.length
+  );
 }
 
 function assertCustomerUuid(customerId: string): void {

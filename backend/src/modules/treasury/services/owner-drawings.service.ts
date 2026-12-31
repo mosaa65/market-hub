@@ -214,7 +214,10 @@ export class OwnerDrawingsService {
       if (drawingCurrency !== baseCurrency) {
         if (input.exchangeRate != null && input.exchangeRate > 0) {
           exchangeRate = input.exchangeRate;
-        } else if (this.currencyService && typeof this.currencyService.resolveRateInner === "function") {
+        } else if (
+          this.currencyService &&
+          typeof this.currencyService.resolveRateInner === "function"
+        ) {
           const resolved = await this.currencyService.resolveRateInner(
             tx,
             drawingCurrency,

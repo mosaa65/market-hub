@@ -216,7 +216,9 @@ function NotificationsPage() {
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [alertState, setAlertState] = useState(() =>
-    typeof window !== "undefined" ? loadAlertState(window.localStorage, user?.id) : loadAlertState(null),
+    typeof window !== "undefined"
+      ? loadAlertState(window.localStorage, user?.id)
+      : loadAlertState(null),
   );
 
   // تحميل حالة القراءة والتأجيل الخاصة بالمستخدم الحالي عند تغيّر الحساب.
@@ -533,9 +535,7 @@ function NotificationsPage() {
     () =>
       Array.from(
         new Set(
-          filteredAlerts
-            .filter((a) => isSelectableStockAlert(a))
-            .map((a) => a.productId as string),
+          filteredAlerts.filter((a) => isSelectableStockAlert(a)).map((a) => a.productId as string),
         ),
       ),
     [filteredAlerts],
@@ -1080,7 +1080,9 @@ function NotificationsPage() {
                           <button
                             type="button"
                             onClick={() => toggleProductSelection(alert.productId!)}
-                            aria-label={isAr ? "تحديد الصنف للشراء المجمّع" : "Select for batch purchase"}
+                            aria-label={
+                              isAr ? "تحديد الصنف للشراء المجمّع" : "Select for batch purchase"
+                            }
                             className="mt-2.5 shrink-0 text-muted-foreground hover:text-primary transition"
                           >
                             {selectedProductIds.includes(alert.productId) ? (
@@ -1245,9 +1247,7 @@ function NotificationsPage() {
                             }`}
                           >
                             <WhatsAppIcon className="size-3.5" />
-                            <span className="hidden md:inline">
-                              {isAr ? "واتساب" : "WhatsApp"}
-                            </span>
+                            <span className="hidden md:inline">{isAr ? "واتساب" : "WhatsApp"}</span>
                           </button>
                         )}
 
@@ -1293,9 +1293,7 @@ function NotificationsPage() {
                             className="inline-flex h-8 items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition"
                           >
                             <RotateCcw className="size-3.5" />
-                            <span className="hidden md:inline">
-                              {isAr ? "إظهار" : "Unsnooze"}
-                            </span>
+                            <span className="hidden md:inline">{isAr ? "إظهار" : "Unsnooze"}</span>
                           </button>
                         ) : (
                           <DropdownMenu>

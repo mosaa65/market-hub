@@ -6,7 +6,11 @@
 import { createZodDto } from "nestjs-zod";
 import { z } from "zod";
 
-const iso = z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, { message: "رمز العملة يجب أن يكون 3 أحرف" });
+const iso = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, { message: "رمز العملة يجب أن يكون 3 أحرف" });
 const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: "التاريخ بتنسيق YYYY-MM-DD" });
 const text = (max: number) => z.string().trim().max(max);
 

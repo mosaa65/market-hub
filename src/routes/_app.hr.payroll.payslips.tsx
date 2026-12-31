@@ -12,6 +12,7 @@ import { Spinner, EmptyState } from "@/components/ui/feedback";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { useHrPayrollRuns, useHrPayrollPayslips } from "@/hooks/use-hr-payroll";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { withCurrencySymbol } from "@/lib/format";
 import { formatFormalDate, formatAmountNumber } from "@/lib/format-preferences";
 import { printPayslips } from "@/lib/hr/payslip-print";
 import type { HrPayrollRun, HrPayslip } from "@/lib/hr/types";
@@ -137,7 +138,10 @@ function PayslipsPage() {
   ];
 
   function formatMoney(value: number) {
-    return `${formatAmountNumber(Number.isFinite(value) ? value : 0, { locale: "ar" })} ${currencySymbol}`;
+    return withCurrencySymbol(
+      formatAmountNumber(Number.isFinite(value) ? value : 0, { locale: "ar" }),
+      currencySymbol,
+    );
   }
 
   return (

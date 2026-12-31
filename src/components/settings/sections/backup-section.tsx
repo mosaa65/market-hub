@@ -433,7 +433,9 @@ function DestinationBadges({ log, isAr }: { log: BackupLogRow; isAr: boolean }) 
             : key.startsWith("filesystem_")
               ? isAr
                 ? "قرص " + key.slice("filesystem_".length) + (value.skipped ? " · غير متاح" : "")
-                : "Disk " + key.slice("filesystem_".length) + (value.skipped ? " · unavailable" : "")
+                : "Disk " +
+                  key.slice("filesystem_".length) +
+                  (value.skipped ? " · unavailable" : "")
               : isAr
                 ? value.skipped
                   ? "القرص غير متاح"
@@ -761,7 +763,11 @@ function BackupRow({
               }
               className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
             >
-              {restoring ? <LoaderCircle className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+              {restoring ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="size-3.5" />
+              )}
               {t("ابدأ الاستعادة المعزولة", "Start isolated restore")}
             </button>
           </div>
@@ -794,7 +800,10 @@ function BackupRow({
               onChange={(event) => setRestoreNote(event.target.value.slice(0, 300))}
               maxLength={300}
               rows={3}
-              placeholder={t("سبب الاستعادة أو ما تريد مراجعته…", "Why you are restoring or what to review…")}
+              placeholder={t(
+                "سبب الاستعادة أو ما تريد مراجعته…",
+                "Why you are restoring or what to review…",
+              )}
             />
           </label>
           <div className="rounded-lg border border-border/60 px-3 py-2 text-[10.5px] leading-5 text-muted-foreground">
@@ -804,7 +813,9 @@ function BackupRow({
             )}
           </div>
           <label className="block space-y-1.5">
-            <span className="text-[11px] font-semibold text-foreground">{t("تأكيد العملية", "Confirm operation")}</span>
+            <span className="text-[11px] font-semibold text-foreground">
+              {t("تأكيد العملية", "Confirm operation")}
+            </span>
             <Input
               value={restoreConfirmation}
               onChange={(event) => setRestoreConfirmation(event.target.value)}
@@ -1163,7 +1174,10 @@ function SchedulePanel({
         <SettingsSwitchRow
           id="backup-schedule-enabled"
           label={t("تشغيل النسخ التلقائي", "Run automatic backups")}
-          hint={t("عند الإيقاف يبقى النسخ اليدوي متاحاً فقط.", "When off, only manual backups run.")}
+          hint={t(
+            "عند الإيقاف يبقى النسخ اليدوي متاحاً فقط.",
+            "When off, only manual backups run.",
+          )}
           icon={<RefreshCw />}
           tone={draft.schedule_enabled ? "success" : "neutral"}
           checked={draft.schedule_enabled}
@@ -1315,7 +1329,9 @@ function StoragePolicyPanel({
 }) {
   const effective = status?.effective_config ?? {};
   const mountedPaths = Array.isArray(effective.mounted_local_backup_paths)
-    ? effective.mounted_local_backup_paths.filter((value): value is string => Boolean(value?.trim()))
+    ? effective.mounted_local_backup_paths.filter((value): value is string =>
+        Boolean(value?.trim()),
+      )
     : [];
   const disk = status?.disk_total_bytes
     ? 1 - Number(status.disk_free_bytes || 0) / Number(status.disk_total_bytes)
@@ -1454,7 +1470,9 @@ function StoragePolicyPanel({
                       <span
                         className={cn(
                           "mt-0.5 grid size-4 shrink-0 place-items-center rounded border",
-                          selected ? "border-primary bg-primary text-primary-foreground" : "border-border",
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border",
                         )}
                       >
                         {selected ? <Check className="size-3" /> : null}
@@ -1463,7 +1481,10 @@ function StoragePolicyPanel({
                         <span className="block text-[11px] font-medium">
                           {t("نسخ إضافي إلى هذا المسار", "Copy to this mounted path")}
                         </span>
-                        <span dir="ltr" className="mt-0.5 block break-all text-start font-mono text-[10px] text-muted-foreground">
+                        <span
+                          dir="ltr"
+                          className="mt-0.5 block break-all text-start font-mono text-[10px] text-muted-foreground"
+                        >
                           {hostPath}
                         </span>
                       </span>
@@ -1878,8 +1899,7 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
   const now = useNow(5_000);
 
   const query = useBackupCenter();
-  const { requestJob, requestRestore, cancelJob, saveSettings, refresh } =
-    useBackupCenterActions();
+  const { requestJob, requestRestore, cancelJob, saveSettings, refresh } = useBackupCenterActions();
   const data = query.data;
   const status = data?.status ?? null;
   const logs = useMemo(() => data?.logs ?? [], [data?.logs]);

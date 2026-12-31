@@ -27,9 +27,7 @@ export function nonTrackedPurchaseAccountCode(args: {
 }): string {
   const attrs = args.attributes ?? null;
   const explicit =
-    typeof attrs?.expense_account_code === "string"
-      ? attrs.expense_account_code.trim()
-      : "";
+    typeof attrs?.expense_account_code === "string" ? attrs.expense_account_code.trim() : "";
   if (/^\d{4}$/.test(explicit)) {
     return explicit;
   }

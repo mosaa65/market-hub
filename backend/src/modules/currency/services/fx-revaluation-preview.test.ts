@@ -33,7 +33,10 @@ function buildService(opts: {
       }),
   };
   const currencyService = {
-    resolveRateInner: async (_tx: any, from: string) => ({ rate: opts.rates[from] ?? 1, via: "DIRECT" }),
+    resolveRateInner: async (_tx: any, from: string) => ({
+      rate: opts.rates[from] ?? 1,
+      via: "DIRECT",
+    }),
   };
   const service = new FxService(
     txRunner as never,

@@ -9,8 +9,8 @@ export async function requestBackupJob(input: {
 }): Promise<BackupJobRow> {
   const { data, error } = await supabase.rpc("request_backup_job", {
     p_kind: input.kind,
-    p_target_file: input.targetFile ?? null,
-    p_note: input.note ?? null,
+    p_target_file: input.targetFile ?? undefined,
+    p_note: input.note ?? undefined,
   });
   if (error) throw new Error(error.message);
   return data as unknown as BackupJobRow;

@@ -137,7 +137,11 @@ export function VortexCollectionSheet({
 
   const { baseCurrency } = useCurrencies();
   const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
-  const effectiveRate = useEffectiveRate(payment.settlement.currencyCode ?? "", baseCode, paymentDate);
+  const effectiveRate = useEffectiveRate(
+    payment.settlement.currencyCode ?? "",
+    baseCode,
+    paymentDate,
+  );
   const currencyCtx = resolveVoucherCurrencyContext({
     selectedCurrencyCode: payment.settlement.currencyCode,
     baseCurrency: baseCode,
@@ -188,7 +192,9 @@ export function VortexCollectionSheet({
   const rateUnavailable = currencyCtx.isForeign && !currencyCtx.rateReady;
 
   const isOverPayout =
-    isPayout && !rateUnavailable && isAmountExceedingBaseLimit(payAmount, availableCredit, currencyCtx);
+    isPayout &&
+    !rateUnavailable &&
+    isAmountExceedingBaseLimit(payAmount, availableCredit, currencyCtx);
   const isOverpayingInvoice =
     isInvoiceSpecific &&
     !rateUnavailable &&
@@ -236,7 +242,9 @@ export function VortexCollectionSheet({
     if (!customer || payAmount <= 0 || missingReference || isSubmitting) return;
 
     if (rateUnavailable) {
-      toast.error(`لا يتوفر سعر صرف فعّال لعملة ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode}.`);
+      toast.error(
+        `لا يتوفر سعر صرف فعّال لعملة ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode}.`,
+      );
       return;
     }
     if (isOverpayingInvoice && targetInvoiceRemaining != null) {
@@ -442,9 +450,7 @@ export function VortexCollectionSheet({
                       </>
                     ) : (
                       <span className="truncate text-[11px] font-semibold text-muted-foreground">
-                        {currentBalance < 0
-                          ? "الرصيد الدائن للعميل"
-                          : "المبلغ المستحق على العميل"}
+                        {currentBalance < 0 ? "الرصيد الدائن للعميل" : "المبلغ المستحق على العميل"}
                       </span>
                     )}
                   </div>

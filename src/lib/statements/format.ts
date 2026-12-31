@@ -4,7 +4,7 @@
  * يُعيد استخدام money() الموجودة في src/lib/format.ts بدل تكرارها.
  */
 
-import { money } from "@/lib/format";
+import { money, withCurrencySymbol } from "@/lib/format";
 import { formatFormalDateTime, formatSystemNumber } from "@/lib/format-preferences";
 import type { SettlementStatus } from "./details";
 import { paymentMethodLabel as cataloguePaymentMethodLabel } from "@/lib/payments/payment-methods";
@@ -31,7 +31,7 @@ export function esc(value: unknown): string {
 export function fmtMoney(value: number, symbol?: string): string {
   if (symbol) {
     const amount = formatSystemNumber(Number(value || 0));
-    return `${amount} ${symbol}`;
+    return withCurrencySymbol(amount, symbol);
   }
   return money(Number(value || 0));
 }

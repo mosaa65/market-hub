@@ -167,7 +167,10 @@ test("createPurchase in USD converts discount and landed costs from invoice curr
 
   // القيد متوازن بالأساسي (المدين = الدائن)
   const debit = captured.journal.lines.reduce((s: number, l: any) => s + (Number(l.debit) || 0), 0);
-  const credit = captured.journal.lines.reduce((s: number, l: any) => s + (Number(l.credit) || 0), 0);
+  const credit = captured.journal.lines.reduce(
+    (s: number, l: any) => s + (Number(l.credit) || 0),
+    0,
+  );
   assert.equal(Math.round(debit * 100) / 100, Math.round(credit * 100) / 100);
 
   // C-05: لا يُقيّد خصم المشتريات التجاري في 4911، بل يُخفِّض تكلفة المخزون مباشرة:
@@ -387,4 +390,3 @@ test("createPurchase allows direct paid > 0 without paymentCurrencyCode when ves
   } as never);
   assert.ok(captured.invoice, "purchase invoice created with USD payment on YER-default vessel");
 });
-

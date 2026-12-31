@@ -8,12 +8,17 @@ import {
 
 describe("default currency for cash movements", () => {
   it("fills an empty voucher currency with the base currency at rate 1", () => {
-    expect(fillCurrencyField({ amount: 100, currencyCode: null, exchangeRate: null }, "YER")).toEqual({
+    expect(
+      fillCurrencyField({ amount: 100, currencyCode: null, exchangeRate: null }, "YER"),
+    ).toEqual({
       amount: 100,
       currencyCode: "YER",
       exchangeRate: 1,
     });
-    expect(fillCurrencyField({ amount: 100 }, "YER")).toMatchObject({ currencyCode: "YER", exchangeRate: 1 });
+    expect(fillCurrencyField({ amount: 100 }, "YER")).toMatchObject({
+      currencyCode: "YER",
+      exchangeRate: 1,
+    });
     expect(fillCurrencyField({ amount: 100, currencyCode: "  " }, "YER").currencyCode).toBe("YER");
   });
 
@@ -42,12 +47,15 @@ describe("default currency for cash movements", () => {
     });
     expect(fillInvoicePaymentCurrencies(sale, "YER").paymentCurrencyCode).toBeNull();
     expect(
-      fillInvoicePaymentCurrencies({ ...sale, paid: 0 }, "YER", { fillDirect: true }).paymentCurrencyCode,
+      fillInvoicePaymentCurrencies({ ...sale, paid: 0 }, "YER", { fillDirect: true })
+        .paymentCurrencyCode,
     ).toBeNull();
   });
 
   it("fills empty transfer currencies", () => {
-    expect(fillTransferCurrencies({ amount: 1, fromCurrencyCode: "", toCurrencyCode: "USD" }, "YER")).toEqual({
+    expect(
+      fillTransferCurrencies({ amount: 1, fromCurrencyCode: "", toCurrencyCode: "USD" }, "YER"),
+    ).toEqual({
       amount: 1,
       fromCurrencyCode: "YER",
       toCurrencyCode: "USD",

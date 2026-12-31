@@ -22,6 +22,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { customerLedgerTable } from "../untyped";
+import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
 
 /** نوع السطر في سجل العميل */
@@ -476,7 +477,7 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
         [
           pay.note,
           pay.currency_code && Number(pay.original_amount ?? pay.amount) !== Number(pay.amount ?? 0)
-            ? `دفع ${formatAmountNumber(Number(pay.original_amount))} ${pay.currency_code} بسعر ${formatAmountNumber(Number(pay.exchange_rate ?? 1))} = ${formatAmountNumber(Number(pay.amount))} YER`
+            ? `دفع ${withCurrencySymbol(formatAmountNumber(Number(pay.original_amount)), pay.currency_code)} بسعر ${formatAmountNumber(Number(pay.exchange_rate ?? 1))} = ${withCurrencySymbol(formatAmountNumber(Number(pay.amount)), "YER")}`
             : null,
         ]
           .filter(Boolean)

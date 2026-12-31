@@ -71,7 +71,7 @@ export const reverseExpensePaymentFn = async (args: {
   data: { paymentId: string; reason?: string | null };
 }) => {
   // RPC موجود ومستقر في القاعدة (reverse_expense_payment) وله قيد تعويضي.
-  const { data, error } = await supabase.rpc("reverse_expense_payment", {
+  const { data, error } = await (supabase.rpc as any)("reverse_expense_payment", {
     p_payment_id: args.data.paymentId,
     p_reason: args.data.reason ?? undefined,
   });

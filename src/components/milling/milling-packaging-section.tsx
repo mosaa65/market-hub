@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -578,7 +579,7 @@ export function MillingPackagingSection({
               <span>
                 مفوتر:{" "}
                 <strong className="font-mono text-violet-700 dark:text-violet-300">
-                  {fmt(totals.billedTotal)} {currency}
+                  {withCurrencySymbol(fmt(totals.billedTotal), currency)}
                 </strong>
               </span>
             )}

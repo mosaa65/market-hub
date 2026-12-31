@@ -216,9 +216,7 @@ export function resolveDocumentLink(
 }
 
 /** توليد رابط فتح القيد المحاسبي في شاشة اليومية/الأستاذ العام. */
-export function resolveJournalEntryLink(
-  entryDate?: string | null,
-): InventoryDocumentLink {
+export function resolveJournalEntryLink(entryDate?: string | null): InventoryDocumentLink {
   const search: Record<string, string> = {};
   if (entryDate && /^\d{4}-\d{2}-\d{2}/.test(entryDate)) {
     search.date = entryDate.slice(0, 10);

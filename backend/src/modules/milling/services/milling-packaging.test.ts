@@ -27,7 +27,9 @@ test("billed packaging needs a positive price", () => {
 
 test("customer bag exchange: 200 bags billed 10000, 100 bags received at 50 leave 5000 due", () => {
   const billed = packagingBilledTotal(
-    normalizePackagingLines([{ productId: "bag", quantity: 200, billing: "BILLED", unitPrice: 50 }]),
+    normalizePackagingLines([
+      { productId: "bag", quantity: 200, billing: "BILLED", unitPrice: 50 },
+    ]),
   );
   const credit = bagExchangeValue({ productId: "bag", quantity: 100, unitValue: 50 });
   assert.equal(billed, 10000);

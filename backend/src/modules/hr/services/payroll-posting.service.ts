@@ -178,7 +178,8 @@ export class PayrollPostingService {
         };
       }
 
-      const baseCurrency = (run.currency ?? "").trim().toUpperCase() || (await readBaseCurrency(tx));
+      const baseCurrency =
+        (run.currency ?? "").trim().toUpperCase() || (await readBaseCurrency(tx));
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: `استحقاق رواتب ${run.run_number ?? ""} — ${run.period_code ?? ""}`.trim(),
         entryDate,

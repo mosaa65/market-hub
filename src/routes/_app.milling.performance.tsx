@@ -9,6 +9,7 @@
  *
  * مستوى العرض: بطاقات KPI + جدول شهري + تفصيل بالعملاء.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -389,7 +390,7 @@ function MillingPerformancePage() {
               <KpiCard
                 icon={<Coins className="h-4 w-4" />}
                 label="إيراد أجور الطحن"
-                value={`${fmtNum(totals.feeRevenue)} ${currency}`}
+                value={`${withCurrencySymbol(fmtNum(totals.feeRevenue), currency)}`}
                 tone="amber"
               />
               <KpiCard
@@ -408,13 +409,13 @@ function MillingPerformancePage() {
               <KpiCard
                 icon={<Wallet className="h-4 w-4" />}
                 label="مصروفات الفترة"
-                value={`${fmtNum(totals.expenses)} ${currency}`}
+                value={`${withCurrencySymbol(fmtNum(totals.expenses), currency)}`}
                 tone="rose"
               />
               <KpiCard
                 icon={<TrendingUp className="h-4 w-4" />}
                 label="صافي القسم (إيراد − مصروفات)"
-                value={`${fmtNum(totals.net)} ${currency}`}
+                value={`${withCurrencySymbol(fmtNum(totals.net), currency)}`}
                 tone={totals.net >= 0 ? "green" : "rose"}
               />
             </div>
@@ -494,7 +495,7 @@ function MillingPerformancePage() {
                         </span>
                       </div>
                       <span className="font-black tabular-nums text-amber-700 dark:text-amber-400">
-                        {fmtNum(c.feeRevenue)} {currency}
+                        {withCurrencySymbol(fmtNum(c.feeRevenue), currency)}
                       </span>
                     </div>
                   ))}

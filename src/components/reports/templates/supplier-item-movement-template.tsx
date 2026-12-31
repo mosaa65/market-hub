@@ -26,6 +26,7 @@ import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge
 import { defaultVisibility } from "@/lib/records/column-registry";
 import { useCanViewReportCost } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
+import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
 import { formatBusinessDateTime } from "@/lib/time/business-date";
 import type { ReportKpi } from "@/lib/reports/report-kpis";
@@ -621,9 +622,7 @@ function SupplierItemDetailDialog({
                     {canViewCost && <td className="p-1.5 text-left">{fmt(d.cost)}</td>}
                     <td className="p-1.5 text-left">
                       {d.original_total != null && d.currency_code ? (
-                        <Ltr>
-                          {fmt(d.original_total)} {d.currency_code}
-                        </Ltr>
+                        <Ltr>{withCurrencySymbol(fmt(d.original_total), d.currency_code)}</Ltr>
                       ) : (
                         "—"
                       )}

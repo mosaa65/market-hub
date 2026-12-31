@@ -1391,10 +1391,12 @@ export const nestApi = {
         date: string;
       } | null;
     }) =>
-      request<{ ok: true; partyId: string; openingVoucherNumber: string | null; duplicate: boolean }>(
-        "personal-ledger/parties/create",
-        { method: "POST", body: JSON.stringify(dto) },
-      ),
+      request<{
+        ok: true;
+        partyId: string;
+        openingVoucherNumber: string | null;
+        duplicate: boolean;
+      }>("personal-ledger/parties/create", { method: "POST", body: JSON.stringify(dto) }),
     updateParty: (dto: {
       partyId: string;
       name: string;
@@ -1406,11 +1408,13 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
-    listVouchers: (filters: import("@/lib/personal-ledger/types").PersonalVoucherListFilters = {}) =>
-      request<{ ok: true; vouchers: import("@/lib/personal-ledger/types").PersonalLedgerVoucher[] }>(
-        "personal-ledger/vouchers/list",
-        { method: "POST", body: JSON.stringify(filters) },
-      ),
+    listVouchers: (
+      filters: import("@/lib/personal-ledger/types").PersonalVoucherListFilters = {},
+    ) =>
+      request<{
+        ok: true;
+        vouchers: import("@/lib/personal-ledger/types").PersonalLedgerVoucher[];
+      }>("personal-ledger/vouchers/list", { method: "POST", body: JSON.stringify(filters) }),
     createVoucher: (dto: {
       partyId: string;
       voucherType: "RECEIPT" | "PAYMENT";

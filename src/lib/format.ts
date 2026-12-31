@@ -219,7 +219,7 @@ export function qtyCell(n: number | string | null | undefined, locale = "en-US")
 
 /**
  * Currency with grouping — the full-form alternative to `money()`.
- * Example: 12500 → "12,500 ر.ي" · 12.5 → "12.5 ر.ي"
+ * Example: 12500 → "ر.ي 12,500" · 12.5 → "ر.ي 12.5"
  */
 function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();

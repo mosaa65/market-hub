@@ -120,10 +120,7 @@ export class CurrencyController {
   @ApiOperation({
     summary: "معاينة إعادة تقييم الأرصدة بعملة أجنبية (قراءة فقط)",
   })
-  async previewRevaluation(
-    @CurrentUser() session: ServerSession,
-    @Query("date") date?: string,
-  ) {
+  async previewRevaluation(@CurrentUser() session: ServerSession, @Query("date") date?: string) {
     const result = await this.fxService.previewRevaluation(session, {
       revaluationDate: date?.trim() || undefined,
     });

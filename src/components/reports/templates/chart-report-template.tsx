@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import React, { useState, useMemo, useEffect } from "react";
 import { useReportQuery } from "../shared/use-report-query";
@@ -334,7 +335,7 @@ export function ChartReportTemplate({
                       formatter={(val: any) => [
                         metricKey === "quantity"
                           ? `${Number(val).toLocaleString()} وحدة`
-                          : `${formatAmountNumber(Number(val))} ${currencySymbol}`,
+                          : `${withCurrencySymbol(formatAmountNumber(Number(val)), currencySymbol)}`,
                         metricLabel,
                       ]}
                       labelFormatter={(label) => `العنصر: ${label}`}
@@ -401,7 +402,7 @@ export function ChartReportTemplate({
                       formatter={(val: any) => [
                         metricKey === "quantity"
                           ? `${Number(val).toLocaleString()} وحدة`
-                          : `${formatAmountNumber(Number(val))} ${currencySymbol}`,
+                          : `${withCurrencySymbol(formatAmountNumber(Number(val)), currencySymbol)}`,
                         metricLabel,
                       ]}
                     />
@@ -434,7 +435,7 @@ export function ChartReportTemplate({
                       formatter={(val: any) => [
                         metricKey === "quantity"
                           ? `${Number(val).toLocaleString()} وحدة`
-                          : `${formatAmountNumber(Number(val))} ${currencySymbol}`,
+                          : `${withCurrencySymbol(formatAmountNumber(Number(val)), currencySymbol)}`,
                         metricLabel,
                       ]}
                     />
@@ -456,7 +457,7 @@ export function ChartReportTemplate({
                 <span className="font-mono font-semibold text-foreground">
                   {metricKey === "quantity"
                     ? `${totalChartValue.toLocaleString()} وحدة`
-                    : `${formatAmountNumber(totalChartValue)} ${currencySymbol}`}
+                    : `${withCurrencySymbol(formatAmountNumber(totalChartValue), currencySymbol)}`}
                 </span>
               </span>
             </div>
@@ -502,7 +503,7 @@ export function ChartReportTemplate({
                       <span className="font-mono font-bold text-foreground">
                         {metricKey === "quantity"
                           ? formatAmountNumber(Number(item.value))
-                          : `${formatAmountNumber(Number(item.value))} ${currencySymbol}`}
+                          : `${withCurrencySymbol(formatAmountNumber(Number(item.value)), currencySymbol)}`}
                       </span>
                     </div>
                   </div>

@@ -10,6 +10,7 @@
  * استعلام يفشل (صلاحيات/جدول غير موجود) يُخفي قسمه فقط ولا يكسر اللوحة.
  */
 
+import { withCurrencySymbol } from "@/lib/format";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -299,7 +300,7 @@ export function VoucherDetailsSheet({
   const isRefund = voucher.transactionType === "refund";
   const direction: AmountDirection = isReceipt && !isRefund ? "in" : "out";
   const fmt = (n: number) => toSystemDigits(formatSystemNumber(n));
-  const money = (n: number) => `${fmt(n)} ${currencySymbol}`.trim();
+  const money = (n: number) => `${withCurrencySymbol(fmt(n), currencySymbol)}`.trim();
   const userName = (id: string | null | undefined) =>
     (id && extras?.userNames[id]) || tr("مستخدم النظام", "System user");
 

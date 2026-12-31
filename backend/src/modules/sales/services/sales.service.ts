@@ -1241,8 +1241,7 @@ export class SalesService {
       await this.assertProductCostsPositive(tx, input.items);
       const baseUpdateLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
-        const baseUnitPrice =
-          fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
+        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
         const lineSubtotal = round2(item.quantity * baseUnitPrice);
         subtotal = round2(subtotal + lineSubtotal);
         return {
@@ -1311,13 +1310,18 @@ export class SalesService {
         header.base_currency_code?.trim().toUpperCase() ||
         (typeof this.salesRepo.getBaseCurrency === "function"
           ? await this.salesRepo.getBaseCurrency(tx)
-          : header.currency_code ?? null);
+          : (header.currency_code ?? null));
       const directPaymentCurrency = (input.paymentCurrencyCode ?? "").trim().toUpperCase();
       let directPaymentRate: number | undefined =
         input.paymentExchangeRate != null && input.paymentExchangeRate > 0
           ? input.paymentExchangeRate
           : undefined;
-      if (tenderSplits.length === 0 && cashPaid > 0 && directPaymentCurrency && !directPaymentRate) {
+      if (
+        tenderSplits.length === 0 &&
+        cashPaid > 0 &&
+        directPaymentCurrency &&
+        !directPaymentRate
+      ) {
         if (directPaymentCurrency === (header.currency_code ?? "").trim().toUpperCase()) {
           directPaymentRate = fxRate;
         } else if (editBaseCurrency && directPaymentCurrency === editBaseCurrency) {
@@ -1332,9 +1336,7 @@ export class SalesService {
           );
           directPaymentRate = resolved.rate;
         } else {
-          throw new BusinessRuleError(
-            `يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency}`,
-          );
+          throw new BusinessRuleError(`يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency}`);
         }
       }
       const directTenderSplits =
@@ -1568,9 +1570,7 @@ export class SalesService {
           currencyCode: header.currency_code ?? null,
           exchangeRate: fxRate,
           originalUnitPrice: line.originalUnitPrice ?? line.unitPrice,
-          originalTotal: round2(
-            (line.originalUnitPrice ?? line.unitPrice) * line.quantity,
-          ),
+          originalTotal: round2((line.originalUnitPrice ?? line.unitPrice) * line.quantity),
         });
 
         const revenueCode = await this.salesRepo.revenueAccountCodeForProduct(

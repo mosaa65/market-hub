@@ -193,7 +193,11 @@ export function toServerFilters(state: ReportUrlState): Record<string, unknown> 
   if (state.params?.xw === 1) {
     filters.excludeWalkIn = true;
   }
-  if (typeof state.params?.ms === "number" && Number.isFinite(state.params.ms) && state.params.ms > 0) {
+  if (
+    typeof state.params?.ms === "number" &&
+    Number.isFinite(state.params.ms) &&
+    state.params.ms > 0
+  ) {
     filters.minNetSales = state.params.ms;
   }
   return filters;

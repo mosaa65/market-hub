@@ -141,7 +141,12 @@ export class TreasuryVesselsService {
 
   /** يتحقق أن الحساب أصل نشط قابل للترحيل ويرجع كوده. */
   private async assertVesselAccount(tx: PoolClient, accountId: string): Promise<string> {
-    const { rows } = await tx.query<{ code: string; account_type: string; is_postable: boolean; is_active: boolean }>(
+    const { rows } = await tx.query<{
+      code: string;
+      account_type: string;
+      is_postable: boolean;
+      is_active: boolean;
+    }>(
       `SELECT code, account_type::text AS account_type, is_postable, is_active
          FROM public.accounts WHERE id = $1::uuid`,
       [accountId],
@@ -349,7 +354,8 @@ export class TreasuryVesselsService {
             input.nameAr.trim(),
             kind === "WALLET" ? "1131" : "1111",
           );
-      if (input.isDefault) await this.clearDefault(tx, "bank_account", input.branchId ?? null, kind);
+      if (input.isDefault)
+        await this.clearDefault(tx, "bank_account", input.branchId ?? null, kind);
       try {
         const { rows } = await tx.query<{ id: string }>(
           `INSERT INTO public.company_bank_accounts
@@ -480,7 +486,11 @@ export class TreasuryVesselsService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertRole(tx, session, WRITE_ROLES);
       const table = input.type === "cashbox" ? "cashboxes" : "company_bank_accounts";
-      const { rows } = await tx.query<{ branch_id: string | null; is_active: boolean; kind?: string }>(
+      const { rows } = await tx.query<{
+        branch_id: string | null;
+        is_active: boolean;
+        kind?: string;
+      }>(
         `SELECT branch_id::text AS branch_id, is_active${input.type === "bank_account" ? ", kind" : ""}
            FROM public.${table} WHERE id = $1::uuid FOR UPDATE`,
         [input.id],
@@ -571,7 +581,19 @@ export class TreasuryVesselsService {
   async getVesselBalances(
     session: ServerSession,
     input: VesselBalancesDto,
-  ): Promise<{ asOf: string; baseCurrency: string; balances: VesselCurrencyBalance[]; totalsByCurrency: Array<{ currencyCode: string; originalBalance: number; bookValueBase: number; currentValueBase: number | null }>; totalBookValueBase: number; totalCurrentValueBase: number | null }> {
+  ): Promise<{
+    asOf: string;
+    baseCurrency: string;
+    balances: VesselCurrencyBalance[];
+    totalsByCurrency: Array<{
+      currencyCode: string;
+      originalBalance: number;
+      bookValueBase: number;
+      currentValueBase: number | null;
+    }>;
+    totalBookValueBase: number;
+    totalCurrentValueBase: number | null;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertRole(tx, session, READ_ROLES);
       const asOf = input.asOf ?? businessTodayKey();
@@ -642,7 +664,13 @@ export class TreasuryVesselsService {
         let r: number | null = null;
         try {
           if (this.currencyService) {
-            const res = await this.currencyService.resolveRateInner(tx, ccy, baseCurrency, asOf, companyId);
+            const res = await this.currencyService.resolveRateInner(
+              tx,
+              ccy,
+              baseCurrency,
+              asOf,
+              companyId,
+            );
             r = Number(res.rate) > 0 ? Number(res.rate) : null;
           }
         } catch {
@@ -660,7 +688,8 @@ export class TreasuryVesselsService {
         const bookValueBase = roundMoney(Number(r.book_value ?? 0));
         if (Math.abs(originalBalance) < 0.005 && Math.abs(bookValueBase) < 0.005) continue;
         const currentRate = await rateOf(currencyCode);
-        const currentValueBase = currentRate == null ? null : roundMoney(originalBalance * currentRate);
+        const currentValueBase =
+          currentRate == null ? null : roundMoney(originalBalance * currentRate);
         balances.push({
           vesselType: r.vessel_type,
           vesselId: r.vessel_id,
@@ -677,18 +706,26 @@ export class TreasuryVesselsService {
           bookValueBase,
           currentRate,
           currentValueBase,
-          unrealizedFx: currentValueBase == null ? null : roundMoney(currentValueBase - bookValueBase),
+          unrealizedFx:
+            currentValueBase == null ? null : roundMoney(currentValueBase - bookValueBase),
         });
       }
 
       // الإجماليات حسب العملة: لا تُجمع أصول عملات مختلفة، والحساب المشترك يُعدّ مرة واحدة.
       const seen = new Set<string>();
-      const totals = new Map<string, { originalBalance: number; bookValueBase: number; currentValueBase: number | null }>();
+      const totals = new Map<
+        string,
+        { originalBalance: number; bookValueBase: number; currentValueBase: number | null }
+      >();
       for (const b of balances) {
         const key = `${b.accountCode}|${b.currencyCode}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const t = totals.get(b.currencyCode) ?? { originalBalance: 0, bookValueBase: 0, currentValueBase: 0 };
+        const t = totals.get(b.currencyCode) ?? {
+          originalBalance: 0,
+          bookValueBase: 0,
+          currentValueBase: 0,
+        };
         t.originalBalance = roundMoney(t.originalBalance + b.originalBalance);
         t.bookValueBase = roundMoney(t.bookValueBase + b.bookValueBase);
         t.currentValueBase =
@@ -697,13 +734,25 @@ export class TreasuryVesselsService {
             : roundMoney(t.currentValueBase + b.currentValueBase);
         totals.set(b.currencyCode, t);
       }
-      const totalsByCurrency = [...totals.entries()].map(([currencyCode, t]) => ({ currencyCode, ...t }));
-      const totalBookValueBase = roundMoney(totalsByCurrency.reduce((s, t) => s + t.bookValueBase, 0));
+      const totalsByCurrency = [...totals.entries()].map(([currencyCode, t]) => ({
+        currencyCode,
+        ...t,
+      }));
+      const totalBookValueBase = roundMoney(
+        totalsByCurrency.reduce((s, t) => s + t.bookValueBase, 0),
+      );
       const totalCurrentValueBase = totalsByCurrency.some((t) => t.currentValueBase == null)
         ? null
         : roundMoney(totalsByCurrency.reduce((s, t) => s + (t.currentValueBase ?? 0), 0));
 
-      return { asOf, baseCurrency, balances, totalsByCurrency, totalBookValueBase, totalCurrentValueBase };
+      return {
+        asOf,
+        baseCurrency,
+        balances,
+        totalsByCurrency,
+        totalBookValueBase,
+        totalCurrentValueBase,
+      };
     });
   }
 }
