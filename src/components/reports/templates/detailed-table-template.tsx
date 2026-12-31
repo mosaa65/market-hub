@@ -127,7 +127,7 @@ export function DetailedTableTemplate({
       companyName={companyName}
       costBasisNotice={costBasisNotice}
       uncostedLines={metrics.uncostedLines ?? undefined}
-      kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
+      kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} serverMetrics={metrics} />}
       exportPayload={exportPayload}
       loadFullExportPayload={loadFullExportPayload}
       toolbar={{
