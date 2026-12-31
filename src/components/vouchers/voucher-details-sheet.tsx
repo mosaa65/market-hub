@@ -31,6 +31,7 @@ import {
   RefreshCw,
   User,
   UserCheck,
+  Undo2,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,14 @@ export interface VoucherDetailsData {
   revisionCount?: number | null;
   lastEditedAt?: string | null;
   lastEditReason?: string | null;
+  /* ── حقول الدفتر الشخصي (variant="personal") ── */
+  /** رمز عملة السند نفسه (الدفتر الشخصي يحفظ كل عملة كما هي بلا مصارفة). */
+  currencySymbol?: string | null;
+  /** حالة السند عندما لا تُستنتج من القيود (الدفتر الشخصي). */
+  status?: "posted" | "reversed" | null;
+  reversalReason?: string | null;
+  /** وصف نوع السند عند اختلافه عن الافتراضي (رصيد افتتاحي شخصي). */
+  typeLabel?: string | null;
 }
 
 export interface VoucherDetailsSheetProps {
@@ -102,6 +111,13 @@ export interface VoucherDetailsSheetProps {
   onPrint?: () => void;
   onWhatsApp?: () => void;
   onEdit?: () => void;
+  /**
+   * `personal`: سند من دفتر المالك الشخصي — نفس التصميم، بلا قيود محاسبية ولا
+   * فواتير ولا صناديق للمنشأة، والمبلغ والرصيد بعملة السند.
+   */
+  variant?: "party" | "personal";
+  /** عكس السند (الدفتر الشخصي). */
+  onReverse?: () => void;
 }
 
 interface JournalLine {
@@ -256,18 +272,22 @@ export function VoucherDetailsSheet({
   onPrint,
   onWhatsApp,
   onEdit,
+  variant = "party",
+  onReverse,
 }: VoucherDetailsSheetProps) {
+  const personal = variant === "personal";
   const { lang } = useI18n();
   const isRtl = lang === "ar";
   const tr = (ar: string, en: string) => (isRtl ? ar : en);
-  const { currencySymbol } = useCompanyCurrency();
+  const { currencySymbol: companySymbol } = useCompanyCurrency();
+  const currencySymbol = (personal && voucher?.currencySymbol) || companySymbol;
   const [copied, setCopied] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
 
   const extrasQuery = useQuery({
     queryKey: ["voucher-details", kind, voucher?.id, voucher?.revisionCount ?? 1],
     queryFn: () => loadVoucherExtras(kind, voucher!.id),
-    enabled: open && Boolean(voucher?.id),
+    enabled: open && Boolean(voucher?.id) && !personal,
     staleTime: 30_000,
   });
 
@@ -283,15 +303,25 @@ export function VoucherDetailsSheet({
   const userName = (id: string | null | undefined) =>
     (id && extras?.userNames[id]) || tr("مستخدم النظام", "System user");
 
-  const typeLabel = isReceipt
-    ? isRefund
-      ? tr("سند رد مبلغ لعميل", "Customer refund voucher")
-      : voucher.transactionType === "advance"
-        ? tr("سند قبض — دفعة مقدمة", "Receipt — advance payment")
-        : tr("سند قبض من عميل", "Customer receipt voucher")
-    : tr("سند صرف لمورد", "Supplier payment voucher");
+  const typeLabel = voucher.typeLabel
+    ? voucher.typeLabel
+    : personal
+      ? isReceipt
+        ? tr("سند قبض شخصي", "Personal receipt")
+        : tr("سند صرف شخصي", "Personal payment")
+      : isReceipt
+        ? isRefund
+          ? tr("سند رد مبلغ لعميل", "Customer refund voucher")
+          : voucher.transactionType === "advance"
+            ? tr("سند قبض — دفعة مقدمة", "Receipt — advance payment")
+            : tr("سند قبض من عميل", "Customer receipt voucher")
+        : tr("سند صرف لمورد", "Supplier payment voucher");
 
-  const partyRole = isReceipt ? tr("العميل", "Customer") : tr("المورد", "Supplier");
+  const partyRole = personal
+    ? tr("الشخص", "Person")
+    : isReceipt
+      ? tr("العميل", "Customer")
+      : tr("المورد", "Supplier");
   const partyPhone = voucher.partyPhone?.trim() || null;
   const revision = Number(voucher.revisionCount ?? 1) || 1;
   const edited = revision > 1;
@@ -306,10 +336,11 @@ export function VoucherDetailsSheet({
   const journalEntries = extras?.journalEntries ?? [];
   const activeEntries = journalEntries.filter((e) => e.status !== "REVERSED" && !e.reverses_id);
   const currentEntry = activeEntries[activeEntries.length - 1] ?? journalEntries.at(-1) ?? null;
-  const isCancelled =
-    journalEntries.length > 0 &&
-    activeEntries.length === 0 &&
-    journalEntries.every((e) => e.status === "REVERSED" || e.reverses_id);
+  const isCancelled = personal
+    ? voucher.status === "reversed"
+    : journalEntries.length > 0 &&
+      activeEntries.length === 0 &&
+      journalEntries.every((e) => e.status === "REVERSED" || e.reverses_id);
 
   // ─── سجل ما حدث ───
   type TimelineEvent = {
@@ -333,19 +364,29 @@ export function VoucherDetailsSheet({
       : tr("إنشاء سند الصرف", "Payment voucher created"),
     detail: (
       <>
-        {isReceipt && !isRefund
-          ? tr(
-              `تحصيل ${money(Number(voucher.amount))} من `,
-              `Collected ${money(Number(voucher.amount))} from `,
-            )
-          : tr(
-              `صرف ${money(Number(voucher.amount))} إلى `,
-              `Paid ${money(Number(voucher.amount))} to `,
-            )}
+        {personal
+          ? isReceipt
+            ? tr(
+                `استلام ${money(Number(voucher.amount))} من `,
+                `Received ${money(Number(voucher.amount))} from `,
+              )
+            : tr(
+                `دفع ${money(Number(voucher.amount))} إلى `,
+                `Paid ${money(Number(voucher.amount))} to `,
+              )
+          : isReceipt && !isRefund
+            ? tr(
+                `تحصيل ${money(Number(voucher.amount))} من `,
+                `Collected ${money(Number(voucher.amount))} from `,
+              )
+            : tr(
+                `صرف ${money(Number(voucher.amount))} إلى `,
+                `Paid ${money(Number(voucher.amount))} to `,
+              )}
         <strong className="text-foreground">{voucher.partyName}</strong>
         {" — "}
         {voucher.methodLabel}
-        {voucher.vesselName ? ` (${voucher.vesselName})` : ""}
+        {!personal && voucher.vesselName ? ` (${voucher.vesselName})` : ""}
       </>
     ),
     by: extras ? userName(extras.createdBy) : null,
@@ -436,11 +477,24 @@ export function VoucherDetailsSheet({
   };
 
   const balance = voucher.partyBalance;
-  const balanceInfo =
-    balance !== undefined && balance !== null && Number.isFinite(Number(balance))
-      ? balanceTone(Number(balance), { isAr: isRtl })
-      : null;
+  const hasBalance = balance !== undefined && balance !== null && Number.isFinite(Number(balance));
+  const balanceInfo = !hasBalance
+    ? null
+    : personal
+      ? Math.abs(Number(balance)) < 0.005
+        ? { className: "text-muted-foreground", label: tr("مسدَّد", "Settled") }
+        : Number(balance) > 0
+          ? {
+              className: "text-amber-600 dark:text-amber-400",
+              label: tr("لك عنده", "Owes you"),
+            }
+          : {
+              className: "text-emerald-600 dark:text-emerald-400",
+              label: tr("له عندك", "You owe"),
+            }
+      : balanceTone(Number(balance), { isAr: isRtl });
   const isForeign =
+    !personal &&
     voucher.currencyCode &&
     voucher.originalAmount &&
     voucher.exchangeRate &&
@@ -543,16 +597,22 @@ export function VoucherDetailsSheet({
                   )}
                 >
                   {isCancelled
-                    ? tr("ملغى (قيد معكوس)", "Cancelled (reversed)")
-                    : tr("معتمد ومرحّل", "Posted")}
+                    ? personal
+                      ? tr("معكوس", "Reversed")
+                      : tr("ملغى (قيد معكوس)", "Cancelled (reversed)")
+                    : personal
+                      ? tr("ساري", "Posted")
+                      : tr("معتمد ومرحّل", "Posted")}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-muted-foreground">
-                  {tr("النسخة:", "Version:")}
-                </span>
-                <VoucherRevisionBadge revision={revision} showOriginal size="md" />
-              </div>
+              {!personal && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    {tr("النسخة:", "Version:")}
+                  </span>
+                  <VoucherRevisionBadge revision={revision} showOriginal size="md" />
+                </div>
+              )}
             </div>
             {currentEntry?.entry_number && (
               <span className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
@@ -561,6 +621,15 @@ export function VoucherDetailsSheet({
               </span>
             )}
           </div>
+
+          {personal && isCancelled && voucher.reversalReason && (
+            <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 px-3.5 py-2.5 text-xs space-y-1">
+              <span className="block text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                {tr("سبب العكس", "Reversal reason")}
+              </span>
+              <p className="text-foreground/90">{voucher.reversalReason}</p>
+            </div>
+          )}
 
           {edited && voucher.lastEditReason && (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs space-y-1">
@@ -583,7 +652,7 @@ export function VoucherDetailsSheet({
           )}
 
           {/* Amount cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div className={cn("grid grid-cols-2 gap-2.5", !personal && "sm:grid-cols-3")}>
             <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
               <span className="text-[11px] font-bold text-muted-foreground block">
                 {tr("مبلغ السند", "Voucher amount")}
@@ -601,23 +670,32 @@ export function VoucherDetailsSheet({
                 <span className="text-xs text-muted-foreground">{currencySymbol}</span>
               </p>
             </div>
-            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+            {!personal && (
+              <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+                <span className="text-[11px] font-bold text-muted-foreground block">
+                  {tr("المخصص على فواتير", "Allocated to invoices")}
+                </span>
+                <p className="font-mono text-lg sm:text-xl font-black text-foreground">
+                  {loadingExtras && allocations.length === 0 ? "…" : money(allocatedTotal)}
+                </p>
+              </div>
+            )}
+            <div
+              className={cn(
+                "rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5",
+                !personal && "col-span-2 sm:col-span-1",
+              )}
+            >
               <span className="text-[11px] font-bold text-muted-foreground block">
-                {tr("المخصص على فواتير", "Allocated to invoices")}
-              </span>
-              <p className="font-mono text-lg sm:text-xl font-black text-foreground">
-                {loadingExtras && allocations.length === 0 ? "…" : money(allocatedTotal)}
-              </p>
-            </div>
-            <div className="col-span-2 sm:col-span-1 rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-muted-foreground block">
-                {tr("الرصيد الحالي للطرف", "Party balance now")}
+                {personal
+                  ? tr("رصيد الشخص الآن", "Balance now")
+                  : tr("الرصيد الحالي للطرف", "Party balance now")}
               </span>
               {balanceInfo ? (
                 <p className={cn("font-mono text-lg sm:text-xl font-black", balanceInfo.className)}>
                   {money(Math.abs(Number(balance)))}
                   <span className="ms-1.5 rounded-md bg-current/10 px-1.5 py-0.5 text-[10px] font-bold align-middle">
-                    {isReceipt
+                    {isReceipt || personal
                       ? balanceInfo.label
                       : Number(balance) > 0.005
                         ? tr("مستحق للمورد", "Owed to supplier")
@@ -714,24 +792,30 @@ export function VoucherDetailsSheet({
             <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2">
               <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                 <CreditCard className="size-4 text-primary" />
-                {isReceipt && !isRefund
-                  ? tr("طريقة التحصيل", "Collection method")
-                  : tr("طريقة الصرف", "Payment method")}
+                {personal
+                  ? isReceipt
+                    ? tr("طريقة الاستلام", "Received via")
+                    : tr("طريقة الدفع", "Paid via")
+                  : isReceipt && !isRefund
+                    ? tr("طريقة التحصيل", "Collection method")
+                    : tr("طريقة الصرف", "Payment method")}
               </span>
               <div className="flex items-center gap-2">
                 <VesselIcon className="size-4 shrink-0 text-emerald-500" />
                 <span className="text-xs font-bold text-foreground">{voucher.methodLabel}</span>
               </div>
-              <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
-                <span>
-                  {voucher.vesselKind === "bank"
-                    ? tr("الحساب البنكي:", "Bank account:")
-                    : tr("الصندوق / الوعاء:", "Cashbox / vessel:")}
-                </span>
-                <span className="font-semibold text-foreground truncate max-w-[170px]">
-                  {voucher.vesselName || tr("الصندوق الافتراضي", "Default cashbox")}
-                </span>
-              </div>
+              {!personal && (
+                <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    {voucher.vesselKind === "bank"
+                      ? tr("الحساب البنكي:", "Bank account:")
+                      : tr("الصندوق / الوعاء:", "Cashbox / vessel:")}
+                  </span>
+                  <span className="font-semibold text-foreground truncate max-w-[170px]">
+                    {voucher.vesselName || tr("الصندوق الافتراضي", "Default cashbox")}
+                  </span>
+                </div>
+              )}
               {voucher.reference && (
                 <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
                   <span>{tr("رقم المرجع:", "Reference:")}</span>
@@ -764,155 +848,159 @@ export function VoucherDetailsSheet({
           )}
 
           {/* Allocated invoices */}
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                <Receipt className="size-4 text-primary" />
-                {isReceipt
-                  ? tr("الفواتير المحصّلة بهذا السند", "Invoices settled")
-                  : tr("الفواتير المسددة بهذا السند", "Invoices paid")}
-              </span>
-              {allocations.length > 0 && (
-                <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
-                  {toSystemDigits(allocations.length)} {tr("فاتورة", "invoices")}
+          {!personal && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Receipt className="size-4 text-primary" />
+                  {isReceipt
+                    ? tr("الفواتير المحصّلة بهذا السند", "Invoices settled")
+                    : tr("الفواتير المسددة بهذا السند", "Invoices paid")}
                 </span>
-              )}
-            </div>
-            <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
-              {loadingExtras && allocations.length === 0 ? (
-                <div className="py-6 text-center text-xs text-muted-foreground">
-                  <RefreshCw className="mx-auto size-4 animate-spin mb-1.5 text-primary" />
-                  {tr("جاري التحميل...", "Loading...")}
-                </div>
-              ) : allocations.length === 0 ? (
-                <p className="px-4 py-4 text-xs text-muted-foreground">
-                  {voucher.linkedInvoiceNumber
-                    ? tr(
-                        `مرتبط بالفاتورة ${toSystemDigits(voucher.linkedInvoiceNumber)}`,
-                        `Linked to invoice ${voucher.linkedInvoiceNumber}`,
-                      )
-                    : isReceipt
+                {allocations.length > 0 && (
+                  <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
+                    {toSystemDigits(allocations.length)} {tr("فاتورة", "invoices")}
+                  </span>
+                )}
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+                {loadingExtras && allocations.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-muted-foreground">
+                    <RefreshCw className="mx-auto size-4 animate-spin mb-1.5 text-primary" />
+                    {tr("جاري التحميل...", "Loading...")}
+                  </div>
+                ) : allocations.length === 0 ? (
+                  <p className="px-4 py-4 text-xs text-muted-foreground">
+                    {voucher.linkedInvoiceNumber
                       ? tr(
-                          "دفعة على الحساب — غير مخصصة لفاتورة محددة، وتُخصم من رصيد العميل.",
-                          "On-account payment — reduces the customer balance.",
+                          `مرتبط بالفاتورة ${toSystemDigits(voucher.linkedInvoiceNumber)}`,
+                          `Linked to invoice ${voucher.linkedInvoiceNumber}`,
                         )
-                      : tr(
-                          "دفعة على الحساب — غير مخصصة لفاتورة محددة، وتُخصم من رصيد المورد.",
-                          "On-account payment — reduces the supplier balance.",
-                        )}
-                </p>
-              ) : (
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
-                    <tr>
-                      <th className="px-3.5 py-2.5 text-start font-semibold w-8">م</th>
-                      <th className="px-3.5 py-2.5 text-start font-semibold">
-                        {tr("رقم الفاتورة", "Invoice #")}
-                      </th>
-                      <th className="px-3.5 py-2.5 text-end font-semibold w-32">
-                        {tr("المبلغ المخصص", "Allocated")}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/40">
-                    {allocations.map((a, idx) => (
-                      <tr key={`${a.invoiceId ?? a.invoiceNumber}-${idx}`}>
-                        <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
-                          {toSystemDigits(idx + 1)}
-                        </td>
-                        <td className="px-3.5 py-2.5 font-mono font-bold text-foreground">
-                          {a.invoiceNumber ? toSystemDigits(a.invoiceNumber) : "—"}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
-                          {money(a.amount)}
-                        </td>
+                      : isReceipt
+                        ? tr(
+                            "دفعة على الحساب — غير مخصصة لفاتورة محددة، وتُخصم من رصيد العميل.",
+                            "On-account payment — reduces the customer balance.",
+                          )
+                        : tr(
+                            "دفعة على الحساب — غير مخصصة لفاتورة محددة، وتُخصم من رصيد المورد.",
+                            "On-account payment — reduces the supplier balance.",
+                          )}
+                  </p>
+                ) : (
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-start font-semibold w-8">م</th>
+                        <th className="px-3.5 py-2.5 text-start font-semibold">
+                          {tr("رقم الفاتورة", "Invoice #")}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-end font-semibold w-32">
+                          {tr("المبلغ المخصص", "Allocated")}
+                        </th>
                       </tr>
-                    ))}
-                    {unallocated > 0.005 && (
-                      <tr className="bg-muted/20">
-                        <td />
-                        <td className="px-3.5 py-2.5 text-muted-foreground">
-                          {tr("متبقٍ على الحساب (غير مخصص)", "Unallocated on account")}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-end font-mono font-bold text-muted-foreground">
-                          {money(unallocated)}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </section>
-
-          {/* Journal entry */}
-          <section className="space-y-2">
-            <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-              <BookOpen className="size-4 text-primary" />
-              {tr("القيد المحاسبي", "Journal entry")}
-              {currentEntry?.entry_number && (
-                <span className="font-mono text-muted-foreground">
-                  — {toSystemDigits(currentEntry.entry_number)}
-                </span>
-              )}
-            </span>
-            <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
-              {loadingExtras ? (
-                <div className="py-6 text-center text-xs text-muted-foreground">
-                  <RefreshCw className="mx-auto size-4 animate-spin mb-1.5 text-primary" />
-                  {tr("جاري جلب القيد...", "Loading entry...")}
-                </div>
-              ) : !currentEntry || !(currentEntry.journal_lines ?? []).length ? (
-                <p className="px-4 py-4 text-xs text-muted-foreground">
-                  {tr(
-                    "لا يوجد قيد محاسبي ظاهر لهذا السند أو لا تملك صلاحية عرضه.",
-                    "No journal entry visible for this voucher.",
-                  )}
-                </p>
-              ) : (
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
-                    <tr>
-                      <th className="px-3.5 py-2.5 text-start font-semibold">
-                        {tr("الحساب", "Account")}
-                      </th>
-                      <th className="px-3.5 py-2.5 text-end font-semibold w-28">
-                        {tr("مدين", "Debit")}
-                      </th>
-                      <th className="px-3.5 py-2.5 text-end font-semibold w-28">
-                        {tr("دائن", "Credit")}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/40">
-                    {(currentEntry.journal_lines ?? []).map((line, idx) => {
-                      const debit = Number(line.debit) || 0;
-                      const credit = Number(line.credit) || 0;
-                      return (
-                        <tr key={idx}>
-                          <td className="px-3.5 py-2.5">
-                            <span className="font-bold text-foreground block">
-                              {line.accounts?.name_ar || line.accounts?.name || "—"}
-                            </span>
-                            <span className="font-mono text-[10px] text-muted-foreground">
-                              {line.accounts?.code ? toSystemDigits(line.accounts.code) : ""}
-                              {line.memo ? ` · ${line.memo}` : ""}
-                            </span>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {allocations.map((a, idx) => (
+                        <tr key={`${a.invoiceId ?? a.invoiceNumber}-${idx}`}>
+                          <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
+                            {toSystemDigits(idx + 1)}
+                          </td>
+                          <td className="px-3.5 py-2.5 font-mono font-bold text-foreground">
+                            {a.invoiceNumber ? toSystemDigits(a.invoiceNumber) : "—"}
                           </td>
                           <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
-                            {debit > 0 ? fmt(debit) : "—"}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
-                            {credit > 0 ? fmt(credit) : "—"}
+                            {money(a.amount)}
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </section>
+                      ))}
+                      {unallocated > 0.005 && (
+                        <tr className="bg-muted/20">
+                          <td />
+                          <td className="px-3.5 py-2.5 text-muted-foreground">
+                            {tr("متبقٍ على الحساب (غير مخصص)", "Unallocated on account")}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-end font-mono font-bold text-muted-foreground">
+                            {money(unallocated)}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Journal entry */}
+          {!personal && (
+            <section className="space-y-2">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <BookOpen className="size-4 text-primary" />
+                {tr("القيد المحاسبي", "Journal entry")}
+                {currentEntry?.entry_number && (
+                  <span className="font-mono text-muted-foreground">
+                    — {toSystemDigits(currentEntry.entry_number)}
+                  </span>
+                )}
+              </span>
+              <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+                {loadingExtras ? (
+                  <div className="py-6 text-center text-xs text-muted-foreground">
+                    <RefreshCw className="mx-auto size-4 animate-spin mb-1.5 text-primary" />
+                    {tr("جاري جلب القيد...", "Loading entry...")}
+                  </div>
+                ) : !currentEntry || !(currentEntry.journal_lines ?? []).length ? (
+                  <p className="px-4 py-4 text-xs text-muted-foreground">
+                    {tr(
+                      "لا يوجد قيد محاسبي ظاهر لهذا السند أو لا تملك صلاحية عرضه.",
+                      "No journal entry visible for this voucher.",
+                    )}
+                  </p>
+                ) : (
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-start font-semibold">
+                          {tr("الحساب", "Account")}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-end font-semibold w-28">
+                          {tr("مدين", "Debit")}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-end font-semibold w-28">
+                          {tr("دائن", "Credit")}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {(currentEntry.journal_lines ?? []).map((line, idx) => {
+                        const debit = Number(line.debit) || 0;
+                        const credit = Number(line.credit) || 0;
+                        return (
+                          <tr key={idx}>
+                            <td className="px-3.5 py-2.5">
+                              <span className="font-bold text-foreground block">
+                                {line.accounts?.name_ar || line.accounts?.name || "—"}
+                              </span>
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {line.accounts?.code ? toSystemDigits(line.accounts.code) : ""}
+                                {line.memo ? ` · ${line.memo}` : ""}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
+                              {debit > 0 ? fmt(debit) : "—"}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
+                              {credit > 0 ? fmt(credit) : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Timeline: what happened */}
           <section className="space-y-2">
@@ -976,6 +1064,17 @@ export function VoucherDetailsSheet({
               >
                 <WhatsAppIcon className="size-3.5 shrink-0" />
                 <span>{tr("واتساب", "WhatsApp")}</span>
+              </Button>
+            )}
+            {onReverse && !isCancelled && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={closeAfter(onReverse)}
+                className="rounded-xl h-9 gap-1.5 text-xs border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
+              >
+                <Undo2 className="size-3.5" />
+                <span>{tr("عكس السند", "Reverse voucher")}</span>
               </Button>
             )}
             {onEdit && !isCancelled && (

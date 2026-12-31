@@ -1,31 +1,40 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
+/**
+ * سجل السندات الشخصية للمالك — نفس تصميم سجل سندات القبض والصرف:
+ * مؤشرات Vortex، شريط السجلات الموحّد، جدول/بطاقات/قائمة، لوحة التفاصيل
+ * الموحّدة، ونافذة إنشاء السند المنبثقة. أرصدة كل عملة مستقلة بلا مصارفة.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
-  AlertTriangle,
-  BookOpen,
-  FilePlus2,
+  Check,
+  Copy,
+  Eye,
+  HandCoins,
   Printer,
-  RefreshCw,
+  Receipt,
+  Scale,
   UsersRound,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { PartyAvatar } from "@/components/commerce/party-picker";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsView } from "@/components/ui/records-view";
+import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
-import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
+import { VortexMetricCard } from "@/components/vortex-ui";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  SignedAmount,
+  VoucherDateStamp,
+  VoucherListRow,
+  type AmountDirection,
+} from "@/components/vouchers/voucher-display";
+import { VoucherDetailsSheet } from "@/components/vouchers/voucher-details-sheet";
 import {
   Dialog,
   DialogContent,
@@ -45,43 +54,41 @@ import { useCurrencies } from "@/hooks/use-currencies";
 import { useI18n } from "@/lib/i18n";
 import { toast } from "@/components/ui/sonner";
 import { getCurrencySymbol } from "@/lib/currencies";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { todayKey } from "@/lib/time/business-date";
 import {
+  personalBalanceFor,
   personalMoney,
   personalMovementLabel,
   personalVoucherMethodLabel,
   personalVoucherTypeLabel,
 } from "./personal-ledger-utils";
-import type { PersonalLedgerVoucher, PersonalVoucherType } from "@/lib/personal-ledger/types";
+import {
+  PersonalLedgerVoucherDialog,
+  type PersonalVoucherDialogType,
+} from "./personal-ledger-voucher-dialog";
+import type { PersonalLedgerVoucher } from "@/lib/personal-ledger/types";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
 
-function VoucherTone({ voucher }: { voucher: PersonalLedgerVoucher }) {
-  const isReceipt = voucher.voucher_type === "RECEIPT";
-  const isReversed = voucher.status === "REVERSED";
-  return (
-    <span
-      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-xl ${
-        isReversed
-          ? "bg-muted text-muted-foreground"
-          : isReceipt
-            ? "bg-emerald-500/10 text-emerald-600"
-            : voucher.voucher_type === "PAYMENT"
-              ? "bg-rose-500/10 text-rose-600"
-              : "bg-primary/10 text-primary"
-      }`}
-    >
-      {voucher.voucher_type === "OPENING" ? (
-        <BookOpen className="size-4" />
-      ) : isReceipt ? (
-        <ArrowDownLeft className="size-4" />
-      ) : (
-        <ArrowUpRight className="size-4" />
-      )}
-    </span>
-  );
+type QuickFilter = "all" | "receipt" | "payment" | "opening" | "reversed";
+
+/** اتجاه المبلغ: الصرف والافتتاحي المدين يخرجان من المالك، والقبض يدخل له. */
+function personalDirection(voucher: PersonalLedgerVoucher): AmountDirection {
+  if (voucher.voucher_type === "RECEIPT") return "in";
+  if (voucher.voucher_type === "PAYMENT") return "out";
+  return voucher.relation_type === "OPENING_PAYABLE" ? "in" : "out";
 }
 
-export function PersonalLedgerRegister() {
+export function PersonalLedgerRegister({
+  createRequest,
+  createPartyId,
+  onCreateRequestHandled,
+}: {
+  /** فتح نافذة سند جديد من رابط خارجي (?new=receipt|payment). */
+  createRequest?: "receipt" | "payment" | null;
+  createPartyId?: string | null;
+  onCreateRequestHandled?: () => void;
+} = {}) {
   const { lang } = useI18n();
   const ar = lang === "ar";
   const currenciesQuery = useCurrencies();
@@ -89,13 +96,17 @@ export function PersonalLedgerRegister() {
   const baseCurrency = currenciesQuery.baseCurrency;
   const [currencyCode, setCurrencyCode] = useState(baseCurrency);
   const [search, setSearch] = useState("");
-  const [type, setType] = useState<PersonalVoucherType | "ALL">("ALL");
+  const [quick, setQuick] = useState<QuickFilter>("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [selected, setSelected] = useState<PersonalLedgerVoucher | null>(null);
-  const [printOpen, setPrintOpen] = useState(false);
-  const [reverseOpen, setReverseOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [printTarget, setPrintTarget] = useState<PersonalLedgerVoucher | null>(null);
+  const [reverseTarget, setReverseTarget] = useState<PersonalLedgerVoucher | null>(null);
   const [reverseReason, setReverseReason] = useState("");
+  const [createType, setCreateType] = useState<PersonalVoucherDialogType | null>(null);
+  const [createParty, setCreateParty] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const { reverseVoucher } = usePersonalLedgerMutations();
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [viewMode, setViewMode] = usePersistedViewMode("personal-ledger-vouchers", "table");
@@ -106,8 +117,10 @@ export function PersonalLedgerRegister() {
   });
   const allRowsQuery = usePersonalLedgerVouchers({ limit: 5000 });
   const partiesQuery = usePersonalLedgerParties();
-  const rows = query.data ?? [];
+  const rows = useMemo(() => query.data ?? [], [query.data]);
   const allRows = allRowsQuery.data ?? rows;
+  const parties = useMemo(() => partiesQuery.data ?? [], [partiesQuery.data]);
+  const partyById = useMemo(() => new Map(parties.map((party) => [party.id, party])), [parties]);
   const symbol = getCurrencySymbol(currencyCode);
 
   useEffect(() => {
@@ -116,22 +129,43 @@ export function PersonalLedgerRegister() {
     }
   }, [currencies, baseCurrency, currencyCode]);
 
+  useEffect(() => {
+    if (!createRequest) return;
+    setCreateParty(createPartyId ?? null);
+    setCreateType(createRequest === "receipt" ? "RECEIPT" : "PAYMENT");
+    onCreateRequestHandled?.();
+  }, [createRequest, createPartyId, onCreateRequestHandled]);
+
+  const openCreate = (type: PersonalVoucherDialogType) => {
+    setCreateParty(null);
+    setCreateType(type);
+  };
+
+  const openDetails = useCallback((voucher: PersonalLedgerVoucher) => {
+    setSelected(voucher);
+    setDetailsOpen(true);
+  }, []);
+
+  const copyNumber = useCallback((value: string, id: string) => {
+    void navigator.clipboard?.writeText(value);
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId((current) => (current === id ? null : current)), 1800);
+  }, []);
+
   async function confirmReverse() {
-    if (!selected) return;
+    if (!reverseTarget) return;
     if (reverseReason.trim().length < 3) {
-      toast.error(
-        ar ? "اكتب سببًا واضحًا لعكس السند" : "Enter a clear reason for reversing the voucher",
-      );
+      toast.error(ar ? "اكتب سببًا واضحًا لعكس السند" : "Enter a clear reason for the reversal");
       return;
     }
     try {
-      await reverseVoucher.mutateAsync({ voucherId: selected.id, reason: reverseReason.trim() });
-      toast.success(
-        ar ? "تم عكس السند الشخصي وتحديث الرصيد" : "Personal voucher reversed and balance updated",
-      );
-      setReverseOpen(false);
+      await reverseVoucher.mutateAsync({
+        voucherId: reverseTarget.id,
+        reason: reverseReason.trim(),
+      });
+      toast.success(ar ? "تم عكس السند وتحديث الرصيد" : "Voucher reversed and balance updated");
+      setReverseTarget(null);
       setReverseReason("");
-      setSelected(null);
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -143,84 +177,187 @@ export function PersonalLedgerRegister() {
     }
   }
 
+  const counts = useMemo(
+    () => ({
+      all: rows.length,
+      receipt: rows.filter((row) => row.voucher_type === "RECEIPT").length,
+      payment: rows.filter((row) => row.voucher_type === "PAYMENT").length,
+      opening: rows.filter((row) => row.voucher_type === "OPENING").length,
+      reversed: rows.filter((row) => row.status === "REVERSED").length,
+    }),
+    [rows],
+  );
+
   const visibleRows = useMemo(() => {
     const q = search.trim().toLocaleLowerCase();
     const result = rows.filter((row) => {
-      if (type !== "ALL" && row.voucher_type !== type) return false;
+      if (quick === "receipt" && row.voucher_type !== "RECEIPT") return false;
+      if (quick === "payment" && row.voucher_type !== "PAYMENT") return false;
+      if (quick === "opening" && row.voucher_type !== "OPENING") return false;
+      if (quick === "reversed" && row.status !== "REVERSED") return false;
       if (!q) return true;
       return [
         row.voucher_number,
         row.party_name,
+        partyById.get(row.party_id)?.phone,
         row.description,
         row.reference_no,
         row.notes,
-        personalMovementLabel(row, ar),
       ]
         .filter(Boolean)
         .some((value) => String(value).toLocaleLowerCase().includes(q));
     });
     if (!sort) return result;
+    const direction = sort.direction === "asc" ? 1 : -1;
     return [...result].sort((a, b) => {
-      const direction = sort.direction === "asc" ? 1 : -1;
       if (sort.key === "amount") return (a.amount - b.amount) * direction;
-      if (sort.key === "date") return a.voucher_date.localeCompare(b.voucher_date) * direction;
-      return String(a.voucher_number).localeCompare(String(b.voucher_number)) * direction;
+      if (sort.key === "party") return a.party_name.localeCompare(b.party_name, "ar") * direction;
+      return (
+        (a.voucher_date.localeCompare(b.voucher_date) || a.created_at.localeCompare(b.created_at)) *
+        direction
+      );
     });
-  }, [rows, search, type, sort, ar]);
+  }, [rows, search, quick, sort, partyById]);
 
   const currentMonth = todayKey().slice(0, 7);
   const metrics = useMemo(() => {
     const posted = allRows.filter(
-      (row) => row.status === "POSTED" && row.currency_code === currencyCode,
+      (row) =>
+        row.status === "POSTED" &&
+        row.currency_code === currencyCode &&
+        row.voucher_date.startsWith(currentMonth),
     );
-    const receipts = posted
-      .filter((row) => row.voucher_type === "RECEIPT" && row.voucher_date.startsWith(currentMonth))
-      .reduce((sum, row) => sum + row.amount, 0);
-    const payments = posted
-      .filter((row) => row.voucher_type === "PAYMENT" && row.voucher_date.startsWith(currentMonth))
-      .reduce((sum, row) => sum + row.amount, 0);
-    const parties = partiesQuery.data ?? [];
-    const receivable = parties.reduce(
-      (sum, party) =>
-        sum +
-        (party.balances.find((balance) => balance.currencyCode === currencyCode)?.receivable ?? 0),
-      0,
+    const receipts = posted.filter((row) => row.voucher_type === "RECEIPT");
+    const payments = posted.filter((row) => row.voucher_type === "PAYMENT");
+    let receivable = 0;
+    let payable = 0;
+    let receivableCount = 0;
+    let payableCount = 0;
+    for (const party of parties) {
+      const balance = personalBalanceFor(party, currencyCode);
+      receivable += balance.receivable;
+      payable += balance.payable;
+      if (balance.receivable > 0.005) receivableCount += 1;
+      if (balance.payable > 0.005) payableCount += 1;
+    }
+    return {
+      receipts: receipts.reduce((sum, row) => sum + row.amount, 0),
+      receiptCount: receipts.length,
+      payments: payments.reduce((sum, row) => sum + row.amount, 0),
+      paymentCount: payments.length,
+      receivable,
+      receivableCount,
+      payable,
+      payableCount,
+    };
+  }, [allRows, parties, currencyCode, currentMonth]);
+
+  const NumberCell = useCallback(
+    ({ row, size = "sm" }: { row: PersonalLedgerVoucher; size?: "sm" | "md" }) => (
+      <div className="flex items-center gap-1">
+        <span
+          className={`truncate font-mono font-bold text-primary ${size === "md" ? "text-sm" : "text-xs"}`}
+        >
+          {toSystemDigits(row.voucher_number)}
+        </span>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            copyNumber(row.voucher_number, row.id);
+          }}
+          className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+          aria-label={ar ? "نسخ رقم السند" : "Copy voucher number"}
+        >
+          {copiedId === row.id ? (
+            <Check className="size-3 text-emerald-500" />
+          ) : (
+            <Copy className="size-3" />
+          )}
+        </button>
+        {row.status === "REVERSED" ? (
+          <StatusBadge tone="danger" className="px-1.5 py-0 text-[10px]">
+            {ar ? "معكوس" : "Reversed"}
+          </StatusBadge>
+        ) : null}
+      </div>
+    ),
+    [ar, copiedId, copyNumber],
+  );
+
+  const methodChip = (row: PersonalLedgerVoucher) =>
+    row.voucher_type === "OPENING" ? (
+      <span className="whitespace-nowrap rounded-lg border border-primary/20 bg-primary/5 px-2 py-0.5 text-[11px] text-primary">
+        {personalMovementLabel(row, ar)}
+      </span>
+    ) : (
+      <span className="whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+        {personalVoucherMethodLabel(row, ar)}
+      </span>
     );
-    const payable = parties.reduce(
-      (sum, party) =>
-        sum +
-        (party.balances.find((balance) => balance.currencyCode === currencyCode)?.payable ?? 0),
-      0,
-    );
-    return { receipts, payments, receivable, payable };
-  }, [allRows, partiesQuery.data, currencyCode, currentMonth]);
+
+  const amountNode = (row: PersonalLedgerVoucher, className = "text-xs") => (
+    <SignedAmount
+      direction={row.status === "REVERSED" ? "neutral" : personalDirection(row)}
+      className={`${className} ${row.status === "REVERSED" ? "text-muted-foreground line-through" : ""}`}
+    >
+      {toSystemDigits(personalMoney(row.amount, row.currency_code))}
+    </SignedAmount>
+  );
+
+  const actions = (row: PersonalLedgerVoucher) => (
+    <>
+      <IconButton
+        size="sm"
+        variant="ghost"
+        tooltip
+        ariaLabel={ar ? "عرض التفاصيل" : "View details"}
+        icon={<Eye />}
+        round
+        onClick={() => openDetails(row)}
+      />
+      <IconButton
+        size="sm"
+        variant="ghost"
+        tooltip
+        ariaLabel={ar ? "طباعة السند" : "Print voucher"}
+        icon={<Printer />}
+        round
+        onClick={() => setPrintTarget(row)}
+      />
+    </>
+  );
+
+  const partyHint = (row: PersonalLedgerVoucher) =>
+    partyById.get(row.party_id)?.phone || personalVoucherTypeLabel(row.voucher_type, ar);
 
   const columns: DataTableColumn<PersonalLedgerVoucher>[] = [
     {
       key: "date",
-      header: ar ? "رقم السند / التاريخ" : "Voucher / date",
+      header: ar ? "رقم السند" : "Voucher #",
       sortable: true,
+      width: "w-[180px]",
       cell: (row) => (
-        <RecordIdentityCell
-          number={row.voucher_number}
-          date={row.voucher_date}
-          timestamp={row.created_at}
-          isRtl={ar}
-        />
+        <div className="flex flex-col py-0.5">
+          <NumberCell row={row} />
+          <VoucherDateStamp businessDate={row.voucher_date} createdAt={row.created_at} size="sm" />
+        </div>
       ),
     },
     {
       key: "party",
-      header: ar ? "الطرف / الحركة" : "Party / movement",
+      header: ar ? "الشخص" : "Person",
+      sortable: true,
+      width: "w-[220px]",
       cell: (row) => (
-        <div className="flex min-w-0 items-center gap-2">
-          <VoucherTone voucher={row} />
+        <div className="flex items-center gap-2 py-0.5">
+          <PartyAvatar name={row.party_name} className="size-7 text-[10px]" />
           <div className="min-w-0">
-            <span className="block truncate text-xs font-bold text-foreground">
+            <span className="block truncate text-xs font-medium text-foreground">
               {row.party_name}
             </span>
-            <span className="block truncate text-[11px] text-muted-foreground">
-              {personalMovementLabel(row, ar)}
+            <span className="block truncate font-mono text-[10px] text-muted-foreground" dir="auto">
+              {partyHint(row)}
             </span>
           </div>
         </div>
@@ -228,230 +365,214 @@ export function PersonalLedgerRegister() {
     },
     {
       key: "method",
-      header: ar ? "طريقة الدفع" : "Payment method",
+      header: ar ? "طريقة الدفع" : "Method",
+      width: "w-[160px]",
       hideBelow: "md",
-      cell: (row) => personalVoucherMethodLabel(row, ar),
+      cell: (row) => (
+        <div className="flex flex-col items-start gap-0.5 py-0.5">
+          {methodChip(row)}
+          {row.reference_no ? (
+            <span className="max-w-[150px] truncate ps-1 font-mono text-[10px] text-muted-foreground">
+              {toSystemDigits(row.reference_no)}
+            </span>
+          ) : null}
+        </div>
+      ),
     },
     {
-      key: "status",
-      header: ar ? "الحالة" : "Status",
-      cell: (row) =>
-        row.status === "POSTED" ? (
-          <StatusBadge tone="success" dot>
-            {ar ? "ساري" : "Posted"}
-          </StatusBadge>
-        ) : (
-          <StatusBadge tone="danger">{ar ? "معكوس" : "Reversed"}</StatusBadge>
-        ),
+      key: "notes",
+      header: ar ? "البيان" : "Description",
+      width: "w-[180px]",
+      hideBelow: "lg",
+      cell: (row) => (
+        <span
+          className="block max-w-[200px] truncate text-xs text-muted-foreground"
+          title={row.description || row.notes || ""}
+        >
+          {row.description || row.notes || "—"}
+        </span>
+      ),
     },
     {
       key: "amount",
       header: ar ? "المبلغ" : "Amount",
-      align: "end",
+      align: "start",
       sortable: true,
+      width: "w-[140px]",
+      cell: (row) => <div className="py-0.5">{amountNode(row)}</div>,
+    },
+    {
+      key: "actions",
+      header: ar ? "الإجراءات" : "Actions",
+      align: "end",
+      width: "w-[96px]",
       cell: (row) => (
-        <span
-          className={`font-mono text-sm font-bold tabular-nums ${row.status === "REVERSED" ? "text-muted-foreground line-through" : row.voucher_type === "RECEIPT" ? "text-emerald-600" : row.voucher_type === "PAYMENT" ? "text-rose-600" : "text-foreground"}`}
-        >
-          {row.voucher_type === "RECEIPT" ? "+ " : row.voucher_type === "PAYMENT" ? "− " : ""}
-          {personalMoney(row.amount, row.currency_code)}
-        </span>
+        <div className="inline-flex items-center gap-1.5 pe-1" onClick={(e) => e.stopPropagation()}>
+          {actions(row)}
+        </div>
       ),
     },
   ];
 
-  const printDoc = selected
+  const printDoc = printTarget
     ? {
         docType: "payment_receipt" as const,
-        title: personalVoucherTypeLabel(selected.voucher_type, ar),
-        number: selected.voucher_number,
-        date: `${selected.voucher_date}T00:00:00`,
+        title: personalVoucherTypeLabel(printTarget.voucher_type, ar),
+        number: printTarget.voucher_number,
+        date: `${printTarget.voucher_date}T00:00:00`,
         partyLabel:
-          selected.voucher_type === "RECEIPT"
+          printTarget.voucher_type === "RECEIPT"
             ? ar
               ? "استلمت من:"
               : "Received from:"
             : ar
               ? "دفعت إلى:"
               : "Paid to:",
-        partyName: selected.party_name,
+        partyName: printTarget.party_name,
         payment:
-          selected.voucher_type === "OPENING" ? "" : personalVoucherMethodLabel(selected, ar),
-        status: selected.status === "POSTED" ? (ar ? "ساري" : "Posted") : ar ? "معكوس" : "Reversed",
-        subtotal: selected.amount,
+          printTarget.voucher_type === "OPENING" ? "" : personalVoucherMethodLabel(printTarget, ar),
+        status:
+          printTarget.status === "POSTED" ? (ar ? "ساري" : "Posted") : ar ? "معكوس" : "Reversed",
+        subtotal: printTarget.amount,
         tax: 0,
         discount: 0,
-        total: selected.amount,
-        paid: selected.amount,
-        currencyCode: selected.currency_code,
-        currency: getCurrencySymbol(selected.currency_code),
-        notes: [personalMovementLabel(selected, ar), selected.description, selected.notes]
-          .filter(Boolean)
-          .join(" · "),
+        total: printTarget.amount,
+        paid: printTarget.amount,
+        currencyCode: printTarget.currency_code,
+        currency: getCurrencySymbol(printTarget.currency_code),
+        notes: [printTarget.description, printTarget.notes].filter(Boolean).join(" · "),
         lines: [
           {
-            product: personalMovementLabel(selected, ar),
+            product: printTarget.description || personalMovementLabel(printTarget, ar),
             qty: 1,
             unit: ar ? "سند شخصي" : "personal voucher",
-            price: selected.amount,
-            total: selected.amount,
+            price: printTarget.amount,
+            total: printTarget.amount,
           },
         ],
         company: { name: ar ? "دفتر المالك الشخصي" : "Owner's personal ledger" },
       }
     : null;
 
+  const selectedParty = selected ? partyById.get(selected.party_id) : null;
+  const selectedDirection = selected ? personalDirection(selected) : "in";
+
   return (
-    <div className="min-w-0 space-y-4 pb-8" dir={ar ? "rtl" : "ltr"}>
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <BookOpen className="size-5 text-primary" />
-            <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
-              {ar ? "دفتر المالك الشخصي" : "Owner's Personal Ledger"}
-            </h1>
-            <StatusBadge tone="info">{ar ? "خاص ومستقل" : "Private and separate"}</StatusBadge>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {ar
-              ? "حركة أموال المالك الشخصية مع الأشخاص خارج حسابات المنشأة."
-              : "The owner's personal money movements with people, outside company accounts."}
-          </p>
+    <div className="space-y-6 pb-16" dir={ar ? "rtl" : "ltr"}>
+      <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
+            {ar ? "السندات الشخصية" : "Personal Vouchers"}
+          </h1>
+          <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+            {toSystemDigits(visibleRows.length.toString())}
+          </span>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" asChild>
-            <Link to="/personal-ledger/parties">
-              <UsersRound className="me-1.5 size-4" />
-              {ar ? "الأطراف الشخصية" : "Personal parties"}
-            </Link>
-          </Button>
-          <Button variant="outline" className="border-rose-500/30 text-rose-600" asChild>
-            <Link to="/personal-ledger/payment/new">
-              <ArrowUpRight className="me-1.5 size-4" />
-              {ar ? "سند صرف" : "Payment voucher"}
-            </Link>
-          </Button>
-          <Button className="bg-emerald-600 text-white hover:bg-emerald-700" asChild>
-            <Link to="/personal-ledger/receipt/new">
-              <ArrowDownLeft className="me-1.5 size-4" />
-              {ar ? "سند قبض" : "Receipt voucher"}
-            </Link>
-          </Button>
+        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+          <button
+            type="button"
+            onClick={() => openCreate("PAYMENT")}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 text-xs font-semibold text-rose-600 shadow-xs transition hover:bg-rose-500/10 active:scale-95 dark:text-rose-400 sm:px-3.5"
+          >
+            <HandCoins className="size-4 shrink-0" />
+            <span>{ar ? "سند صرف" : "Payment"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openCreate("RECEIPT")}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95 active:scale-95 sm:px-3.5"
+          >
+            <Receipt className="size-4 shrink-0" />
+            <span>{ar ? "سند قبض" : "Receipt"}</span>
+          </button>
         </div>
-      </header>
+      </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <VortexMetricCard
-          title={ar ? `قبض هذا الشهر · ${currencyCode}` : `Received this month · ${currencyCode}`}
+          title={ar ? "قبض هذا الشهر" : "Received this month"}
           value={metrics.receipts}
+          type="currency"
           currency={symbol}
-          icon={ArrowDownLeft}
-          tone="success"
+          subtitle={`${toSystemDigits(metrics.receiptCount.toString())} ${ar ? "سند قبض" : "receipts"}`}
+          icon={<ArrowDownLeft className="size-4 text-emerald-500" />}
+          gradient="emerald"
         />
         <VortexMetricCard
-          title={ar ? `صرف هذا الشهر · ${currencyCode}` : `Paid this month · ${currencyCode}`}
+          title={ar ? "صرف هذا الشهر" : "Paid this month"}
           value={metrics.payments}
+          type="currency"
           currency={symbol}
-          icon={ArrowUpRight}
-          tone="danger"
+          subtitle={`${toSystemDigits(metrics.paymentCount.toString())} ${ar ? "سند صرف" : "payments"}`}
+          icon={<ArrowUpRight className="size-4 text-rose-500" />}
+          gradient="rose"
         />
         <VortexMetricCard
-          title={ar ? `لك عند الآخرين · ${currencyCode}` : `Due to owner · ${currencyCode}`}
+          title={ar ? "لك عند الآخرين" : "Owed to you"}
           value={metrics.receivable}
+          type="currency"
           currency={symbol}
-          icon={UsersRound}
-          tone="info"
+          subtitle={`${toSystemDigits(metrics.receivableCount.toString())} ${ar ? "شخص" : "people"}`}
+          icon={<UsersRound className="size-4 text-amber-500" />}
+          gradient="amber"
         />
         <VortexMetricCard
-          title={ar ? `للآخرين عندك · ${currencyCode}` : `Due to others · ${currencyCode}`}
+          title={ar ? "للآخرين عندك" : "You owe"}
           value={metrics.payable}
+          type="currency"
           currency={symbol}
-          icon={FilePlus2}
-          tone="warning"
+          subtitle={`${toSystemDigits(metrics.payableCount.toString())} ${ar ? "شخص" : "people"}`}
+          icon={<Scale className="size-4 text-purple-500" />}
+          gradient="purple"
         />
       </div>
 
-      <div className="rounded-2xl border border-primary/15 bg-primary/[0.035] px-3 py-2 text-xs text-muted-foreground">
-        {ar
-          ? "هذا الدفتر يتابع أموال المالك الشخصية فقط؛ لا تُستخدم هنا صناديق المنشأة ولا تُنشأ قيود محاسبية للشركة."
-          : "This register tracks the owner's personal funds only. Company cashboxes and company journal entries are not used here."}
-      </div>
-
-      <RecordsView
-        rows={visibleRows}
-        getRowId={(row) => row.id}
-        viewMode={viewMode}
-        onRowClick={setSelected}
-        columns={columns}
-        sort={sort}
-        onSortChange={setSort}
-        loading={query.isLoading}
-        refreshing={query.isFetching && !query.isLoading}
-        error={query.error}
-        onRetry={() => void query.refetch()}
-        empty={{
-          title: ar ? "لا توجد حركات شخصية بعد" : "No personal movements yet",
-          description: ar
-            ? "أصدر سند قبض أو سند صرف لإضافة أول حركة."
-            : "Create a receipt or payment voucher to add the first movement.",
-        }}
+      <RecordsView<PersonalLedgerVoucher>
         toolbar={
           <RecordsToolbar
+            sticky={false}
             searchValue={search}
             onSearchChange={setSearch}
             searchPlaceholder={
               ar
-                ? "ابحث برقم السند أو اسم الشخص أو البيان…"
-                : "Search voucher, person, or description…"
+                ? "البحث برقم السند، الاسم، الهاتف أو البيان..."
+                : "Search voucher #, name, notes..."
             }
             resultCount={visibleRows.length}
+            compactSearch={false}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             viewModes={["table", "cards", "list"]}
-            activeFilterCount={(type === "ALL" ? 0 : 1) + (fromDate || toDate ? 1 : 0)}
+            hideFilter
+            activeFilterCount={(quick === "all" ? 0 : 1) + (fromDate || toDate ? 1 : 0)}
             onClearFilters={() => {
-              setType("ALL");
+              setQuick("all");
               setFromDate("");
               setToDate("");
             }}
             filterChips={
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(["ALL", "RECEIPT", "PAYMENT", "OPENING"] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setType(value)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${type === value ? "border-primary/30 bg-primary/10 text-primary" : "border-border bg-background text-muted-foreground hover:bg-muted"}`}
-                  >
-                    {value === "ALL"
-                      ? ar
-                        ? "الكل"
-                        : "All"
-                      : value === "RECEIPT"
-                        ? ar
-                          ? "قبض"
-                          : "Receipts"
-                        : value === "PAYMENT"
-                          ? ar
-                            ? "صرف"
-                            : "Payments"
-                          : ar
-                            ? "افتتاحي"
-                            : "Opening"}
-                  </button>
-                ))}
-              </div>
-            }
-            hideFilter
-            action={
-              <Button
-                variant="outline"
-                size="icon"
-                title={ar ? "إعادة تحميل" : "Refresh"}
-                onClick={() => void query.refetch()}
-              >
-                <RefreshCw className="size-4" />
-              </Button>
+              <QuickFilterBar
+                ariaLabel={ar ? "فلترة سريعة بنوع السند" : "Quick voucher filter"}
+                items={[
+                  { id: "all", label: ar ? "كافة السندات" : "All", count: counts.all },
+                  { id: "receipt", label: ar ? "سندات قبض" : "Receipts", count: counts.receipt },
+                  { id: "payment", label: ar ? "سندات صرف" : "Payments", count: counts.payment },
+                  ...(counts.opening
+                    ? [{ id: "opening", label: ar ? "افتتاحي" : "Opening", count: counts.opening }]
+                    : []),
+                  ...(counts.reversed
+                    ? [
+                        {
+                          id: "reversed",
+                          label: ar ? "معكوسة" : "Reversed",
+                          count: counts.reversed,
+                        },
+                      ]
+                    : []),
+                ]}
+                value={quick}
+                onChange={(value) => setQuick(value as QuickFilter)}
+              />
             }
           >
             <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2">
@@ -500,50 +621,201 @@ export function PersonalLedgerRegister() {
             </div>
           </RecordsToolbar>
         }
-        renderCard={(row) => <VoucherCard row={row} ar={ar} />}
-        renderListRow={(row) => <VoucherCard row={row} ar={ar} compact />}
+        rows={visibleRows}
+        getRowId={(row) => row.id}
+        viewMode={viewMode}
+        loading={query.isLoading}
+        refreshing={query.isFetching && !query.isLoading}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        columns={columns}
+        sort={sort}
+        onSortChange={setSort}
+        onRowClick={openDetails}
+        empty={{
+          title: ar ? "لا توجد سندات" : "No vouchers yet",
+          action: (
+            <Button onClick={() => openCreate("RECEIPT")}>
+              <Receipt className="me-1.5 size-4" />
+              {ar ? "سند قبض" : "Receipt"}
+            </Button>
+          ),
+        }}
+        renderCard={(row) => (
+          <div
+            className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4.5"
+            onClick={() => openDetails(row)}
+          >
+            <div>
+              <div className="min-w-0">
+                <NumberCell row={row} size="md" />
+                <div className="mt-1">
+                  <VoucherDateStamp
+                    businessDate={row.voucher_date}
+                    createdAt={row.created_at}
+                    size="sm"
+                  />
+                </div>
+              </div>
+              <div className="mt-3 border-t border-border/60 pt-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <PartyAvatar name={row.party_name} className="size-7 text-[10px]" />
+                  <div className="min-w-0">
+                    <span className="block truncate text-xs font-medium text-foreground">
+                      {row.party_name}
+                    </span>
+                    <span
+                      className="block truncate font-mono text-[10px] text-muted-foreground"
+                      dir="auto"
+                    >
+                      {partyHint(row)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">{methodChip(row)}</div>
+              {row.description ? (
+                <p
+                  className="mt-2 line-clamp-1 text-[11px] text-muted-foreground"
+                  title={row.description}
+                >
+                  {row.description}
+                </p>
+              ) : null}
+            </div>
+            <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3">
+              <div>
+                <span className="block text-[10px] text-muted-foreground">
+                  {ar ? "المبلغ" : "Amount"}
+                </span>
+                {amountNode(row, "text-sm font-black")}
+              </div>
+              <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                {actions(row)}
+              </div>
+            </div>
+          </div>
+        )}
+        renderListRow={(row) => (
+          <VoucherListRow
+            number={toSystemDigits(row.voucher_number)}
+            businessDate={row.voucher_date}
+            createdAt={row.created_at}
+            partyName={row.party_name}
+            partyHint={<span dir="auto">{partyHint(row)}</span>}
+            tone={row.status === "REVERSED" ? "neutral" : personalDirection(row)}
+            amount={`${row.status === "REVERSED" ? "" : personalDirection(row) === "in" ? "+" : "−"}${toSystemDigits(personalMoney(row.amount, row.currency_code))}`}
+            amountLabel={ar ? "المبلغ" : "Amount"}
+            meta={methodChip(row)}
+            numberAddon={
+              row.status === "REVERSED" ? (
+                <StatusBadge tone="danger" className="px-1.5 py-0 text-[10px]">
+                  {ar ? "معكوس" : "Reversed"}
+                </StatusBadge>
+              ) : null
+            }
+            actions={actions(row)}
+          />
+        )}
       />
 
-      <PersonalVoucherDetails
-        voucher={selected}
-        ar={ar}
-        onClose={() => {
-          setSelected(null);
-          setPrintOpen(false);
+      <PersonalLedgerVoucherDialog
+        open={createType !== null}
+        onOpenChange={(open) => {
+          if (!open) setCreateType(null);
         }}
-        onPrint={() => setPrintOpen(true)}
-        onReverse={() => setReverseOpen(true)}
+        voucherType={createType ?? "RECEIPT"}
+        partyId={createParty}
       />
+
+      <VoucherDetailsSheet
+        open={detailsOpen && Boolean(selected)}
+        onOpenChange={setDetailsOpen}
+        variant="personal"
+        kind={selectedDirection === "in" ? "receipt" : "payment"}
+        voucher={
+          selected
+            ? {
+                id: selected.id,
+                number: selected.voucher_number,
+                amount: selected.amount,
+                date: selected.voucher_date,
+                createdAt: selected.created_at,
+                partyName: selected.party_name,
+                partyPhone: selectedParty?.phone ?? null,
+                partyBalance: selectedParty
+                  ? personalBalanceFor(selectedParty, selected.currency_code).net
+                  : null,
+                methodLabel:
+                  selected.voucher_type === "OPENING"
+                    ? personalMovementLabel(selected, ar)
+                    : personalVoucherMethodLabel(selected, ar),
+                reference: selected.reference_no,
+                notes: [selected.description, selected.notes].filter(Boolean).join("\n") || null,
+                currencyCode: selected.currency_code,
+                currencySymbol: getCurrencySymbol(selected.currency_code),
+                status: selected.status === "REVERSED" ? "reversed" : "posted",
+                reversalReason: selected.reversal_reason,
+                typeLabel:
+                  selected.voucher_type === "OPENING"
+                    ? personalVoucherTypeLabel(selected.voucher_type, ar)
+                    : null,
+              }
+            : null
+        }
+        onPrint={selected ? () => setPrintTarget(selected) : undefined}
+        onReverse={
+          selected && selected.status === "POSTED"
+            ? () => {
+                setReverseReason("");
+                setReverseTarget(selected);
+              }
+            : undefined
+        }
+      />
+
       <LuxuryPrintPreviewModal
-        open={printOpen}
-        onClose={() => setPrintOpen(false)}
-        doc={printDoc as any}
+        open={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+        doc={printDoc as never}
         documentType="payment_receipt"
         rtl={ar}
-        title={selected ? personalVoucherTypeLabel(selected.voucher_type, ar) : undefined}
+        title={printTarget ? personalVoucherTypeLabel(printTarget.voucher_type, ar) : undefined}
       />
-      <Dialog open={reverseOpen} onOpenChange={setReverseOpen}>
+
+      <Dialog
+        open={Boolean(reverseTarget)}
+        onOpenChange={(open) => {
+          if (!open) setReverseTarget(null);
+        }}
+      >
         <DialogContent dir={ar ? "rtl" : "ltr"}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle className="size-4 text-destructive" />
-              {ar ? "عكس السند الشخصي" : "Reverse personal voucher"}
+              {ar ? "عكس السند" : "Reverse voucher"}
+              {reverseTarget ? (
+                <span className="font-mono text-sm text-muted-foreground">
+                  {toSystemDigits(reverseTarget.voucher_number)}
+                </span>
+              ) : null}
             </DialogTitle>
             <DialogDescription>
               {ar
-                ? "سيبقى السند في السجل بحالة معكوس، ويُستبعد من الرصيد. اكتب سبب العكس."
-                : "The voucher stays in the register as reversed and is excluded from balances. Enter the reason."}
+                ? "يبقى السند في السجل معكوسًا ويُستبعد من الرصيد."
+                : "The voucher stays in the register as reversed and leaves the balance."}
             </DialogDescription>
           </DialogHeader>
           <textarea
             autoFocus
+            placeholder={ar ? "سبب العكس" : "Reason"}
             className="min-h-24 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             value={reverseReason}
             onChange={(event) => setReverseReason(event.target.value)}
             maxLength={500}
           />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setReverseOpen(false)}>
+            <Button variant="outline" onClick={() => setReverseTarget(null)}>
               {ar ? "إلغاء" : "Cancel"}
             </Button>
             <Button
@@ -562,139 +834,6 @@ export function PersonalLedgerRegister() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function VoucherCard({
-  row,
-  ar,
-  compact,
-}: {
-  row: PersonalLedgerVoucher;
-  ar: boolean;
-  compact?: boolean;
-}) {
-  return (
-    <div
-      className={`w-full rounded-2xl border border-border/70 bg-card p-3 text-start transition-colors hover:border-primary/30 hover:bg-surface-2/40 ${compact ? "flex items-center justify-between gap-3" : "space-y-3"}`}
-    >
-      <div className="flex min-w-0 items-center gap-2">
-        <VoucherTone voucher={row} />
-        <div className="min-w-0">
-          <div className="truncate text-xs font-bold text-foreground">{row.party_name}</div>
-          <div className="truncate text-[11px] text-muted-foreground">
-            {row.voucher_number} · {row.voucher_date}
-          </div>
-        </div>
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <span className="truncate text-[11px] text-muted-foreground">
-          {personalMovementLabel(row, ar)}
-        </span>
-        <span className="shrink-0 font-mono text-xs font-bold tabular-nums">
-          {personalMoney(row.amount, row.currency_code)}
-        </span>
-      </div>
-      {!compact ? (
-        <StatusBadge tone={row.status === "POSTED" ? "success" : "danger"}>
-          {row.status === "POSTED" ? (ar ? "ساري" : "Posted") : ar ? "معكوس" : "Reversed"}
-        </StatusBadge>
-      ) : null}
-    </div>
-  );
-}
-
-function PersonalVoucherDetails({
-  voucher,
-  ar,
-  onClose,
-  onPrint,
-  onReverse,
-}: {
-  voucher: PersonalLedgerVoucher | null;
-  ar: boolean;
-  onClose: () => void;
-  onPrint: () => void;
-  onReverse: () => void;
-}) {
-  return (
-    <Sheet
-      open={Boolean(voucher)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <SheetContent side={ar ? "left" : "right"} className="w-full overflow-y-auto sm:max-w-lg">
-        {voucher ? (
-          <>
-            <SheetHeader>
-              <SheetTitle>{personalVoucherTypeLabel(voucher.voucher_type, ar)}</SheetTitle>
-              <SheetDescription>
-                {voucher.voucher_number} · {voucher.voucher_date}
-              </SheetDescription>
-            </SheetHeader>
-            <div className="mt-6 space-y-4">
-              <div className="rounded-2xl border border-border bg-surface-2/30 p-4">
-                <div className="text-xs text-muted-foreground">{ar ? "الطرف" : "Party"}</div>
-                <div className="mt-1 text-base font-bold">{voucher.party_name}</div>
-                <div className="mt-3 text-xs text-muted-foreground">
-                  {personalMovementLabel(voucher, ar)}
-                </div>
-                <div className="mt-1 font-mono text-xl font-black tabular-nums">
-                  {personalMoney(voucher.amount, voucher.currency_code)}
-                </div>
-              </div>
-              <DetailLine
-                label={ar ? "البيان" : "Description"}
-                value={voucher.description || "—"}
-              />
-              {voucher.voucher_type !== "OPENING" ? (
-                <DetailLine
-                  label={ar ? "طريقة الدفع" : "Payment method"}
-                  value={personalVoucherMethodLabel(voucher, ar)}
-                />
-              ) : null}
-              {voucher.reference_no ? (
-                <DetailLine label={ar ? "رقم المرجع" : "Reference"} value={voucher.reference_no} />
-              ) : null}
-              {voucher.notes ? (
-                <DetailLine label={ar ? "ملاحظات" : "Notes"} value={voucher.notes} />
-              ) : null}
-              <DetailLine
-                label={ar ? "الحالة" : "Status"}
-                value={
-                  voucher.status === "POSTED"
-                    ? ar
-                      ? "ساري"
-                      : "Posted"
-                    : `${ar ? "معكوس" : "Reversed"}${voucher.reversal_reason ? ` · ${voucher.reversal_reason}` : ""}`
-                }
-              />
-              <div className="flex flex-col gap-2 pt-2 sm:flex-row">
-                <Button variant="outline" className="flex-1" onClick={onPrint}>
-                  <Printer className="me-1.5 size-4" />
-                  {ar ? "طباعة السند" : "Print voucher"}
-                </Button>
-                {voucher.status === "POSTED" ? (
-                  <Button variant="destructive" className="flex-1" onClick={onReverse}>
-                    {ar ? "عكس السند" : "Reverse voucher"}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          </>
-        ) : null}
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-function DetailLine({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-b border-border/50 pb-2 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="max-w-[65%] text-end font-medium text-foreground">{value}</span>
     </div>
   );
 }

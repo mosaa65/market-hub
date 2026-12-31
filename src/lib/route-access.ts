@@ -139,8 +139,6 @@ const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/owner-drawings/new": { allowedRoles: FINANCE },
   "/personal-ledger": { allowedRoles: ["owner"] },
   "/personal-ledger/parties": { allowedRoles: ["owner"] },
-  "/personal-ledger/receipt/new": { allowedRoles: ["owner"] },
-  "/personal-ledger/payment/new": { allowedRoles: ["owner"] },
   "/trial-balance": { allowedRoles: FINANCE },
   "/income-statement": { allowedRoles: FINANCE },
   "/balance-sheet": { allowedRoles: FINANCE },

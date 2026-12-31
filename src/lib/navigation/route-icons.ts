@@ -118,8 +118,6 @@ const ICONS: Record<string, LucideIcon> = {
   "owner-drawing-new": FilePlus2,
   "personal-ledger": BookOpen,
   "personal-ledger-parties": Users,
-  "personal-ledger-receipt-new": Banknote,
-  "personal-ledger-payment-new": Receipt,
   "trial-balance": Scale,
   "income-statement": PieChart,
   "balance-sheet": Landmark,

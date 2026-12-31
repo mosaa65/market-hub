@@ -58,6 +58,8 @@ export type PartyOption = {
   is_system?: boolean | null;
   phone?: string | null;
   balance?: number | null;
+  /** عملة الرصيد عندما لا يكون بالعملة الأساسية (أرصدة الدفتر الشخصي لكل عملة). */
+  currencyCode?: string | null;
 };
 
 interface PartyPickerProps {
@@ -269,9 +271,11 @@ function BalanceChip({
   lang,
   label,
   invertTone = false,
+  currencyCode,
 }: {
   balance: number;
   lang: string;
+  currencyCode?: string | null;
   /** وصف الرصيد في التلميح (الافتراضي «رصيد الحساب»). */
   label?: string;
   /** يعكس الدلالة اللونية: الموجب «مستحق له» بالأخضر (رصيد راتب الموظف). */
@@ -292,7 +296,7 @@ function BalanceChip({
       title={label ?? (lang === "ar" ? "رصيد الحساب" : "Account balance")}
     >
       <Wallet className="size-3 shrink-0 opacity-70" />
-      {money(balance)}
+      {money(balance, currencyCode ?? undefined)}
     </span>
   );
 }
@@ -392,7 +396,9 @@ export function PartyPicker({
       sortOptions ??
       (entity === "employee"
         ? ["usage", "recent", "name"]
-        : ["usage", "debt", "credit", "recent", "newest", "name"]),
+        : entity === "personal"
+          ? ["usage", "debt", "credit", "recent", "name"]
+          : ["usage", "debt", "credit", "recent", "newest", "name"]),
     [sortOptions, entity],
   );
   const [scopePath, setScopePath] = useState("");
@@ -947,6 +953,7 @@ export function PartyPicker({
                               lang={lang}
                               label={balanceLabel}
                               invertTone={invertBalanceTone}
+                              currencyCode={option.currencyCode}
                             />
                           </>
                         )}
@@ -1063,6 +1070,7 @@ export function PartyPicker({
                   lang={lang}
                   label={balanceLabel}
                   invertTone={invertBalanceTone}
+                  currencyCode={selected.currencyCode}
                 />
               )
             )}

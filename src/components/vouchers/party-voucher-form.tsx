@@ -36,7 +36,20 @@ import {
   resolveVoucherCurrencyContext,
 } from "@/lib/currency/voucher-currency";
 export type PartyVoucherKind =
-  "customer_receipt" | "customer_payment" | "supplier_payment" | "supplier_receipt";
+  | "customer_receipt"
+  | "customer_payment"
+  | "supplier_payment"
+  | "supplier_receipt"
+  | "personal_receipt"
+  | "personal_payment";
+
+/**
+ * سندات الدفتر الشخصي للمالك: نفس النموذج الموحّد لكن بلا خزينة المنشأة
+ * (لا صندوق ولا حساب بنكي ولا قيد)، والمبلغ يُسجَّل بعملته كما هو بلا مصارفة.
+ */
+export function isDetachedVoucherKind(kind: PartyVoucherKind): boolean {
+  return kind === "personal_receipt" || kind === "personal_payment";
+}
 
 type VoucherPaymentContext = "customer_collection" | "purchases";
 
@@ -45,6 +58,8 @@ const CONTEXT_BY_KIND: Record<PartyVoucherKind, VoucherPaymentContext> = {
   customer_payment: "customer_collection",
   supplier_payment: "purchases",
   supplier_receipt: "purchases",
+  personal_receipt: "customer_collection",
+  personal_payment: "purchases",
 };
 
 const EMPTY_SETTLEMENT: PaymentSettlementSelection = { method: "cash", paymentMethodId: "cash" };
@@ -129,6 +144,7 @@ export function useVoucherSettlement(
   } = {},
 ) {
   const editing = options.editing === true;
+  const detached = isDetachedVoucherKind(kind);
   const context = CONTEXT_BY_KIND[kind];
   const { methods, isLoading } = usePaymentMethodsForContext(context, { includeCredit: false });
   const { defaultCashbox } = useCashboxes();
@@ -175,7 +191,8 @@ export function useVoucherSettlement(
   // كل سند دفع يجب أن يخرج من وعاء مالي واضح. نطبّق الوعاء الافتراضي
   // بعد تحميل الكتالوج، مع احترام أي وعاء اختاره المستخدم أو مرّره النموذج.
   React.useEffect(() => {
-    if (editing || !resolvedMethod || settlement.cashboxId || settlement.bankAccountId) return;
+    if (detached || editing || !resolvedMethod || settlement.cashboxId || settlement.bankAccountId)
+      return;
     const ledgerKind = resolvedMethod.ledgerKind;
     const vessel =
       ledgerKind === "CASH"
@@ -207,6 +224,7 @@ export function useVoucherSettlement(
     defaultBank,
     defaultCashbox,
     defaultWallet,
+    detached,
     editing,
     resolvedMethod,
     settlement.bankAccountId,
@@ -335,6 +353,18 @@ const COPY: Record<
     notes: "مثال: استرداد الدفعة المقدمة بعد إلغاء الطلبية...",
     tone: "in",
   },
+  personal_receipt: {
+    amount: "المبلغ المستلم",
+    method: "طريقة الاستلام",
+    notes: "مثال: سداد جزء من السلفة...",
+    tone: "in",
+  },
+  personal_payment: {
+    amount: "المبلغ المدفوع",
+    method: "طريقة الدفع",
+    notes: "مثال: سلفة شخصية...",
+    tone: "out",
+  },
 };
 
 export function PartyVoucherForm({
@@ -367,6 +397,7 @@ export function PartyVoucherForm({
   const scopeRef = useFormNavigationScope<HTMLFormElement>();
   const amountRef = React.useRef<HTMLInputElement | null>(null);
   const copy = { ...COPY[kind], ...copyOverrides };
+  const detached = isDetachedVoucherKind(kind);
   const amountValue = toNumberOrNull(amount);
 
   React.useEffect(() => {
@@ -380,12 +411,23 @@ export function PartyVoucherForm({
   const { baseCurrency } = useCurrencies();
   const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
   const effectiveRate = useEffectiveRate(settlement.currencyCode ?? "", baseCode, date);
-  const currencyCtx = resolveVoucherCurrencyContext({
-    selectedCurrencyCode: settlement.currencyCode,
-    baseCurrency: baseCode,
-    exchangeRate: effectiveRate.rate,
-    rateReady: effectiveRate.rateReady,
-  });
+  // الدفتر الشخصي يحفظ كل عملة برصيدها المستقل: لا تحويل للعملة الأساسية.
+  const selectedCode = (settlement.currencyCode || baseCode).trim().toUpperCase();
+  const currencyCtx = resolveVoucherCurrencyContext(
+    detached
+      ? {
+          selectedCurrencyCode: selectedCode,
+          baseCurrency: selectedCode,
+          exchangeRate: 1,
+          rateReady: true,
+        }
+      : {
+          selectedCurrencyCode: settlement.currencyCode,
+          baseCurrency: baseCode,
+          exchangeRate: effectiveRate.rate,
+          rateReady: effectiveRate.rateReady,
+        },
+  );
   const displayMoney = (value: number) => money(value, currencyCtx.selectedCode);
   const displayBaseMoney = (value: number) => money(value, currencyCtx.baseCode);
 
@@ -404,11 +446,7 @@ export function PartyVoucherForm({
   const rateUnavailable = currencyCtx.isForeign && !currencyCtx.rateReady;
 
   React.useEffect(() => {
-    const nextRate = currencyCtx.isForeign
-      ? currencyCtx.rateReady
-        ? currencyCtx.rate
-        : null
-      : 1;
+    const nextRate = currencyCtx.isForeign ? (currencyCtx.rateReady ? currencyCtx.rate : null) : 1;
     if (settlement.exchangeRate !== nextRate) {
       setSettlement((current) => ({ ...current, exchangeRate: nextRate }));
     }
@@ -499,39 +537,41 @@ export function PartyVoucherForm({
           </div>
         )}
         {amountHint}
-        {balancePreview && (amountValue ?? 0) > 0 && (() => {
-          const absBase = Math.abs(balancePreview.value);
-          const absForeign =
-            currencyCtx.isForeign && currencyCtx.rateReady
-              ? convertBaseToVoucherCurrency(absBase, currencyCtx)
-              : null;
-          return (
-            <div
-              className={cn(
-                "flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold",
-                balancePreview.tone === "credit" &&
-                  "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-                balancePreview.tone === "due" &&
-                  "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                balancePreview.tone === "settled" && "bg-muted text-muted-foreground",
-              )}
-            >
-              <span>{balancePreview.label}</span>
-              <span className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 font-mono font-bold tabular-nums [unicode-bidi:isolate]">
-                {absForeign != null ? (
-                  <>
-                    <span>{displayMoney(absForeign)}</span>
-                    <span className="text-[10px] font-semibold opacity-80">
-                      ({displayBaseMoney(absBase)})
-                    </span>
-                  </>
-                ) : (
-                  <span>{displayBaseMoney(absBase)}</span>
+        {balancePreview &&
+          (amountValue ?? 0) > 0 &&
+          (() => {
+            const absBase = Math.abs(balancePreview.value);
+            const absForeign =
+              currencyCtx.isForeign && currencyCtx.rateReady
+                ? convertBaseToVoucherCurrency(absBase, currencyCtx)
+                : null;
+            return (
+              <div
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold",
+                  balancePreview.tone === "credit" &&
+                    "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                  balancePreview.tone === "due" &&
+                    "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                  balancePreview.tone === "settled" && "bg-muted text-muted-foreground",
                 )}
-              </span>
-            </div>
-          );
-        })()}
+              >
+                <span>{balancePreview.label}</span>
+                <span className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 font-mono font-bold tabular-nums [unicode-bidi:isolate]">
+                  {absForeign != null ? (
+                    <>
+                      <span>{displayMoney(absForeign)}</span>
+                      <span className="text-[10px] font-semibold opacity-80">
+                        ({displayBaseMoney(absBase)})
+                      </span>
+                    </>
+                  ) : (
+                    <span>{displayBaseMoney(absBase)}</span>
+                  )}
+                </span>
+              </div>
+            );
+          })()}
       </section>
 
       {/* ── صف طريقة الدفع ومصدرها ─────────────────────────────────── */}
@@ -560,17 +600,21 @@ export function PartyVoucherForm({
             )
           }
           includeCredit={false}
+          detachedFromTreasury={detached}
           disabled={isSubmitting || lockFinancial}
           hideReference={hideMethodReference}
           className="w-full min-w-0"
           triggerClassName="h-10"
         />
         <div className="space-y-1 pt-0.5">
-          <label className="block text-[11px] font-bold text-muted-foreground">عملة الدفع</label>
+          <label className="block text-[11px] font-bold text-muted-foreground">
+            {detached ? "العملة" : "عملة الدفع"}
+          </label>
           <CurrencySelect
             value={settlement.currencyCode}
             baseCurrency={baseCurrency}
             rateDate={date}
+            showRate={detached ? false : undefined}
             onChange={(code) =>
               setSettlement((current) => ({
                 ...current,
