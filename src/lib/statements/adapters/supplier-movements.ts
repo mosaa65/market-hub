@@ -10,6 +10,7 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { queryByIdChunks } from "./split-completion";
 
 export type SupplierMovementKind =
   "invoice" | "payment" | "refund" | "return" | "opening" | "adjustment";
@@ -90,6 +91,7 @@ function paymentStatusOfPurchase(total: number, paid: number): SupplierMovement[
 }
 
 const METHOD_LABELS_AR: Record<string, string> = {
+  split: "مجزأ",
   cash: "نقدي",
   CASH: "نقدي",
   card: "بطاقة",
@@ -108,6 +110,21 @@ function formatSupplierPaymentMethod(rawMethod?: string | null): string {
   if (!rawMethod) return "—";
   const trimmed = rawMethod.trim();
   return METHOD_LABELS_AR[trimmed] ?? trimmed;
+}
+
+/** طريقة دفع الفاتورة؛ في الدفع المجزأ تُعرض أجزاؤه: «مجزأ: نقدي 300 + بنك 200». */
+function formatPurchaseTender(
+  rawMethod: string | null | undefined,
+  splits: Array<{ method: string | null; amount: number }> | undefined,
+): string {
+  const parts = (splits ?? []).filter((s) => s.amount > 0);
+  if (rawMethod?.trim() !== "split" || parts.length === 0) {
+    return formatSupplierPaymentMethod(rawMethod);
+  }
+  const detail = parts
+    .map((s) => `${formatSupplierPaymentMethod(s.method)} ${s.amount}`)
+    .join(" + ");
+  return `${formatSupplierPaymentMethod(rawMethod)}: ${detail}`;
 }
 
 function paymentCurrencyNote(row: any): string | null {
@@ -132,7 +149,7 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       supabase
         .from("purchase_invoices")
         .select(
-          "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied, payment_splits(method, amount)",
+          "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied",
         )
         .eq("supplier_id", supplierId)
         .order("created_at", { ascending: false }),
@@ -200,6 +217,33 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
   }
 
   const invoiceRows = (invoicesRes.data ?? []) as any[];
+
+  /*
+   * أجزاء الدفع المجزأ لفواتير الشراء. payment_splits مرتبط بالمستند عبر
+   * (document_type, document_id) بلا مفتاح أجنبي، فلا يصح تضمينه داخل استعلام
+   * purchase_invoices (كان يُسقط كشف المورد بالكامل) — يُجلب باستعلام مستقل.
+   */
+  const splitsByInvoice = new Map<string, Array<{ method: string | null; amount: number }>>();
+  const invoiceIds = invoiceRows.map((inv) => String(inv.id));
+  const splitsRes = await queryByIdChunks<{
+    document_id: string;
+    method: string | null;
+    amount: number | string | null;
+  }>(invoiceIds, (ids) =>
+    (supabase as any)
+      .from("payment_splits")
+      .select("document_id, method, amount")
+      .eq("document_type", "purchase_invoice")
+      .in("document_id", ids),
+  );
+  if (splitsRes.error) {
+    warnings.push(`تعذّر جلب تفاصيل الدفع المجزأ: ${splitsRes.error.message ?? ""}`);
+  }
+  for (const row of splitsRes.data) {
+    const list = splitsByInvoice.get(row.document_id) ?? [];
+    list.push({ method: row.method, amount: round2(Number(row.amount ?? 0)) });
+    splitsByInvoice.set(row.document_id, list);
+  }
   const paymentRows = paymentsRes.error ? [] : ((paymentsRes.data ?? []) as any[]);
   const returnRows = returnsRes.error ? [] : ((returnsRes.data ?? []) as any[]);
   const ledgerRows = (ledgerRes.data ?? []) as any[];
@@ -224,7 +268,7 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       debit: 0,
       reference: inv.invoice_number ?? "—",
       description: inv.note ?? null,
-      paymentMethod: formatSupplierPaymentMethod(inv.payment_method),
+      paymentMethod: formatPurchaseTender(inv.payment_method, splitsByInvoice.get(inv.id)),
       paymentStatus,
       invoice: {
         id: inv.id,
