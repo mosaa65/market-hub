@@ -2391,6 +2391,11 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
   { category: "treasury", titleKey: "nav.section.treasury" },
   { category: "opening_balances", titleKey: "nav.section.opening_balances" },
   { category: "owner_drawings", titleKey: "nav.section.owner_drawings" },
+  /**
+   * الدفتر الشخصي كان غائباً من هذا الترتيب، فكانت القائمة تُسقطه بصمت
+   * رغم أن مداخله مسجّلة ومصرّح بها للمالك (انظر تعليق قسم الإعدادات أدناه).
+   */
+  { category: "personal_ledger", titleKey: "nav.section.personal_ledger" },
   // الموارد البشرية — نطاق تشغيلي يسبق الإدارة ويلي الأرصدة الافتتاحية.
   { category: "hr", titleKey: "nav.section.hr" },
   { category: "admin", titleKey: "nav.section.admin" },
