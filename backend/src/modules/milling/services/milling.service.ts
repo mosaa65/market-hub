@@ -3927,7 +3927,37 @@ export class MillingService {
           input.feeQuantity > 0
             ? input.feeQuantity
             : input.billingBasis === "PER_BAG"
-              ? input.grains.reduce((s, g) => s + Number(g.bags || 0), 0)
+              ? // الأجر بالكيس = أجر كيس 50 كجم: لا تُجمع الأكياس الخام (كيس 10 كجم = خُمس كيس).
+                await (async () => {
+                  const ids = input.grains.map((g) => g.itemId).filter(Boolean);
+                  const packKg = new Map<string, number | null>();
+                  if (ids.length > 0) {
+                    const { rows: prods } = await tx.query(
+                      `SELECT id::text, package_weight_kg::text AS package_weight_kg, name_ar, name
+                         FROM public.products WHERE id = ANY($1::uuid[])`,
+                      [ids],
+                    );
+                    for (const p of prods as Array<{
+                      id: string;
+                      package_weight_kg: string | null;
+                      name_ar: string | null;
+                      name: string | null;
+                    }>) {
+                      packKg.set(p.id.toLowerCase(), packKgOfProduct(p));
+                    }
+                  }
+                  return round3(
+                    input.grains.reduce(
+                      (s, g) =>
+                        s +
+                        equivalentFeeBags(
+                          Number(g.bags || 0),
+                          packKg.get(String(g.itemId).toLowerCase()) ?? null,
+                        ),
+                      0,
+                    ),
+                  );
+                })()
               : input.grains.reduce((s, g) => s + Number(g.kg || 0), 0);
         const feePerUnit =
           billedQuantity > 0 ? Math.round((gross / billedQuantity) * 10000) / 10000 : round2(gross);

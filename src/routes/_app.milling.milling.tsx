@@ -677,7 +677,10 @@ function MillingMillPage() {
         if (i !== idx) return line;
         const item = (outputItems.data ?? []).find((p: ProductOption) => p.id === line.itemId);
         const cap = capacityKgOf(item) || Number(item?.package_weight_kg) || 0;
-        const autoKg = b > 0 && cap > 0 ? String(Math.round(b * cap * 100) / 100) : line.kg;
+        // مسح العدد (b <= 0) مسح الوزن المحسوب معه — وإلا بقي وزن الدفعة القديمة
+        // مُحتسبًا في المطابقة/الفاقد بعد إدخال عدد جديد فيُضاف الجديد فوقه.
+        const autoKg =
+          b > 0 && cap > 0 ? String(Math.round(b * cap * 100) / 100) : b <= 0 ? "" : line.kg;
         return { ...line, bags: v, kg: autoKg };
       }),
     );
