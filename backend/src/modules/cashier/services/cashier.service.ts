@@ -1,6 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { BusinessRuleError, AuthorizationError, NotFoundError } from "../../../core/errors/domain-error";
+import {
+  BusinessRuleError,
+  AuthorizationError,
+  NotFoundError,
+} from "../../../core/errors/domain-error";
 import { ServerSession, resolveCompanyContext } from "../../../core/auth/session-context";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
@@ -39,7 +43,7 @@ export class CashierService {
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
     private readonly currencyService: CurrencyService,
-  ) { }
+  ) {}
 
   async openSession(session: ServerSession, input: OpenSessionDto): Promise<OpenSessionResult> {
     return this.txRunner.withTransaction(async (tx) => {
@@ -118,7 +122,9 @@ export class CashierService {
       const s = sessions[0];
       if (!s) throw new NotFoundError("Cashier session not found");
       if (s.status !== "OPEN") {
-        throw new BusinessRuleError(`الجلسة ${s.session_number} بحالة ${s.status} — لا تُغلق مرتين`);
+        throw new BusinessRuleError(
+          `الجلسة ${s.session_number} بحالة ${s.status} — لا تُغلق مرتين`,
+        );
       }
       if (s.cashier_id !== session.userId) {
         // نفس الكاشير يغلقجلته؛ المدير يعتمد لاحقاً (D8)
@@ -175,7 +181,9 @@ export class CashierService {
         const variance = roundN(counted - exp, 2);
         variances.push({ currencyCode: ccy, expected: exp, counted, variance });
       }
-      await tx.query("DELETE FROM public.cashier_session_variances WHERE session_id = $1::uuid", [s.id]);
+      await tx.query("DELETE FROM public.cashier_session_variances WHERE session_id = $1::uuid", [
+        s.id,
+      ]);
       for (const v of variances) {
         await tx.query(
           `INSERT INTO public.cashier_session_variances
@@ -200,7 +208,12 @@ export class CashierService {
         [s.id, input.note ?? null],
       );
 
-      return { sessionId: s.id, sessionNumber: s.session_number, status: "CLOSED" as const, variances };
+      return {
+        sessionId: s.id,
+        sessionNumber: s.session_number,
+        status: "CLOSED" as const,
+        variances,
+      };
     });
   }
 
@@ -208,7 +221,10 @@ export class CashierService {
    * اعتماد الإغلاق (مدير/مالك — D8): يُرحَّل قيد العجز/الزيادة لكل عملة
    * بالعملة الأساسية عبر سعر الصرف المجمّد.
    */
-  async approveSession(session: ServerSession, input: ApproveSessionDto): Promise<ApproveSessionResult> {
+  async approveSession(
+    session: ServerSession,
+    input: ApproveSessionDto,
+  ): Promise<ApproveSessionResult> {
     return this.txRunner.withTransaction(async (tx) => {
       const isManager = await this.hasRole(tx, session.userId, "manager");
       const isOwner = await this.hasRole(tx, session.userId, "owner");
@@ -230,7 +246,9 @@ export class CashierService {
       const s = sessions[0];
       if (!s) throw new NotFoundError("Cashier session not found");
       if (s.status !== "CLOSED") {
-        throw new BusinessRuleError(`الجلسة ${s.session_number} بحالة ${s.status} — يُعتمد المغلق فقط`);
+        throw new BusinessRuleError(
+          `الجلسة ${s.session_number} بحالة ${s.status} — يُعتمد المغلق فقط`,
+        );
       }
 
       // استخراج حساب الأستاذ الفعلي للصندوق بدل تثبيت 1101 المشترك
@@ -283,7 +301,15 @@ export class CashierService {
         const fxRate =
           ccy === baseCurrency
             ? 1
-            : (await this.currencyService.resolveRateInner(tx, ccy, baseCurrency, entryDate, companyId)).rate;
+            : (
+                await this.currencyService.resolveRateInner(
+                  tx,
+                  ccy,
+                  baseCurrency,
+                  entryDate,
+                  companyId,
+                )
+              ).rate;
         if (!Number.isFinite(fxRate) || fxRate <= 0) {
           throw new BusinessRuleError(`تعذر تحديد سعر صرف صالح للعملة ${ccy} بتاريخ ${entryDate}`);
         }

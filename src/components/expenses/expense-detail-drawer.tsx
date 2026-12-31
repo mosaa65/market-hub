@@ -719,10 +719,12 @@ export function ExpenseDetailDrawer({
                             remaining: entry.remaining_amount,
                             method: data?.payments?.[0]?.payment_method ?? null,
                             description: entry.description ?? null,
-                            currencyCode: (entry as any).currency_code ?? (entry as any).currencyCode ?? null,
+                            currencyCode:
+                              (entry as any).currency_code ?? (entry as any).currencyCode ?? null,
                             exchangeRate:
-                              Number((entry as any).exchange_rate ?? (entry as any).exchangeRate ?? 0) ||
-                              null,
+                              Number(
+                                (entry as any).exchange_rate ?? (entry as any).exchangeRate ?? 0,
+                              ) || null,
                           },
                         }),
                       );
@@ -750,10 +752,12 @@ export function ExpenseDetailDrawer({
                             remaining: entry.remaining_amount,
                             method: data?.payments?.[0]?.payment_method ?? null,
                             description: entry.description ?? null,
-                            currencyCode: (entry as any).currency_code ?? (entry as any).currencyCode ?? null,
+                            currencyCode:
+                              (entry as any).currency_code ?? (entry as any).currencyCode ?? null,
                             exchangeRate:
-                              Number((entry as any).exchange_rate ?? (entry as any).exchangeRate ?? 0) ||
-                              null,
+                              Number(
+                                (entry as any).exchange_rate ?? (entry as any).exchangeRate ?? 0,
+                              ) || null,
                           },
                         }),
                       );

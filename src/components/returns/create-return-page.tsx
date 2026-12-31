@@ -12,6 +12,7 @@
  *
  * الخادم هو المرجع في الأسعار والتسوية؛ الواجهة ترسل الكميات وخيار المبلغ الزائد فقط.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { isDocumentFinderSlash } from "@/lib/keyboard/document-shortcuts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -451,8 +452,8 @@ export function CreateReturnPage({
         note,
         landedCostCharged > 0
           ? isRtl
-            ? `يشمل الإجمالي تكاليف شراء إضافية محمّلة على المورد: ${formatAmountNumber(landedCostCharged)} ${currency}`
-            : `Total includes purchase costs charged to the supplier: ${formatAmountNumber(landedCostCharged)} ${currency}`
+            ? `يشمل الإجمالي تكاليف شراء إضافية محمّلة على المورد: ${withCurrencySymbol(formatAmountNumber(landedCostCharged), currency)}`
+            : `Total includes purchase costs charged to the supplier: ${withCurrencySymbol(formatAmountNumber(landedCostCharged), currency)}`
           : "",
       ]
         .filter(Boolean)
@@ -726,17 +727,17 @@ export function CreateReturnPage({
             lastSaved
               ? [
                   isRtl
-                    ? `خُصم من الحساب: ${formatAmountNumber(lastSaved.reduce)} ${currency}`
-                    : `Deducted from account: ${formatAmountNumber(lastSaved.reduce)} ${currency}`,
+                    ? `خُصم من الحساب: ${withCurrencySymbol(formatAmountNumber(lastSaved.reduce), currency)}`
+                    : `Deducted from account: ${withCurrencySymbol(formatAmountNumber(lastSaved.reduce), currency)}`,
                   lastSaved.cashRefund > 0
                     ? isRtl
-                      ? `${isSales ? "صُرف" : "قُبض"} نقداً/بنكياً: ${formatAmountNumber(lastSaved.cashRefund)} ${currency}`
-                      : `Cash/bank: ${formatAmountNumber(lastSaved.cashRefund)} ${currency}`
+                      ? `${isSales ? "صُرف" : "قُبض"} نقداً/بنكياً: ${withCurrencySymbol(formatAmountNumber(lastSaved.cashRefund), currency)}`
+                      : `Cash/bank: ${withCurrencySymbol(formatAmountNumber(lastSaved.cashRefund), currency)}`
                     : null,
                   lastSaved.partyCredit > 0
                     ? isRtl
-                      ? `رصيد دائن: ${formatAmountNumber(lastSaved.partyCredit)} ${currency}`
-                      : `Credit balance: ${formatAmountNumber(lastSaved.partyCredit)} ${currency}`
+                      ? `رصيد دائن: ${withCurrencySymbol(formatAmountNumber(lastSaved.partyCredit), currency)}`
+                      : `Credit balance: ${withCurrencySymbol(formatAmountNumber(lastSaved.partyCredit), currency)}`
                     : null,
                 ]
                   .filter(Boolean)

@@ -383,7 +383,10 @@ export class PurchasingService {
         directPaymentRate = fxRate;
       } else if (directPaymentCurrency === baseCurrency) {
         directPaymentRate = 1;
-      } else if (this.currencyService && typeof this.currencyService.resolveRateInner === "function") {
+      } else if (
+        this.currencyService &&
+        typeof this.currencyService.resolveRateInner === "function"
+      ) {
         const resolved = await this.currencyService.resolveRateInner(
           tx,
           directPaymentCurrency,
@@ -414,8 +417,7 @@ export class PurchasingService {
                 reference: input.paymentReference ?? null,
                 currencyCode: directPaymentCurrency,
                 exchangeRate: directPaymentRate,
-                originalAmount:
-                  input.paymentOriginalAmount ?? round2(paid / directPaymentRate),
+                originalAmount: input.paymentOriginalAmount ?? round2(paid / directPaymentRate),
               },
             ]
           : [];

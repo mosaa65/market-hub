@@ -16,7 +16,9 @@ const session: ServerSession = { userId: USER_ID, role: "accountant", claims: {}
 const RATES: Record<string, number> = { USD: 2650, SAR: 705 };
 
 function build(opts: { balance?: string; sameAccount?: boolean; feeAccountType?: string } = {}) {
-  const captured: { journal?: any; balanceChecks: any[][]; inserted?: any[] } = { balanceChecks: [] };
+  const captured: { journal?: any; balanceChecks: any[][]; inserted?: any[] } = {
+    balanceChecks: [],
+  };
   const tx = {
     query: async (sql: string, params: any[] = []) => {
       if (sql.includes("FROM public.company_settings")) return { rows: [{ currency: "YER" }] };
@@ -57,7 +59,10 @@ function build(opts: { balance?: string; sameAccount?: boolean; feeAccountType?:
     } as never,
     { delete: () => undefined } as never,
     {
-      resolveRateInner: async (_tx: unknown, from: string) => ({ rate: RATES[from] ?? 1, via: "DIRECT" }),
+      resolveRateInner: async (_tx: unknown, from: string) => ({
+        rate: RATES[from] ?? 1,
+        via: "DIRECT",
+      }),
     } as never,
   );
   return { service: service as any, captured };
@@ -85,7 +90,10 @@ test("Y1: same-currency USD transfer posts the USD rate and original amounts on 
   assert.equal(to.currency_code, "USD");
   assert.equal(to.original_debit, 100);
   assert.equal(to.debit, 265000);
-  assert.equal(lines.some((l) => l.account_code === "4913" || l.account_code === "5711"), false);
+  assert.equal(
+    lines.some((l) => l.account_code === "4913" || l.account_code === "5711"),
+    false,
+  );
   assert.equal(sum(lines, "debit"), sum(lines, "credit"));
 });
 
@@ -128,7 +136,11 @@ test("Y2: same cashbox with the same currency is rejected", async () => {
 test("Y8: a transfer without explicit currencies is rejected (no silent base default)", async () => {
   const { service, captured } = build();
   await assert.rejects(
-    service.recordTreasuryTransfer(session, { amount: 10, fromCashboxId: CASHBOX_A, toCashboxId: CASHBOX_B }),
+    service.recordTreasuryTransfer(session, {
+      amount: 10,
+      fromCashboxId: CASHBOX_A,
+      toCashboxId: CASHBOX_B,
+    }),
     (e: unknown) => e instanceof BusinessRuleError && /ISO 4217/.test((e as Error).message),
   );
   assert.equal(captured.journal, undefined);
@@ -164,7 +176,10 @@ test("Y9: sender-borne fee is expensed, credited from source, and allows overdra
   const fee = lines.find((l) => l.account_code === "5411");
   assert.equal(fee?.debit, 5300);
   const credits = lines.filter((l) => l.account_code === "1101" && Number(l.credit) > 0);
-  assert.equal(Math.round(credits.reduce((s, l) => s + Number(l.original_credit ?? 0), 0) * 100) / 100, 102);
+  assert.equal(
+    Math.round(credits.reduce((s, l) => s + Number(l.original_credit ?? 0), 0) * 100) / 100,
+    102,
+  );
   assert.equal(sum(lines, "debit"), sum(lines, "credit"));
   // يُسمح بالسحب بالسالب حتى لو كان الرصيد أقل من (المبلغ + العمولة).
   const { service: s2, captured: c2 } = build({ balance: "101" });
@@ -192,7 +207,10 @@ test("Y9: third-party fee has no accounting effect but is stored on the transfer
     feeBorneBy: "third_party",
   });
   const lines = captured.journal.lines as any[];
-  assert.equal(lines.some((l) => l.account_code === "5411"), false);
+  assert.equal(
+    lines.some((l) => l.account_code === "5411"),
+    false,
+  );
   assert.equal(captured.inserted?.[16], 3);
   assert.equal(captured.inserted?.[18], "third_party");
 });

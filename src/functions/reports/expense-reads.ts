@@ -67,7 +67,7 @@ export const millingServiceCostFn = async (_args: { data: any }) => null as any;
 
 export const expenseReportFn = async (args: { data: any }) => {
   const d = args?.data ?? {};
-  const { data, error } = await supabase.rpc("expense_report", {
+  const { data, error } = await (supabase.rpc as any)("expense_report", {
     p_group_by: d.groupBy ?? "category",
     p_date_from: d.dateFrom ?? null,
     p_date_to: d.dateTo ?? null,

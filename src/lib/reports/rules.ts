@@ -188,7 +188,10 @@ export function mapDbMovementTypeToKind(
   if (movementType === "production_out") {
     return isPositive ? "production_in" : "production_out";
   }
-  if (sourceType === "opening_balance_reversal" || sourceType === "opening_balance_adjustment_reversal") {
+  if (
+    sourceType === "opening_balance_reversal" ||
+    sourceType === "opening_balance_adjustment_reversal"
+  ) {
     return isPositive ? "opening" : "opening_reversal";
   }
 

@@ -128,7 +128,7 @@ test("يرفض مبلغًا يتجاوز الدفعة المقدمة دون أي
       supplierId: SUPP_ID,
       amount: 100.01,
       paymentMethod: "cash",
-    currencyCode: "YER",
+      currencyCode: "YER",
     } as any),
     (err: unknown) => err instanceof BusinessRuleError && /يتجاوز/.test((err as Error).message),
   );
@@ -143,7 +143,7 @@ test("يرفض الاسترداد عندما لا توجد دفعة مقدمة (
       supplierId: SUPP_ID,
       amount: 10,
       paymentMethod: "cash",
-    currencyCode: "YER",
+      currencyCode: "YER",
     } as any),
     (err: unknown) =>
       err instanceof BusinessRuleError && /لا يوجد رصيد/.test((err as Error).message),
@@ -158,7 +158,7 @@ test("يرفض المورد النقدي", async () => {
       supplierId: SUPP_ID,
       amount: 10,
       paymentMethod: "cash",
-    currencyCode: "YER",
+      currencyCode: "YER",
     } as any),
     (err: unknown) =>
       err instanceof BusinessRuleError && /المورد النقدي/.test((err as Error).message),
@@ -187,7 +187,7 @@ test("يرفض من لا يملك صلاحية الخزينة", async () => {
       supplierId: SUPP_ID,
       amount: 10,
       paymentMethod: "cash",
-    currencyCode: "YER",
+      currencyCode: "YER",
     } as any),
   );
   assert.equal(f.calls.length, 0);

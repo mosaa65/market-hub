@@ -39,6 +39,7 @@ import {
   type MillingFeeBreakdownRow,
 } from "@/lib/milling/fee-units";
 import { fmtNum } from "@/components/milling/milling-ui";
+import { withCurrencySymbol } from "@/lib/format";
 import type { SettlementRow } from "@/components/commerce/invoice-settlement-card";
 import {
   MillingChargeLine,
@@ -362,7 +363,7 @@ export type MillingFeeCheckout = ReturnType<typeof useMillingFeeCheckout>;
  *   الأجور ← مواد التعبئة ← الخصم ← أكياس العميل (مقايضة) ← [المدفوع] ← الرصيد/المتبقي/الباقي.
  */
 export function millingSettlementRows(c: MillingFeeCheckout, currency: string) {
-  const money = (n: number) => `${fmtNum(n)} ${currency}`;
+  const money = (n: number) => withCurrencySymbol(fmtNum(n), currency);
   const rows: SettlementRow[] = [
     ...(c.billableQty > 0 || c.subtotal > 0 || c.milledQty > 0
       ? [

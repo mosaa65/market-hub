@@ -40,7 +40,7 @@ describe("statement amount formatting", () => {
     useDigitPreference("arabic");
     expect(fmtAmount(1234.5)).toBe("١,٢٣٤.٥");
     expect(fmtAmount(-450.5)).toBe("-٤٥٠.٥");
-    expect(fmtMoney(1234.5, "ر.ي")).toBe("١,٢٣٤.٥ ر.ي");
+    expect(fmtMoney(1234.5, "ر.ي")).toBe("⁦ر.ي ١,٢٣٤.٥⁩");
   });
 
   it("shows zero without padding decimals", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import {
   Receipt,
@@ -183,7 +184,7 @@ export function VortexTransactionDetailContent({
         {baseEquivalent !== null && fxRate !== null ? (
           <p className="text-[11px] font-bold text-muted-foreground">
             <span dir="ltr" className="font-mono [unicode-bidi:isolate]">
-              ≈ {formatSystemNumber(baseEquivalent)} {currencySymbol}
+              ≈ {withCurrencySymbol(formatSystemNumber(baseEquivalent), currencySymbol)}
             </span>
           </p>
         ) : null}
@@ -227,7 +228,7 @@ export function VortexTransactionDetailContent({
                 className="font-mono font-bold text-foreground [unicode-bidi:isolate]"
               >
                 {fxRate !== null
-                  ? `1 ${voucherCode} = ${formatSystemNumber(fxRate)} ${currencySymbol}`
+                  ? `1 ${voucherCode} = ${withCurrencySymbol(formatSystemNumber(fxRate), currencySymbol)}`
                   : "—"}
               </span>
             </div>
@@ -238,7 +239,7 @@ export function VortexTransactionDetailContent({
                   dir="ltr"
                   className="font-mono font-black text-primary [unicode-bidi:isolate]"
                 >
-                  {formatSystemNumber(baseEquivalent)} {currencySymbol}
+                  {withCurrencySymbol(formatSystemNumber(baseEquivalent), currencySymbol)}
                 </span>
               </div>
             )}

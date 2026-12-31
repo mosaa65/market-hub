@@ -182,11 +182,17 @@ export function ReportExportDialog({
               <span>{csvProgress === null ? "ملف قيم مفصولة بفواصل" : "جارٍ تجهيز الملف..."}</span>
             </div>
             <span className="text-[10px] text-muted-foreground">
-              {loadFullPayload ? "تصدير جميع السجلات المطابقة للفلاتر على دفعات" : "تصدير السجلات المحمّلة حاليًا على دفعات، مع حماية الخلايا من الصيغ الضارة"}
+              {loadFullPayload
+                ? "تصدير جميع السجلات المطابقة للفلاتر على دفعات"
+                : "تصدير السجلات المحمّلة حاليًا على دفعات، مع حماية الخلايا من الصيغ الضارة"}
             </span>
           </Button>
         </div>
-        {loadingFull && (<div className="border-t border-border pt-3 text-center text-xs text-muted-foreground">جارٍ جلب جميع السجلات المطابقة للفلاتر...</div>)}
+        {loadingFull && (
+          <div className="border-t border-border pt-3 text-center text-xs text-muted-foreground">
+            جارٍ جلب جميع السجلات المطابقة للفلاتر...
+          </div>
+        )}
         {csvProgress !== null && (
           <div className="flex items-center gap-2 border-t border-border pt-3">
             <progress className="h-2 flex-1 accent-primary" max={1} value={csvProgress} />

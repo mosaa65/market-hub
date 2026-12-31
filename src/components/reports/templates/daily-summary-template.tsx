@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -194,7 +195,7 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
                   />
                   <Tooltip
                     formatter={(value: number) => [
-                      `${formatAmountNumber(value)} ${currencySymbol}`,
+                      `${withCurrencySymbol(formatAmountNumber(value), currencySymbol)}`,
                       "صافي المبيعات",
                     ]}
                   />

@@ -5,10 +5,9 @@ import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 /** Serialize custody reads/writes, including an empty ledger. A separate statement
  * ensures READ COMMITTED obtains a fresh snapshot after a competing writer commits. */
 async function lockCustodyOwner(tx: PoolClient, customerId: string, warehouseId: string) {
-  await tx.query(
-    "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
-    [`custody:${customerId.toLowerCase()}:${warehouseId.toLowerCase()}`],
-  );
+  await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))", [
+    `custody:${customerId.toLowerCase()}:${warehouseId.toLowerCase()}`,
+  ]);
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -171,12 +170,24 @@ export class CustodyRepository {
   ): Promise<
     Map<
       string,
-      { id: string; name: string; itemClass: string | null; isActive: boolean; isCustodyItem: boolean }
+      {
+        id: string;
+        name: string;
+        itemClass: string | null;
+        isActive: boolean;
+        isCustodyItem: boolean;
+      }
     >
   > {
     const result = new Map<
       string,
-      { id: string; name: string; itemClass: string | null; isActive: boolean; isCustodyItem: boolean }
+      {
+        id: string;
+        name: string;
+        itemClass: string | null;
+        isActive: boolean;
+        isCustodyItem: boolean;
+      }
     >();
     const ids = [...new Set(itemIds.filter((id) => UUID_REGEX.test(id)))];
     if (ids.length === 0) return result;

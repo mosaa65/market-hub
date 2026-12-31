@@ -130,8 +130,24 @@ function makeJe(overrides: Partial<RawAdjustmentJournalEntry> = {}): RawAdjustme
     exchange_rate: overrides.exchange_rate ?? "1",
     created_at: overrides.created_at ?? "2026-12-20T10:00:00.000Z",
     lines: overrides.lines ?? [
-      { id: "jl-1", entry_id: "je-1", account_id: "a-5921", account_code: "5921", account_name_ar: "فاقد وتلف", debit: "100", credit: "0" },
-      { id: "jl-2", entry_id: "je-1", account_id: "a-1313", account_code: "1313", account_name_ar: "مخزون منتجات تامة", debit: "0", credit: "100" },
+      {
+        id: "jl-1",
+        entry_id: "je-1",
+        account_id: "a-5921",
+        account_code: "5921",
+        account_name_ar: "فاقد وتلف",
+        debit: "100",
+        credit: "0",
+      },
+      {
+        id: "jl-2",
+        entry_id: "je-1",
+        account_id: "a-1313",
+        account_code: "1313",
+        account_name_ar: "مخزون منتجات تامة",
+        debit: "0",
+        credit: "100",
+      },
     ],
   };
 }
@@ -159,17 +175,51 @@ test("S1: جرد مطابق (100 = 100) بدون تسوية كمية أو مال
 test("S2 & S4: عجز (100 → 90) بتكلفة 20 = قيمة عجز 200 ومطابقة مع 5921 و 1313", () => {
   const res = buildStockReconciliationReport({
     adjustments: [makeBaseDoc({ total_value: "200" })],
-    items: [makeItem({ system_qty: "100", counted_qty: "90", quantity: "-10", unit_cost: "20", total_cost: "200" })],
+    items: [
+      makeItem({
+        system_qty: "100",
+        counted_qty: "90",
+        quantity: "-10",
+        unit_cost: "20",
+        total_cost: "200",
+      }),
+    ],
     movements: [makeMv({ quantity: "-10", unit_cost: "20", total_cost: "200" })],
-    costTransactions: [makeCostTx({ direction: "OUT", quantity: "10", value: "200", quantity_after: "90", value_after: "1800" })],
-    journalEntries: [makeJe({
-      total_debit: "200",
-      total_credit: "200",
-      lines: [
-        { id: "jl-1", entry_id: "je-1", account_id: "a1", account_code: "5921", account_name_ar: "فاقد وتلف", debit: "200", credit: "0" },
-        { id: "jl-2", entry_id: "je-1", account_id: "a2", account_code: "1313", account_name_ar: "مخزون منتجات تامة", debit: "0", credit: "200" },
-      ],
-    })],
+    costTransactions: [
+      makeCostTx({
+        direction: "OUT",
+        quantity: "10",
+        value: "200",
+        quantity_after: "90",
+        value_after: "1800",
+      }),
+    ],
+    journalEntries: [
+      makeJe({
+        total_debit: "200",
+        total_credit: "200",
+        lines: [
+          {
+            id: "jl-1",
+            entry_id: "je-1",
+            account_id: "a1",
+            account_code: "5921",
+            account_name_ar: "فاقد وتلف",
+            debit: "200",
+            credit: "0",
+          },
+          {
+            id: "jl-2",
+            entry_id: "je-1",
+            account_id: "a2",
+            account_code: "1313",
+            account_name_ar: "مخزون منتجات تامة",
+            debit: "0",
+            credit: "200",
+          },
+        ],
+      }),
+    ],
   });
   assert.equal(res.metrics.shortageItems, 1);
   assert.equal(res.metrics.totalShortageQty, 10);
@@ -185,17 +235,51 @@ test("S2 & S4: عجز (100 → 90) بتكلفة 20 = قيمة عجز 200 ومط�
 test("S3 & S5: زيادة (100 → 110) بتكلفة 20 = قيمة زيادة 200 ومطابقة مع 5911", () => {
   const res = buildStockReconciliationReport({
     adjustments: [makeBaseDoc({ reason: "فائض جردي", total_value: "200" })],
-    items: [makeItem({ system_qty: "100", counted_qty: "110", quantity: "10", unit_cost: "20", total_cost: "200" })],
+    items: [
+      makeItem({
+        system_qty: "100",
+        counted_qty: "110",
+        quantity: "10",
+        unit_cost: "20",
+        total_cost: "200",
+      }),
+    ],
     movements: [makeMv({ quantity: "10", unit_cost: "20", total_cost: "200" })],
-    costTransactions: [makeCostTx({ direction: "IN", quantity: "10", value: "200", quantity_after: "110", value_after: "2200" })],
-    journalEntries: [makeJe({
-      total_debit: "200",
-      total_credit: "200",
-      lines: [
-        { id: "jl-1", entry_id: "je-1", account_id: "a1", account_code: "1313", account_name_ar: "مخزون منتجات تامة", debit: "200", credit: "0" },
-        { id: "jl-2", entry_id: "je-1", account_id: "a2", account_code: "5911", account_name_ar: "مصروفات متنوعة", debit: "0", credit: "200" },
-      ],
-    })],
+    costTransactions: [
+      makeCostTx({
+        direction: "IN",
+        quantity: "10",
+        value: "200",
+        quantity_after: "110",
+        value_after: "2200",
+      }),
+    ],
+    journalEntries: [
+      makeJe({
+        total_debit: "200",
+        total_credit: "200",
+        lines: [
+          {
+            id: "jl-1",
+            entry_id: "je-1",
+            account_id: "a1",
+            account_code: "1313",
+            account_name_ar: "مخزون منتجات تامة",
+            debit: "200",
+            credit: "0",
+          },
+          {
+            id: "jl-2",
+            entry_id: "je-1",
+            account_id: "a2",
+            account_code: "5911",
+            account_name_ar: "مصروفات متنوعة",
+            debit: "0",
+            credit: "200",
+          },
+        ],
+      }),
+    ],
   });
   assert.equal(res.metrics.surplusItems, 1);
   assert.equal(res.metrics.totalSurplusQty, 10);
@@ -213,9 +297,42 @@ test("S6 & S7 & S8: منتجات متعددة بتكاليف مختلفة ومس
       makeBaseDoc({ id: "a2", warehouse_id: "wh-2", warehouse_name: "فرعي" }),
     ],
     items: [
-      makeItem({ id: "i1", adjustment_id: "a1", product_id: "p1", base_uom_id: "u-kg", base_uom_name: "كجم", system_qty: "50", counted_qty: "45", quantity: "-5", unit_cost: "10", total_cost: "50" }),
-      makeItem({ id: "i2", adjustment_id: "a1", product_id: "p2", base_uom_id: "u-box", base_uom_name: "كرتون", system_qty: "20", counted_qty: "25", quantity: "5", unit_cost: "100", total_cost: "500" }),
-      makeItem({ id: "i3", adjustment_id: "a2", product_id: "p1", base_uom_id: "u-kg", base_uom_name: "كجم", system_qty: "10", counted_qty: "8", quantity: "-2", unit_cost: "12", total_cost: "24" }),
+      makeItem({
+        id: "i1",
+        adjustment_id: "a1",
+        product_id: "p1",
+        base_uom_id: "u-kg",
+        base_uom_name: "كجم",
+        system_qty: "50",
+        counted_qty: "45",
+        quantity: "-5",
+        unit_cost: "10",
+        total_cost: "50",
+      }),
+      makeItem({
+        id: "i2",
+        adjustment_id: "a1",
+        product_id: "p2",
+        base_uom_id: "u-box",
+        base_uom_name: "كرتون",
+        system_qty: "20",
+        counted_qty: "25",
+        quantity: "5",
+        unit_cost: "100",
+        total_cost: "500",
+      }),
+      makeItem({
+        id: "i3",
+        adjustment_id: "a2",
+        product_id: "p1",
+        base_uom_id: "u-kg",
+        base_uom_name: "كجم",
+        system_qty: "10",
+        counted_qty: "8",
+        quantity: "-2",
+        unit_cost: "12",
+        total_cost: "24",
+      }),
     ],
     movements: [
       makeMv({ id: "m1", source_id: "a1", product_id: "p1", quantity: "-5", total_cost: "50" }),
@@ -253,10 +370,7 @@ test("S9 & S10: رصد حركات البيع/الشراء المتزامنة ح�
 
 test("S11 & S13: كشف تكرار الحركات والقيود ومعالجة المستند المعكوس", () => {
   const res = buildStockReconciliationReport({
-    adjustments: [
-      makeBaseDoc({ id: "dup" }),
-      makeBaseDoc({ id: "rev" }),
-    ],
+    adjustments: [makeBaseDoc({ id: "dup" }), makeBaseDoc({ id: "rev" })],
     items: [
       makeItem({ id: "i1", adjustment_id: "dup", quantity: "-5", total_cost: "100" }),
       makeItem({ id: "i2", adjustment_id: "rev", quantity: "-5", total_cost: "100" }),
@@ -268,9 +382,30 @@ test("S11 & S13: كشف تكرار الحركات والقيود ومعالجة 
     ],
     costTransactions: [],
     journalEntries: [
-      makeJe({ id: "j1", source_id: "dup", status: "POSTED", total_debit: "100", total_credit: "100", lines: [] }),
-      makeJe({ id: "j2", source_id: "dup", status: "POSTED", total_debit: "100", total_credit: "100", lines: [] }),
-      makeJe({ id: "j3", source_id: "rev", status: "REVERSED", total_debit: "100", total_credit: "100", lines: [] }),
+      makeJe({
+        id: "j1",
+        source_id: "dup",
+        status: "POSTED",
+        total_debit: "100",
+        total_credit: "100",
+        lines: [],
+      }),
+      makeJe({
+        id: "j2",
+        source_id: "dup",
+        status: "POSTED",
+        total_debit: "100",
+        total_credit: "100",
+        lines: [],
+      }),
+      makeJe({
+        id: "j3",
+        source_id: "rev",
+        status: "REVERSED",
+        total_debit: "100",
+        total_credit: "100",
+        lines: [],
+      }),
     ],
   });
   const dupDoc = res.documentRows.find((d) => d.id === "dup")!;
@@ -285,8 +420,19 @@ test("S11 & S13: كشف تكرار الحركات والقيود ومعالجة 
 test("S14 & S15: حفظ وحدة القياس التاريخية ومعامل التحويل (12 منزلة عشرية)", () => {
   const res = buildStockReconciliationReport({
     adjustments: [makeBaseDoc()],
-    items: [makeItem({ base_uom_name: "غرام", system_qty: "1000", counted_qty: "1250", quantity: "250", unit_cost: "0.05", total_cost: "12.5" })],
-    movements: [makeMv({ uom_name: "علبة", entered_quantity: "1", uom_conversion_factor: "250.123456789" })],
+    items: [
+      makeItem({
+        base_uom_name: "غرام",
+        system_qty: "1000",
+        counted_qty: "1250",
+        quantity: "250",
+        unit_cost: "0.05",
+        total_cost: "12.5",
+      }),
+    ],
+    movements: [
+      makeMv({ uom_name: "علبة", entered_quantity: "1", uom_conversion_factor: "250.123456789" }),
+    ],
     costTransactions: [],
     journalEntries: [makeJe({ total_debit: "12.5", total_credit: "12.5", lines: [] })],
   });
@@ -304,7 +450,15 @@ test("S16: دقة 9 منازل عشرية بدون انجراف الأعداد �
   const res = buildStockReconciliationReport({
     adjustments: [makeBaseDoc()],
     items: [
-      makeItem({ id: "i1", product_id: "p1", system_qty: "10.000", counted_qty: "9.667", quantity: "-0.333", unit_cost: "3.333333333", total_cost: "1.109999999" }),
+      makeItem({
+        id: "i1",
+        product_id: "p1",
+        system_qty: "10.000",
+        counted_qty: "9.667",
+        quantity: "-0.333",
+        unit_cost: "3.333333333",
+        total_cost: "1.109999999",
+      }),
     ],
     movements: [makeMv({ product_id: "p1", quantity: "-0.333", total_cost: "1.109999999" })],
     costTransactions: [makeCostTx({ product_id: "p1", value: "1.109999999" })],
@@ -318,7 +472,16 @@ test("S16: دقة 9 منازل عشرية بدون انجراف الأعداد �
 test("S17: صنف تكلفته صفر — لا يُفترض له قيد يومية ولا يُعد MISSING_JOURNAL", () => {
   const res = buildStockReconciliationReport({
     adjustments: [makeBaseDoc()],
-    items: [makeItem({ system_qty: "10", counted_qty: "5", quantity: "-5", unit_cost: "0", total_cost: "0", valuation_source: "ZERO" })],
+    items: [
+      makeItem({
+        system_qty: "10",
+        counted_qty: "5",
+        quantity: "-5",
+        unit_cost: "0",
+        total_cost: "0",
+        valuation_source: "ZERO",
+      }),
+    ],
     movements: [makeMv({ quantity: "-5", unit_cost: "0", total_cost: "0" })],
     costTransactions: [],
     journalEntries: [],
@@ -330,9 +493,26 @@ test("S17: صنف تكلفته صفر — لا يُفترض له قيد يومي
 test("S18: صنف برصيد سالب (-5 → 3 = زيادة +8)", () => {
   const res = buildStockReconciliationReport({
     adjustments: [makeBaseDoc({ reason: "فائض جردي" })],
-    items: [makeItem({ system_qty: "-5", counted_qty: "3", quantity: "8", unit_cost: "10", total_cost: "80", valuation_source: "NEGATIVE_LAYER_AVERAGE" })],
+    items: [
+      makeItem({
+        system_qty: "-5",
+        counted_qty: "3",
+        quantity: "8",
+        unit_cost: "10",
+        total_cost: "80",
+        valuation_source: "NEGATIVE_LAYER_AVERAGE",
+      }),
+    ],
     movements: [makeMv({ quantity: "8", unit_cost: "10", total_cost: "80" })],
-    costTransactions: [makeCostTx({ direction: "IN", quantity: "8", value: "80", quantity_before: "-5", quantity_after: "3" })],
+    costTransactions: [
+      makeCostTx({
+        direction: "IN",
+        quantity: "8",
+        value: "80",
+        quantity_before: "-5",
+        quantity_after: "3",
+      }),
+    ],
     journalEntries: [makeJe({ total_debit: "80", total_credit: "80", lines: [] })],
   });
   assert.equal(res.lineRows[0].qty_variance, 8);
@@ -350,7 +530,14 @@ test("S19–S22: كشف غياب الحركة أو القيد، القيد غي�
     items: [
       makeItem({ id: "i1", adjustment_id: "missing", quantity: "-5", total_cost: "100" }),
       makeItem({ id: "i2", adjustment_id: "unbal", quantity: "-5", total_cost: "100" }),
-      makeItem({ id: "i3", adjustment_id: "legacy", system_qty: null, counted_qty: null, quantity: "-3", total_cost: "30" }),
+      makeItem({
+        id: "i3",
+        adjustment_id: "legacy",
+        system_qty: null,
+        counted_qty: null,
+        quantity: "-3",
+        total_cost: "30",
+      }),
     ],
     movements: [
       makeMv({ id: "m2", source_id: "unbal" }),
@@ -380,19 +567,47 @@ test("S23: أداء ودقة مع حجم كبير (1,500 مستند / 3,000 بن
   const journalEntries: RawAdjustmentJournalEntry[] = [];
   for (let i = 0; i < 1500; i++) {
     const id = `adj-${i}`;
-    adjustments.push(makeBaseDoc({ id, document_number: `ADJ-${i}`, effective_date: "2026-12-15" }));
+    adjustments.push(
+      makeBaseDoc({ id, document_number: `ADJ-${i}`, effective_date: "2026-12-15" }),
+    );
     items.push(
-      makeItem({ id: `is-${i}`, adjustment_id: id, product_id: "p1", system_qty: "100", counted_qty: "99", quantity: "-1", unit_cost: "10", total_cost: "10" }),
-      makeItem({ id: `ip-${i}`, adjustment_id: id, product_id: "p2", system_qty: "100", counted_qty: "102", quantity: "2", unit_cost: "5", total_cost: "10" }),
+      makeItem({
+        id: `is-${i}`,
+        adjustment_id: id,
+        product_id: "p1",
+        system_qty: "100",
+        counted_qty: "99",
+        quantity: "-1",
+        unit_cost: "10",
+        total_cost: "10",
+      }),
+      makeItem({
+        id: `ip-${i}`,
+        adjustment_id: id,
+        product_id: "p2",
+        system_qty: "100",
+        counted_qty: "102",
+        quantity: "2",
+        unit_cost: "5",
+        total_cost: "10",
+      }),
     );
     movements.push(
       makeMv({ id: `ms-${i}`, source_id: id, product_id: "p1", quantity: "-1", total_cost: "10" }),
       makeMv({ id: `mp-${i}`, source_id: id, product_id: "p2", quantity: "2", total_cost: "10" }),
     );
-    journalEntries.push(makeJe({ id: `je-${i}`, source_id: id, total_debit: "20", total_credit: "20", lines: [] }));
+    journalEntries.push(
+      makeJe({ id: `je-${i}`, source_id: id, total_debit: "20", total_credit: "20", lines: [] }),
+    );
   }
   const t0 = Date.now();
-  const res = buildStockReconciliationReport({ adjustments, items, movements, costTransactions: [], journalEntries });
+  const res = buildStockReconciliationReport({
+    adjustments,
+    items,
+    movements,
+    costTransactions: [],
+    journalEntries,
+  });
   const elapsed = Date.now() - t0;
   assert.equal(res.documentRows.length, 1500);
   assert.equal(res.lineRows.length, 3000);
@@ -409,8 +624,21 @@ test("S24: حجب التكلفة كلياً عمّن لا يملك الصلاح�
   assert.equal(def!.viewTemplate, "stock_reconciliation");
 
   const stripped = applyCostVisibility(false, {
-    rows: [{ id: "1", total_shortage_value: 100, total_surplus_value: 50, net_value_variance: -50, document_number: "ADJ-1" }],
-    metrics: { totalShortageValue: 100, totalSurplusValue: 50, netValueVariance: -50, totalDocuments: 1 },
+    rows: [
+      {
+        id: "1",
+        total_shortage_value: 100,
+        total_surplus_value: 50,
+        net_value_variance: -50,
+        document_number: "ADJ-1",
+      },
+    ],
+    metrics: {
+      totalShortageValue: 100,
+      totalSurplusValue: 50,
+      netValueVariance: -50,
+      totalDocuments: 1,
+    },
     meta: {},
   });
   assert.equal("total_shortage_value" in stripped.rows[0], false);

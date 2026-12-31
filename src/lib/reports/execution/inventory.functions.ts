@@ -9,10 +9,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import {
-  isMissingMovementUnitSchema,
-  MOVEMENT_UNIT_SELECT,
-} from "@/lib/units/movement-unit";
+import { isMissingMovementUnitSchema, MOVEMENT_UNIT_SELECT } from "@/lib/units/movement-unit";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   movementDocumentTarget,
@@ -20,10 +17,7 @@ import {
 } from "@/domains/inventory/services/stock-movement-documents";
 import { applyCostVisibility } from "../cost-visibility";
 import { InventoryMovementsFilterSchema } from "../data-providers/filter-schemas";
-import {
-  DOCUMENT_STATUS_COLUMNS,
-  parseTechnicalReference,
-} from "../inventory-ledger-documents";
+import { DOCUMENT_STATUS_COLUMNS, parseTechnicalReference } from "../inventory-ledger-documents";
 import {
   buildInventoryLedger,
   computeOpeningBalanceFromMovements,
@@ -110,10 +104,7 @@ async function resolveDocumentStatuses(
 }
 
 /** جلب أسماء المستخدمين المنفذين من profiles على دفعات. */
-async function resolveUserNames(
-  supabase: any,
-  userIds: string[],
-): Promise<Map<string, string>> {
+async function resolveUserNames(supabase: any, userIds: string[]): Promise<Map<string, string>> {
   const unique = Array.from(new Set(userIds.filter(Boolean)));
   const map = new Map<string, string>();
   for (let i = 0; i < unique.length; i += IN_FILTER_CHUNK_SIZE) {
@@ -151,11 +142,7 @@ async function resolveJournalEntriesForRows(
   >
 > {
   const sourceIds = Array.from(
-    new Set(
-      rows
-        .filter((r) => !r.journal_entry_id && r.source_id)
-        .map((r) => String(r.source_id)),
-    ),
+    new Set(rows.filter((r) => !r.journal_entry_id && r.source_id).map((r) => String(r.source_id))),
   );
   const bySource = new Map<
     string,
@@ -221,14 +208,9 @@ async function enrichMovementRows(
     ),
     resolveDocumentStatuses(supabase, rows),
     needsUser.length
-      ? resolveUserNames(
-          supabase,
-          needsUser.map((r) => r.created_by!).filter(Boolean),
-        )
+      ? resolveUserNames(supabase, needsUser.map((r) => r.created_by!).filter(Boolean))
       : Promise.resolve(new Map<string, string>()),
-    needsJournal
-      ? resolveJournalEntriesForRows(supabase, rows)
-      : Promise.resolve(new Map()),
+    needsJournal ? resolveJournalEntriesForRows(supabase, rows) : Promise.resolve(new Map()),
   ]);
 
   return rows.map((row) => {
@@ -244,7 +226,7 @@ async function enrichMovementRows(
       document_number: row.document_number ?? docNumbers.get(row.id) ?? null,
       document_status: row.document_status ?? docStatuses.get(row.id) ?? null,
       created_by_name:
-        row.created_by_name ?? (row.created_by ? userNames.get(row.created_by) ?? null : null),
+        row.created_by_name ?? (row.created_by ? (userNames.get(row.created_by) ?? null) : null),
       journal_entry_id: row.journal_entry_id ?? je?.id ?? null,
       journal_entry_number: row.journal_entry_number ?? je?.entry_number ?? null,
       journal_entry_date: row.journal_entry_date ?? je?.entry_date ?? null,
@@ -274,10 +256,10 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
 
       const needsClientSideFilter = Boolean(
         (filters.search ?? "").trim() ||
-          filters.documentStatus ||
-          filters.documentStatuses?.length ||
-          filters.movementTypes?.length ||
-          filters.documentTypes?.length,
+        filters.documentStatus ||
+        filters.documentStatuses?.length ||
+        filters.movementTypes?.length ||
+        filters.documentTypes?.length,
       );
 
       // ── المسار الأساسي: دالة PostgreSQL التراكمية (بلا حد 1,000 سجل) ──────
@@ -285,21 +267,18 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
       let useFallback = false;
 
       try {
-        const { data: rpcData, error: rpcError } = await supabase.rpc(
-          "fn_inventory_item_ledger",
-          {
-            p_product_id: filters.productId,
-            p_warehouse_id: filters.warehouseId ?? null,
-            p_start_at: filters.startDate ? boundaries.startIso : null,
-            p_end_at: filters.endDate ? boundaries.endIso : null,
-            p_movement_type: filters.movementType ?? null,
-            p_document_type: filters.documentType ?? null,
-            p_created_by: filters.createdBy ?? null,
-            p_limit: pageSize,
-            p_offset: (page - 1) * pageSize,
-            p_export_all: forExport || needsClientSideFilter,
-          },
-        );
+        const { data: rpcData, error: rpcError } = await supabase.rpc("fn_inventory_item_ledger", {
+          p_product_id: filters.productId,
+          p_warehouse_id: filters.warehouseId ?? null,
+          p_start_at: filters.startDate ? boundaries.startIso : null,
+          p_end_at: filters.endDate ? boundaries.endIso : null,
+          p_movement_type: filters.movementType ?? null,
+          p_document_type: filters.documentType ?? null,
+          p_created_by: filters.createdBy ?? null,
+          p_limit: pageSize,
+          p_offset: (page - 1) * pageSize,
+          p_export_all: forExport || needsClientSideFilter,
+        });
         if (rpcError) {
           if (isMissingRpcError(rpcError)) {
             useFallback = true;
@@ -609,7 +588,8 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
         isOpenEnd,
       });
 
-      const finalTotalCount = rpcPrePaginated && rpcTotalCount !== null ? rpcTotalCount : ledger.filteredRows.length;
+      const finalTotalCount =
+        rpcPrePaginated && rpcTotalCount !== null ? rpcTotalCount : ledger.filteredRows.length;
       const finalMetrics =
         rpcPrePaginated && rpcSummary
           ? {

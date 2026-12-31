@@ -24,7 +24,9 @@ test("split customer receipt allocates each tender against its own payment row",
       run({
         query: async (sql: string) =>
           // Y5: العملة الأساسية مضبوطة صراحةً.
-          sql.includes("FROM public.company_settings") ? { rows: [{ currency: "YER" }] } : { rows: [] },
+          sql.includes("FROM public.company_settings")
+            ? { rows: [{ currency: "YER" }] }
+            : { rows: [] },
       }),
   };
   const treasuryRepo = {

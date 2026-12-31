@@ -128,7 +128,13 @@ const SUPPLIERS: KpiSpec[] = [
 
 const CUSTOMER_SALES: KpiSpec[] = [
   { key: "customerCount", label: "عدد العملاء", kind: "count", tone: "sky", higherIsBetter: true },
-  { key: "invoiceCount", label: "عدد الفواتير", kind: "count", tone: "primary", higherIsBetter: true },
+  {
+    key: "invoiceCount",
+    label: "عدد الفواتير",
+    kind: "count",
+    tone: "primary",
+    higherIsBetter: true,
+  },
   {
     key: "netSalesAfterReturns",
     label: "الصافي بعد المرتجع",

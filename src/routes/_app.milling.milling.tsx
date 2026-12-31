@@ -5,6 +5,7 @@
  * → تسجيل النواتج المستخرجة (دقيق، نخالة، سميد) بالبحث السريع واختصارات الكيبورد
  * → مطابقة فيزيائية وميزان أوزان حي في لوحة السلة اليسرى مع الفاقد التشغيلي.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef } from "react";
@@ -1610,7 +1611,7 @@ function MillingMillPage() {
                     trailing={
                       feeCheckout.enabled && feeCheckout.subtotal > 0 ? (
                         <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-primary">
-                          {fmtNum(feeCheckout.subtotal)} {currencySymbol}
+                          {withCurrencySymbol(fmtNum(feeCheckout.subtotal), currencySymbol)}
                         </span>
                       ) : null
                     }
@@ -1626,7 +1627,7 @@ function MillingMillPage() {
                             ? [
                                 {
                                   label: "تكلفة داخلية",
-                                  value: `${fmtNum(operationTotals.diesel + operationTotals.labor)} ${currencySymbol}`,
+                                  value: `${withCurrencySymbol(fmtNum(operationTotals.diesel + operationTotals.labor), currencySymbol)}`,
                                   tone: "amber" as const,
                                 },
                               ]
@@ -1635,7 +1636,7 @@ function MillingMillPage() {
                             ? [
                                 {
                                   label: "على العميل",
-                                  value: `${fmtNum(feeCheckout.subtotal)} ${currencySymbol}`,
+                                  value: `${withCurrencySymbol(fmtNum(feeCheckout.subtotal), currencySymbol)}`,
                                   tone: "primary" as const,
                                   strong: true,
                                 },
@@ -1929,10 +1930,10 @@ function MillingMillPage() {
                         totalLabel={
                           pkgTotals.exchangeValue > 0 ? "الصافي المستحق" : "صافي الفاتورة"
                         }
-                        total={`${fmtNum(net)} ${currencySymbol}`}
+                        total={`${withCurrencySymbol(fmtNum(net), currencySymbol)}`}
                         totalHints={[
                           costsSettings.data?.enabled && totalOperationCost > 0
-                            ? `تكاليف تشغيل داخلية ${fmtNum(totalOperationCost)} ${currencySymbol} — لا تُفوتر`
+                            ? `تكاليف تشغيل داخلية ${withCurrencySymbol(fmtNum(totalOperationCost), currencySymbol)} — لا تُفوتر`
                             : null,
                         ]}
                         paidRatio={net > 0 ? settled / net : 0}
@@ -1953,7 +1954,7 @@ function MillingMillPage() {
                         : []),
                     ]}
                     totalLabel="تكاليف التشغيل"
-                    total={`${fmtNum(totalOperationCost)} ${currencySymbol}`}
+                    total={`${withCurrencySymbol(fmtNum(totalOperationCost), currencySymbol)}`}
                     autoExpandUpTo={99}
                   />
                 ) : null}

@@ -104,7 +104,10 @@ test("purchase invoice tax is computed after header discount and the journal sta
   assert.equal(journalBalance(lines).balanced, true);
   assert.equal(lines.find((l) => l.account_code === "1316")?.debit, 27);
   // C-05: خصم المشتريات التجاري يُخفّض تكلفة المخزون مباشرة بدل 4911
-  assert.equal(lines.find((l) => l.account_code === "4911"), undefined);
+  assert.equal(
+    lines.find((l) => l.account_code === "4911"),
+    undefined,
+  );
   const invDebit = lines
     .filter((l) => l.account_code === "1311")
     .reduce((s, l) => s + (Number(l.debit) || 0), 0);
@@ -145,8 +148,14 @@ test("purchase invoice with non-recoverable tax capitalizes tax directly into st
     credit?: number;
   }>;
   assert.equal(journalBalance(lines).balanced, true);
-  assert.equal(lines.find((l) => l.account_code === "1316"), undefined);
-  assert.equal(lines.find((l) => l.account_code === "4911"), undefined);
+  assert.equal(
+    lines.find((l) => l.account_code === "1316"),
+    undefined,
+  );
+  assert.equal(
+    lines.find((l) => l.account_code === "4911"),
+    undefined,
+  );
   const invDebit = lines
     .filter((l) => l.account_code === "1311")
     .reduce((s, l) => s + (Number(l.debit) || 0), 0);

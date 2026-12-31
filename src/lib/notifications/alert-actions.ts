@@ -54,7 +54,6 @@ export function serializeProductIdsParam(ids: readonly string[]): string {
 
 export function isSelectableStockAlert(alert: { kind: AlertKind; productId?: string }): boolean {
   return Boolean(
-    alert.productId &&
-      (alert.kind === "negative" || alert.kind === "out" || alert.kind === "low"),
+    alert.productId && (alert.kind === "negative" || alert.kind === "out" || alert.kind === "low"),
   );
 }

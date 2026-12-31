@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import type { ReactNode } from "react";
 import { ArrowLeftRight, Package } from "lucide-react";
 
@@ -223,6 +224,6 @@ export function formatExchangeLabel(
   const fmt = (n: number) =>
     (Math.round(n * 10000) / 10000).toLocaleString("en-US", { maximumFractionDigits: 4 });
   return factor >= 1
-    ? `1 ${paymentCurrency} = ${fmt(factor)} ${documentCurrency}`
-    : `1 ${documentCurrency} = ${fmt(1 / factor)} ${paymentCurrency}`;
+    ? `1 ${paymentCurrency} = ${withCurrencySymbol(fmt(factor), documentCurrency)}`
+    : `1 ${documentCurrency} = ${withCurrencySymbol(fmt(1 / factor), paymentCurrency)}`;
 }

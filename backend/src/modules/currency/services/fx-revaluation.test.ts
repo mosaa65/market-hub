@@ -65,7 +65,9 @@ function buildFxService(
             return { rows: [{ id: "rv-1" }] };
           }
           if (
-            sql.includes("SELECT id::text AS id, account_type::text AS account_type FROM public.accounts")
+            sql.includes(
+              "SELECT id::text AS id, account_type::text AS account_type FROM public.accounts",
+            )
           ) {
             const code = params?.[0];
             return { rows: [{ id: `acc-${code}`, account_type: accountTypes[code] ?? "ASSET" }] };

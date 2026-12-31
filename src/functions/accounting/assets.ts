@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { nestApi } from "@/lib/api/nest-client";
 
 export const activateFixedAssetFn = async (args: { data: { assetId: string } }) => {
-  const { data, error } = await supabase.rpc("activate_fixed_asset", {
+  const { data, error } = await (supabase.rpc as any)("activate_fixed_asset", {
     p_asset_id: args.data.assetId,
   });
   if (error) throw new Error(error.message);
@@ -22,7 +22,7 @@ export const disposeFixedAssetFn = async (args: {
     proceedsAccount?: string | null;
   };
 }) => {
-  const { data, error } = await supabase.rpc("dispose_fixed_asset", {
+  const { data, error } = await (supabase.rpc as any)("dispose_fixed_asset", {
     p_asset_id: args.data.assetId,
     p_disposal_date: args.data.disposalDate,
     p_proceeds: args.data.proceeds ?? 0,
@@ -33,7 +33,7 @@ export const disposeFixedAssetFn = async (args: {
 };
 
 export const runDepreciationFn = async (args: { data: { assetId: string; date: string } }) => {
-  const { data, error } = await supabase.rpc("run_depreciation", {
+  const { data, error } = await (supabase.rpc as any)("run_depreciation", {
     p_asset_id: args.data.assetId,
     p_date: args.data.date,
   });
@@ -42,7 +42,7 @@ export const runDepreciationFn = async (args: { data: { assetId: string; date: s
 };
 
 export const runBatchDepreciationFn = async (args: { data: { date: string } }) => {
-  const { data, error } = await supabase.rpc("run_batch_depreciation", {
+  const { data, error } = await (supabase.rpc as any)("run_batch_depreciation", {
     p_date: args.data.date,
   });
   if (error) throw new Error(error.message);
@@ -59,7 +59,7 @@ export const activatePrepaidContractFn = async (args: { data: { contractId: stri
 export const runContractAmortizationFn = async (args: {
   data: { contractId: string; date: string };
 }) => {
-  const { data, error } = await supabase.rpc("run_contract_amortization", {
+  const { data, error } = await (supabase.rpc as any)("run_contract_amortization", {
     p_contract_id: args.data.contractId,
     p_date: args.data.date,
   });
@@ -68,7 +68,7 @@ export const runContractAmortizationFn = async (args: {
 };
 
 export const runBatchAmortizationFn = async (args: { data: { date: string } }) => {
-  const { data, error } = await supabase.rpc("run_batch_amortization", {
+  const { data, error } = await (supabase.rpc as any)("run_batch_amortization", {
     p_date: args.data.date,
   });
   if (error) throw new Error(error.message);
