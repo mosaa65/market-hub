@@ -176,8 +176,8 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   const currencySymbol = companyInfo.currencySymbol || BASE_CURRENCY_SYMBOL;
 
   // حالة الفلاتر
-  const [startDate, setStartDate] = useState<string>(urlState.from || "");
-  const [endDate, setEndDate] = useState<string>(urlState.to || "");
+  const startDate = urlState.from || "";
+  const endDate = urlState.to || "";
   const [warehouseId, setWarehouseId] = useState<string>("");
   const [productId, setProductId] = useState<string>("");
   const [categoryId, setCategoryId] = useState<string>("");
@@ -192,7 +192,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   const [docStatus, setDocStatus] = useState<"all" | "POSTED" | "REVERSED">("all");
   const [costingMethod, setCostingMethod] = useState<string>("");
   const [currencyCode, setCurrencyCode] = useState<string>("");
-  const [searchText, setSearchText] = useState<string>("");
+  const searchText = urlState.search || "";
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(25);
   const [sortField, setSortField] = useState<string>(
@@ -218,6 +218,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   useEffect(() => {
     setVisibility(defaultVisibility(columnRegistry));
   }, [columnRegistry]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [startDate, endDate, searchText]);
 
   // تحميل خيارات الفلاتر الحقيقية
   const warehousesQ = useQuery({
@@ -467,8 +471,6 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   ]);
 
   const resetFilters = () => {
-    setStartDate("");
-    setEndDate("");
     setWarehouseId("");
     setProductId("");
     setCategoryId("");
@@ -479,9 +481,8 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
     setDocStatus("all");
     setCostingMethod("");
     setCurrencyCode("");
-    setSearchText("");
     setPage(1);
-    updateUrlState({ from: undefined, to: undefined });
+    updateUrlState({ from: undefined, to: undefined, search: undefined });
   };
 
   const handleSort = (field: string) => {
@@ -654,9 +655,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       loadFullExportPayload={loadFullExportPayload}
       toolbar={{
         filterSet: "inventory",
-        showPeriod: false,
+        showPeriod: true,
         showCompare: false,
-        showSearch: false,
+        showSearch: true,
+        searchPlaceholder: "رقم الجرد، الصنف، الباركود، الملاحظات...",
         loading: reportQ.isFetching,
         columns: definition.columns.filter(
           (c) => !shouldHideCostColumn(definition, c.key, !costHidden),
@@ -772,34 +774,6 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 </div>
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">
-                      من تاريخ
-                    </label>
-                    <input
-                      type="date"
-                      value={startDate}
-                      onChange={(e) => {
-                        setStartDate(e.target.value);
-                        setPage(1);
-                      }}
-                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">
-                      إلى تاريخ
-                    </label>
-                    <input
-                      type="date"
-                      value={endDate}
-                      onChange={(e) => {
-                        setEndDate(e.target.value);
-                        setPage(1);
-                      }}
-                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                    />
-                  </div>
                   <div className="space-y-1">
                     <label className="text-[11px] font-medium text-muted-foreground">
                       المستودع
@@ -973,21 +947,6 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         ),
                       )}
                     </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">
-                      بحث شامل
-                    </label>
-                    <input
-                      type="text"
-                      value={searchText}
-                      onChange={(e) => {
-                        setSearchText(e.target.value);
-                        setPage(1);
-                      }}
-                      placeholder="رقم الجرد، الصنف، الباركود، الملاحظات..."
-                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                    />
                   </div>
                 </div>
               </div>
