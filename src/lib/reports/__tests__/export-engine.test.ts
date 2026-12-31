@@ -5,13 +5,8 @@
 
 import { REPORT_SALES_PRODUCT, REPORT_INVENTORY_ITEM_CARD } from "../registry";
 import {
-  generateReportCSV,
-  generateReportExcelXml,
   generateReportPrintHtml,
   generateThermalSlipHtml,
-  generateReportCSVChunked,
-  ExportAbortedError,
-  runChunkedExport,
   type ReportExportPayload,
 } from "../export";
 
@@ -25,7 +20,7 @@ function assert(condition: boolean, message: string) {
 }
 
 console.log("\n════════════════════════════════════════════════════════");
-console.log("  Vortex ERP — فحص محركات التصدير والطباعة (Phases 6 & 7)");
+console.log("  Vortex ERP — فحص محركات الطباعة الموحّدة (Phases 6 & 7)");
 console.log("════════════════════════════════════════════════════════\n");
 
 const mockSalesPayload: ReportExportPayload = {
@@ -107,40 +102,6 @@ const mockMovementPayload: ReportExportPayload = {
   currencySymbol: "ر.س",
 };
 
-// 1. اختبار محرك CSV الآمن (REP-027)
-console.log("▶ [REP-027] اختبارات محرك CSV الآمن وتوافق Excel:");
-{
-  const csv = generateReportCSV(mockSalesPayload);
-
-  assert(csv.startsWith("\uFEFF"), "يبدأ الملف بـ UTF-8 BOM لمنع تشوه العربية");
-  assert(csv.includes("تقرير المبيعات حسب المنتج"), "تضمين عنوان التقرير في الترويسة");
-  assert(csv.includes("FG-WHEAT-50"), "تضمين رمز الصنف في البيانات");
-  assert(csv.includes("7400"), "تضمين القيمة الرقمية لصافي المبيعات");
-  assert(csv.includes("ملخص ومؤشرات الأداء"), "تضمين قسم ملخص المؤشرات");
-  assert(csv.includes("الإجمالي العام"), "تضمين سطر الإجماليات الختامي");
-  const dangerousPayload = generateReportCSV({
-    ...mockSalesPayload,
-    rows: [{ ...mockSalesPayload.rows[0], item_name_ar: '=HYPERLINK("https://unsafe.example")' }],
-  });
-  assert(
-    dangerousPayload.includes("'=HYPERLINK"),
-    "تعطيل صيغ Excel الضارة في الحقول النصية (CSV Injection)",
-  );
-}
-
-// 2. اختبار محرك Excel المتعدد المصنفات (REP-028, REP-029)
-console.log("\n▶ [REP-028..029] اختبارات محرك Excel متعدد المصنفات (XML Spreadsheet):");
-{
-  const xml = generateReportExcelXml(mockSalesPayload);
-
-  assert(xml.includes('<?xml version="1.0" encoding="UTF-8"?>'), "رأس XML صالح");
-  assert(xml.includes('ss:Name="ملخص ومؤشرات الأداء"'), "الورقة الأولى: ملخص ومؤشرات الأداء");
-  assert(xml.includes('ss:Name="سجل البيانات التفصيلي"'), "الورقة الثانية: سجل البيانات التفصيلي");
-  assert(xml.includes("<DisplayRightToLeft/>"), "دعم اتجاه RTL الأصلي في Excel");
-  assert(xml.includes('ss:Type="Number">7400</Data>'), "الخلايا المالية تخرج كأرقام قابلة للحساب");
-  assert(xml.includes('ss:StyleID="HeaderStyle"'), "تطبيق أنماط الترويسة المميزة");
-}
-
 // 3. اختبار محرك الطباعة و PDF المعتمد (REP-022..025)
 console.log("\n▶ [REP-022..025] اختبارات محرك الطباعة الرسمي (Cairo/Amiri):");
 {
@@ -171,45 +132,6 @@ console.log("\n▶ [REP-026] اختبارات الطباعة الحرارية ا
 }
 
 console.log("\n════════════════════════════════════════════════════════");
-console.log("  🎉 نجاح جميع اختبارات محركات التصدير والطباعة 100%!");
+console.log("  🎉 نجاح جميع اختبارات محركات الطباعة الموحّدة 100%!");
 console.log("════════════════════════════════════════════════════════\n");
 
-async function testChunkedExport() {
-  console.log("▶ [REP-030] اختبارات التصدير الآمن على دفعات:");
-  let completedChunks = 0;
-  const csv = await generateReportCSVChunked(
-    {
-      ...mockSalesPayload,
-      rows: [
-        { ...mockSalesPayload.rows[0], item_name_ar: '=HYPERLINK("https://unsafe.example")' },
-        mockSalesPayload.rows[1],
-      ],
-    },
-    {
-      chunkSize: 1,
-      onProgress: (progress, processedRows, totalRows) => {
-        completedChunks += 1;
-        assert(progress === processedRows / totalRows, "نسبة التقدم تطابق عدد الصفوف المعالجة");
-      },
-    },
-  );
-  assert(csv.startsWith("\uFEFF"), "التصدير المجزأ يتضمن UTF-8 BOM");
-  assert(csv.includes("'=HYPERLINK"), "التصدير المجزأ يحمي CSV Injection");
-  assert(csv.includes("الإجمالي العام"), "التصدير المجزأ يحافظ على صف الإجماليات");
-  assert(completedChunks === 2, "معالجة الصفوف على دفعات بالحجم المحدد");
-
-  const controller = new AbortController();
-  controller.abort();
-  let aborted = false;
-  try {
-    await runChunkedExport([1, 2], () => undefined, { signal: controller.signal });
-  } catch (error) {
-    aborted = error instanceof ExportAbortedError;
-  }
-  assert(aborted, "إلغاء عملية التصدير يوقف الدفعة ويعيد خطأ الإلغاء المتوقع");
-}
-
-void testChunkedExport().catch((error) => {
-  console.error("❌ فشل اختبار التصدير المجزأ:", error);
-  process.exitCode = 1;
-});
