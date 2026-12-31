@@ -104,6 +104,7 @@ export type Database = {
           email: string | null;
           id: number;
           invoice_prefix: string;
+          invoice_currency_enabled: boolean;
           invoice_number_digits: number;
           invoice_number_period: string;
           legal_name: string | null;
@@ -127,6 +128,7 @@ export type Database = {
           email?: string | null;
           id?: number;
           invoice_prefix?: string;
+          invoice_currency_enabled?: boolean;
           invoice_number_digits?: number;
           invoice_number_period?: string;
           legal_name?: string | null;
@@ -150,6 +152,7 @@ export type Database = {
           email?: string | null;
           id?: number;
           invoice_prefix?: string;
+          invoice_currency_enabled?: boolean;
           invoice_number_digits?: number;
           invoice_number_period?: string;
           legal_name?: string | null;

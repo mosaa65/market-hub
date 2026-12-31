@@ -1,6 +1,6 @@
 import { useMemo, type Dispatch, type SetStateAction } from "react";
 import { Eye, Hash, Percent, Receipt, RotateCcw } from "lucide-react";
-import { SettingsPanel } from "@/components/settings/settings-blocks";
+import { SettingsPanel, SettingsSwitchRow } from "@/components/settings/settings-blocks";
 import { Input } from "@/components/ui/input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { CurrencyFlag } from "@/components/currency/currency-flag";
@@ -141,6 +141,24 @@ export function SymbolAndTaxPanel({
             ))}
           </div>
         </div>
+      </div>
+
+      {/* مفتاح عملة الفاتورة الاختياري: مستقل عن عملة الدفع في المبيعات والمشتريات */}
+      <div className="mt-3 rounded-xl border border-border/60 bg-muted/20 p-1">
+        <SettingsSwitchRow
+          id="invoice-currency-enabled"
+          icon={<Hash className="size-3.5 text-primary" />}
+          label={t("تفعيل عملة الفاتورة", "Enable invoice currency")}
+          hint={t(
+            "يظهر حقل «عملة الفاتورة» مستقلًّا عن «عملة الدفع» في المبيعات والمشتريات، وتُدخل أسعار البنود والخصم بعملة الفاتورة. عند التعطيل تبقى الفاتورة بالعملة الأساسية.",
+            "Shows a document currency field independent of payment currency in sales and purchases; prices and discounts are entered in the invoice currency. When off, invoices stay in the base currency.",
+          )}
+          checked={Boolean(form.invoice_currency_enabled)}
+          disabled={!canEdit}
+          onChange={(next) =>
+            setForm((cur: SettingsForm) => ({ ...cur, invoice_currency_enabled: next }))
+          }
+        />
       </div>
     </SettingsPanel>
   );

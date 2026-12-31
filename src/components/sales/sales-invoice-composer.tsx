@@ -120,6 +120,7 @@ import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { useAuth } from "@/lib/auth";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
+import { useInvoiceCurrencySetting } from "@/hooks/use-invoice-currency-setting";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
@@ -368,6 +369,14 @@ export function SalesInvoiceComposer({
    * بسعر الصرف الفعّال في تاريخ الفاتورة (المبالغ المرسلة للسداد/الخصم تُحوّل هنا).
    */
   const [currencyCode, setCurrencyCode] = useState<string>("");
+  /**
+   * عملة الفاتورة (مستند) — لا تظهر ولا تُستخدم إلا عند تفعيل المفتاح الاختياري
+   * في إعدادات العملات (company_settings.invoice_currency_enabled). عند تعطيله تبقى
+   * عملة المستند الأساسية كما هو السلوك الافتراضي.
+   */
+  const [newDocCurrency, setNewDocCurrency] = useState<string>("");
+  const invoiceCurrencySetting = useInvoiceCurrencySetting();
+  const invoiceCurrencyEnabled = invoiceCurrencySetting.data === true;
 
   // Document lines
   const [cart, setCart] = useState<PosCartLine[]>([]);
@@ -390,9 +399,19 @@ export function SalesInvoiceComposer({
   const [editDocCurrency, setEditDocCurrency] = useState<{ code: string; rate: number } | null>(
     null,
   );
-  const docCurrency = (editDocCurrency?.code || baseCode).trim().toUpperCase();
+  const docCurrency = (
+    editDocCurrency?.code || (invoiceCurrencyEnabled && newDocCurrency ? newDocCurrency : baseCode)
+  )
+    .trim()
+    .toUpperCase();
   const isForeignDoc = docCurrency !== baseCode;
-  const docRate = isForeignDoc ? (editDocCurrency?.rate ?? 1) : 1;
+  const docFx = useEffectiveRate(
+    docCurrency,
+    baseCode,
+    invoiceDate,
+    invoiceCurrencyEnabled && isForeignDoc,
+  );
+  const docRate = editDocCurrency?.rate ?? (isForeignDoc ? docFx.rate : 1);
   /** عملة الدفع (المبلغ المدفوع والصندوق) — مستقلة عن عملة المستند. */
   const effectiveCurrency = (currencyCode || docCurrency).trim().toUpperCase();
   const isForeignCurrency = effectiveCurrency !== baseCode;
@@ -1527,6 +1546,15 @@ export function SalesInvoiceComposer({
     try {
       // العملة الأجنبية: الأسعار والخصم مُدخلان بعملة الفاتورة، والخادم يحوّل الاثنين
       // إلى الأساسي بسعر الصرف. المدفوع والمبالغ النقدية الأخرى تبقى بالأساسية.
+      if (!isEditMode && isForeignDoc && !docFx.rateReady) {
+        toast.error(
+          isRtl
+            ? `لا يوجد سعر صرف فعّال لعملة الفاتورة ${docCurrency} بتاريخ ${invoiceDate}؛ حدّث سعر اليوم من إعدادات العملات أو غيّر عملة الفاتورة.`
+            : `No effective rate for invoice currency ${docCurrency} on ${invoiceDate}; update today's rate or change invoice currency.`,
+        );
+        setSubmitting(false);
+        return;
+      }
       if (cashPaid > 0 && !payRateReady) {
         toast.error(
           isRtl
@@ -2322,14 +2350,45 @@ export function SalesInvoiceComposer({
                       : null
                   }
                   currencySlot={
-                    <CurrencySelect
-                      value={currencyCode}
-                      onChange={setCurrencyCode}
-                      baseCurrency={baseCurrency}
-                      rateDate={invoiceDate}
-                      disabled={submitting}
-                      label={isRtl ? "عملة الدفع" : "Payment currency"}
-                    />
+                    invoiceCurrencyEnabled && !isEditMode ? (
+                      <div className="space-y-2">
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-muted-foreground">
+                            {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                          </span>
+                          <CurrencySelect
+                            value={newDocCurrency || baseCode}
+                            onChange={setNewDocCurrency}
+                            baseCurrency={baseCurrency}
+                            rateDate={invoiceDate}
+                            disabled={submitting}
+                            label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-muted-foreground">
+                            {isRtl ? "عملة الدفع" : "Payment currency"}
+                          </span>
+                          <CurrencySelect
+                            value={currencyCode}
+                            onChange={setCurrencyCode}
+                            baseCurrency={baseCurrency}
+                            rateDate={invoiceDate}
+                            disabled={submitting}
+                            label={isRtl ? "عملة الدفع" : "Payment currency"}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <CurrencySelect
+                        value={currencyCode}
+                        onChange={setCurrencyCode}
+                        baseCurrency={baseCurrency}
+                        rateDate={invoiceDate}
+                        disabled={submitting}
+                        label={isRtl ? "عملة الدفع" : "Payment currency"}
+                      />
+                    )
                   }
                   profitSummary={profitSummary}
                   baseEquivalentHint={
