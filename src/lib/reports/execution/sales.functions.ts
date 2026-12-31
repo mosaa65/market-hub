@@ -52,7 +52,7 @@ import {
   sortSchema,
   toNumber,
 } from "./shared";
-import { buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { BASE_CURRENCY_SYMBOL, buildReportResponse, sortReportRows, withReportResponse } from "./contract";
 
 const salesRequestSchema = z.object({
   reportId: z.string().min(1),
@@ -164,7 +164,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
           costBasisNotice: salesCostBasis(totals),
           uncostedLines: totals.uncostedLines,
           uncostedNetSales: totals.uncostedNetSales,
-          currencySymbol: "ر.ي",
+          currencySymbol: BASE_CURRENCY_SYMBOL,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,

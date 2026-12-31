@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Table2,
 } from "lucide-react";
+import { BASE_CURRENCY_SYMBOL } from "@/lib/reports/execution/contract";
 import type { ReportColumnDefinition, ReportDefinition } from "@/lib/reports/types";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import {
@@ -128,7 +129,7 @@ export function SupplierItemMovementTemplate({ definition }: { definition: Repor
   const { state: url } = useReportUrlState();
   const canViewCostUi = useCanViewReportCost();
   const company = useReportCompanyInfo();
-  const currencySymbol = company.currencySymbol || "ر.ي";
+  const currencySymbol = company.currencySymbol || BASE_CURRENCY_SYMBOL;
 
   const [linkScope, setLinkScope] = useState<LinkScope>("period");
   const [attribution, setAttribution] = useState<Attribution>("all");

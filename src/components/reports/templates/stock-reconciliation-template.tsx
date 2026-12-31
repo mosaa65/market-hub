@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   Warehouse,
 } from "lucide-react";
+import { BASE_CURRENCY_SYMBOL } from "@/lib/reports/execution/contract";
 import type { ReportColumnDefinition, ReportDefinition } from "@/lib/reports/types";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import {
@@ -172,7 +173,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   const { state: urlState, update: updateUrlState } = useReportUrlState();
   const canViewCost = useCanViewReportCost();
   const companyInfo = useReportCompanyInfo();
-  const currencySymbol = companyInfo.currencySymbol || "ر.ي";
+  const currencySymbol = companyInfo.currencySymbol || BASE_CURRENCY_SYMBOL;
 
   // حالة الفلاتر
   const [startDate, setStartDate] = useState<string>(urlState.from || "");

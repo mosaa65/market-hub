@@ -7,7 +7,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { resolveDateRangeBoundaries, round2 } from "../rules";
 import { applyCostVisibility } from "../cost-visibility";
 import { canViewReportCost, paginationSchema, searchTerm, sortSchema, toNumber } from "./shared";
-import { sortReportRows, withReportResponse } from "./contract";
+import { BASE_CURRENCY_SYMBOL, sortReportRows, withReportResponse } from "./contract";
 import { classificationGapCode } from "./calculations/classification-gaps";
 import { computeLowStockReport, computeSlowMovingReport } from "./inventory-health-reports";
 
@@ -101,7 +101,7 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
           },
           meta: {
             appliedFilters: filters,
-            currencySymbol: "ر.ي",
+            currencySymbol: BASE_CURRENCY_SYMBOL,
             page,
             pageSize,
             totalPages: Math.ceil(totalRowCount / pageSize) || 1,
@@ -132,7 +132,7 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
         const meta: Record<string, any> = {
           ...result.meta,
           appliedFilters: filters,
-          currencySymbol: "ر.ي",
+          currencySymbol: BASE_CURRENCY_SYMBOL,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,
@@ -207,7 +207,7 @@ export const executeExceptionsReport = createServerFn({ method: "POST" })
         },
         meta: {
           appliedFilters: filters,
-          currencySymbol: "ر.ي",
+          currencySymbol: BASE_CURRENCY_SYMBOL,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,

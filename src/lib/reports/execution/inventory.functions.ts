@@ -31,7 +31,7 @@ import {
   paginationSchema,
   toNumber,
 } from "./shared";
-import { withReportResponse } from "./contract";
+import { BASE_CURRENCY_SYMBOL, withReportResponse } from "./contract";
 
 const inventoryRequestSchema = z.object({
   reportId: z.string().min(1),
@@ -630,7 +630,7 @@ export const executeInventoryMovementsReport = createServerFn({ method: "POST" }
         metrics: finalMetrics as unknown as Record<string, number | null>,
         meta: {
           appliedFilters: filters,
-          currencySymbol: "ر.ي",
+          currencySymbol: BASE_CURRENCY_SYMBOL,
           page,
           pageSize,
           totalPages: Math.ceil(finalTotalCount / pageSize) || 1,

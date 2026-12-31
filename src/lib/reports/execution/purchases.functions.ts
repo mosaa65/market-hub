@@ -8,8 +8,9 @@ import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { PurchaseRegisterFilterSchema } from "../data-providers/filter-schemas";
 import { resolveDateRangeBoundaries } from "../rules";
 import { PurchaseAccumulator, purchaseLineFigures } from "../line-economics";
-import { fetchAllReportRows, paginationSchema, sortSchema } from "./shared";
-import { buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { applyCostVisibility } from "../cost-visibility";
+import { canViewReportCost, fetchAllReportRows, paginationSchema, sortSchema } from "./shared";
+import { BASE_CURRENCY_SYMBOL, buildReportResponse, sortReportRows, withReportResponse } from "./contract";
 import { aggregateRows } from "./aggregate";
 import { cachedReport, reportCacheKey } from "./cache";
 import { fetchRowsByIds, fetchRowsKeyset } from "./fetch";
@@ -79,7 +80,8 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
       const purchaseTotals = new PurchaseAccumulator();
       for (const row of metricsResult.data ?? []) purchaseTotals.addRow(row);
       const totalRowCount = pageResult.count ?? 0;
-      return {
+      const canViewCost = await canViewReportCost(supabase, (context as any).userId);
+      return applyCostVisibility(canViewCost, {
         reportId: data.reportId,
         executedAt: new Date().toISOString(),
         totalRowCount,
@@ -100,12 +102,12 @@ export const executePurchaseRegisterReport = createServerFn({ method: "POST" })
         },
         meta: {
           appliedFilters: filters,
-          currencySymbol: "ر.ي",
+          currencySymbol: BASE_CURRENCY_SYMBOL,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,
         },
-      };
+      });
     }),
   );
 
@@ -133,14 +135,18 @@ export const executePurchasesGroupedReport = createServerFn({ method: "POST" })
       const result = await cachedReport(key, () =>
         computePurchasesGrouped(supabase, data.filters, dimensions, sortField, sortOrder),
       );
-      return buildReportResponse({
-        reportId: data.reportId,
-        allRows: result.rows,
-        metrics: result.metrics,
-        filters: data.filters,
-        page: data.pagination?.page,
-        pageSize: data.pagination?.pageSize,
-      });
+      const canViewCost = await canViewReportCost(supabase, context.userId);
+      return applyCostVisibility(
+        canViewCost,
+        buildReportResponse({
+          reportId: data.reportId,
+          allRows: result.rows,
+          metrics: result.metrics,
+          filters: data.filters,
+          page: data.pagination?.page,
+          pageSize: data.pagination?.pageSize,
+        }),
+      );
     }),
   );
 
