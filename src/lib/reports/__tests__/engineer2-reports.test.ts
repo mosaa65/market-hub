@@ -27,7 +27,6 @@ import {
   computeSalesHourlyRows,
   computeSalesReturnsAnalysisRows,
 } from "../execution/calculations/analytics";
-import { LATIN_TEXT_RE } from "../labels-ar";
 
 // 1. مرتجعات المشتريات
 {
@@ -231,9 +230,11 @@ async function verifyPagination() {
 
 // 7. التحقق من أن جميع نصوص التقارير التحليلية الجديدة عربية فقط
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const LATIN_TEXT_RE = /[A-Za-z]/;
 const registrySrc = readFileSync(
-  join(process.cwd(), "src/lib/reports/registry/analytics-reports.ts"),
+  join(dirname(fileURLToPath(import.meta.url)), "../registry/analytics-reports.ts"),
   "utf8",
 );
 for (const match of registrySrc.matchAll(/(?:titleAr|descriptionAr|rowGrainAr):\s*"([^"]+)"/g)) {
