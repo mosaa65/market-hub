@@ -4,7 +4,6 @@ import { AlertCircle, Landmark, Plus, ReceiptText, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { DocumentLinesEmptyState } from "@/components/documents/document-lines-empty-state";
 import { CategoryAvatar } from "@/components/expenses/expense-category-picker";
@@ -12,14 +11,14 @@ import { expenseDescriptionHint } from "@/lib/expenses/category-catalog";
 import type { ExpenseLookupCategory } from "@/lib/expenses/types";
 
 /**
- * ExpenseLinesGrid — جدول بنود المصروف بنفس هوية جدول بنود فاتورة المبيعات:
- *   م | البند (أيقونة ولون + حساب + بيان مختصر) | الكمية | السعر | الإجمالي | حذف
+ * ExpenseLinesGrid — جدول بنود المصروف:
+ *   م | البند (أيقونة ولون + حساب) | البيان | المبلغ | حذف
  *
- * الكيبورد (مطابق للمبيعات قدر الإمكان):
- *   • بند جديد يركّز خلية السعر مباشرة (الكمية ١ افتراضيًا).
- *   • Enter: الكمية ← السعر ← البيان ← سعر البند التالي، وبعد آخر بند يعود
- *     إلى حقل البحث لإضافة بند آخر (Enter في بحث فارغ يقفز إلى مصدر الصرف).
- *   • Shift+Enter للخلف، ↑/↓ نفس الخلية في البند السابق/التالي.
+ * المصروف ليس منتجًا يُصرف بكمية؛ لذا يُدخل المبلغ والبيان مباشرة.
+ * الكيبورد:
+ *   • بند جديد يركّز خلية المبلغ مباشرة.
+ *   • Enter: المبلغ ← البيان ← مبلغ البند التالي، وبعد آخر بند يعود
+ *     إلى حقل البحث لإضافة بند آخر.
  */
 
 export interface ExpenseGridLine {
@@ -30,7 +29,7 @@ export interface ExpenseGridLine {
   unit_price: string;
 }
 
-export type ExpenseCellField = "qty" | "price" | "description";
+export type ExpenseCellField = "price" | "description";
 
 export interface ExpenseFocusRequest {
   key: string;
@@ -38,16 +37,14 @@ export interface ExpenseFocusRequest {
   nonce: number;
 }
 
-const FIELD_ORDER: ExpenseCellField[] = ["qty", "price", "description"];
-/** ترتيب Enter داخل البند: السعر هو نقطة الدخول، ثم البيان. */
+const FIELD_ORDER: ExpenseCellField[] = ["price", "description"];
+/** ترتيب Enter داخل البند: المبلغ هو نقطة الدخول، ثم البيان. */
 const ENTER_NEXT: Record<ExpenseCellField, ExpenseCellField | null> = {
-  qty: "price",
   price: "description",
   description: null,
 };
 const ENTER_PREV: Record<ExpenseCellField, ExpenseCellField | null> = {
-  qty: null,
-  price: "qty",
+  price: null,
   description: "price",
 };
 
@@ -142,13 +139,11 @@ export function ExpenseLinesGrid({
   };
 
   const totals = React.useMemo(() => {
-    let qty = 0;
     let amount = 0;
     for (const line of lines) {
-      qty += Number(line.quantity === "" ? 1 : line.quantity) || 0;
       amount += lineAmount(line);
     }
-    return { qty, amount: Math.round(amount * 100) / 100 };
+    return { amount: Math.round(amount * 100) / 100 };
   }, [lines]);
 
   if (lines.length === 0) {
@@ -181,16 +176,13 @@ export function ExpenseLinesGrid({
       className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
     >
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] border-collapse text-start text-xs">
+        <table className="w-full min-w-[540px] border-collapse text-start text-xs">
           <thead className="sticky top-0 z-10 bg-muted">
             <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">م</th>
-              <th className="px-3 py-2.5 text-start">
-                {isRtl ? "البند والبيان" : "Item & description"}
-              </th>
-              <th className="w-24 px-2 py-2.5 text-center">{isRtl ? "الكمية" : "Qty"}</th>
-              <th className="w-32 px-2 py-2.5 text-center">{isRtl ? "المبلغ" : "Amount"}</th>
-              <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
+              <th className="w-[34%] px-3 py-2.5 text-start">{isRtl ? "البند" : "Item"}</th>
+              <th className="px-3 py-2.5 text-start">{isRtl ? "البيان" : "Description"}</th>
+              <th className="w-36 px-3 py-2.5 text-center">{isRtl ? "المبلغ" : "Amount"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
           </thead>
@@ -224,62 +216,44 @@ export function ExpenseLinesGrid({
                     <div className="flex min-w-0 items-center gap-2.5">
                       <CategoryAvatar name={name} category={category} className="size-8" />
                       <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="truncate text-[13px] font-semibold text-foreground">
-                            {name}
+                        <span className="block truncate text-[13px] font-semibold text-foreground">
+                          {name}
+                        </span>
+                        {mapped && category?.account_code ? (
+                          <span className="mt-0.5 inline-flex shrink-0 items-center gap-0.5 rounded border border-primary/20 bg-primary/[0.07] px-1 font-mono text-[9px] font-semibold text-primary [unicode-bidi:isolate]">
+                            <Landmark className="size-2.5" />
+                            {category.account_code}
                           </span>
-                          {mapped && category?.account_code ? (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-primary/20 bg-primary/[0.07] px-1 font-mono text-[9px] font-semibold text-primary [unicode-bidi:isolate]">
-                              <Landmark className="size-2.5" />
-                              {category.account_code}
-                            </span>
-                          ) : category ? (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-500/30 bg-amber-500/10 px-1 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
-                              <AlertCircle className="size-2.5" />
-                              {isRtl ? "غير مربوط" : "Unlinked"}
-                            </span>
-                          ) : null}
-                        </div>
-                        <input
-                          data-expense-cell="description"
-                          data-line-description
-                          value={line.description}
-                          onChange={(e) => onUpdate(line.key, { description: e.target.value })}
-                          onKeyDown={(e) => handleKeyDown(e, index, "description")}
-                          placeholder={
-                            category
-                              ? expenseDescriptionHint(category, isRtl)
-                              : isRtl
-                                ? "البيان (اختياري)"
-                                : "Description (optional)"
-                          }
-                          aria-label={
-                            isRtl ? `بيان البند ${index + 1}` : `Description of line ${index + 1}`
-                          }
-                          className="mt-0.5 h-6 w-full min-w-0 rounded-md border border-transparent bg-transparent px-1 -mx-1 text-[11px] text-muted-foreground outline-none transition placeholder:text-muted-foreground/55 hover:border-border/60 focus:border-primary/50 focus:bg-surface focus:text-foreground"
-                        />
+                        ) : category ? (
+                          <span className="mt-0.5 inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-500/30 bg-amber-500/10 px-1 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
+                            <AlertCircle className="size-2.5" />
+                            {isRtl ? "غير مربوط" : "Unlinked"}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </td>
-                  <td className="px-2 py-2 align-middle">
-                    <QuantityInput
-                      data-expense-cell="qty"
-                      decimals={3}
-                      min={0}
-                      value={line.quantity === "" ? null : Number(line.quantity)}
-                      onValueChange={(v) =>
-                        onUpdate(line.key, { quantity: v == null ? "" : String(v) })
+                  <td className="px-3 py-2 align-middle">
+                    <input
+                      data-expense-cell="description"
+                      data-line-description
+                      value={line.description}
+                      onChange={(e) => onUpdate(line.key, { description: e.target.value })}
+                      onKeyDown={(e) => handleKeyDown(e, index, "description")}
+                      placeholder={
+                        category
+                          ? expenseDescriptionHint(category, isRtl)
+                          : isRtl
+                            ? "البيان (اختياري)"
+                            : "Description (optional)"
                       }
-                      onFocus={(e) => e.currentTarget.select()}
-                      onKeyDown={(e) => handleKeyDown(e, index, "qty")}
-                      className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [text-align:center] [direction:ltr]"
-                      containerClassName="[&_input]:h-8 [&_input]:text-center"
                       aria-label={
-                        isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`
+                        isRtl ? `بيان البند ${index + 1}` : `Description of line ${index + 1}`
                       }
+                      className="h-8 w-full min-w-0 rounded-lg border border-border/60 bg-surface px-2.5 text-xs text-foreground outline-none transition placeholder:text-muted-foreground/55 hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
                     />
                   </td>
-                  <td className="px-2 py-2 align-middle">
+                  <td className="px-3 py-2 align-middle">
                     <AmountInput
                       data-expense-cell="price"
                       data-line-amount
@@ -299,16 +273,6 @@ export function ExpenseLinesGrid({
                       aria-label={isRtl ? `مبلغ البند ${index + 1}` : `Amount of line ${index + 1}`}
                       aria-invalid={missingAmount || undefined}
                     />
-                  </td>
-                  <td className="px-3 py-2 text-end align-middle">
-                    <span
-                      className={cn(
-                        "font-mono text-[13px] font-bold tabular-nums [unicode-bidi:isolate]",
-                        amount > 0 ? "text-foreground" : "text-muted-foreground/50",
-                      )}
-                    >
-                      {fmt(amount)}
-                    </span>
                   </td>
                   <td className="px-2 py-2 text-center align-middle">
                     <button
@@ -334,11 +298,8 @@ export function ExpenseLinesGrid({
                   ? `${toSystemDigits(lines.length)} بند`
                   : `${toSystemDigits(lines.length)} lines`}
               </td>
-              <td className="px-2 py-2 text-center font-mono font-semibold text-foreground">
-                {toSystemDigits(Math.round(totals.qty * 1000) / 1000)}
-              </td>
               <td />
-              <td className="px-3 py-2 text-end font-mono text-sm font-black text-foreground [unicode-bidi:isolate]">
+              <td className="px-3 py-2 text-center font-mono text-sm font-black text-foreground [unicode-bidi:isolate]">
                 {fmt(totals.amount)}
               </td>
               <td>

@@ -4,10 +4,13 @@ import pg from "pg";
 
 const { Client } = pg;
 const projectRef = process.argv[2];
+const seedMode = process.argv[3];
 const connectionString = process.env.SUPABASE_MIGRATION_DB_URL || process.env.SUPABASE_DB_URL;
 
-if (!projectRef) {
-  throw new Error("Usage: node scripts/db/apply-cloud-seeds.mjs <project-ref>");
+if (!projectRef || !["status", "begin", "initial", "bucket-bootstrap"].includes(seedMode)) {
+  throw new Error(
+    "Usage: node scripts/db/apply-cloud-seeds.mjs <project-ref> <status|begin|initial|bucket-bootstrap>",
+  );
 }
 
 if (!connectionString) {
@@ -43,10 +46,7 @@ const systemSeeds = [
   "13_storage_buckets.sql",
   "14_currencies.sql",
 ];
-const seeds = systemSeeds.map((name) => ({
-  name,
-  path: resolve(repoRoot, "supabase", "seeds", "01_system", name),
-}));
+const markerTable = "supabase_migrations.system_seed_bootstrap";
 
 const client = new Client({
   connectionString,
@@ -63,12 +63,74 @@ const client = new Client({
 await client.connect();
 try {
   const result = await client.query("SELECT current_database() AS database, current_user AS role");
-  console.log(`Connected to the linked cloud database (${result.rows[0].database}).`);
+  if (result.rows[0]?.database !== "postgres" || result.rows[0]?.role !== "postgres") {
+    throw new Error(
+      "Refusing to seed: the connected cloud database identity did not match the expected target.",
+    );
+  }
 
-  for (const seed of seeds) {
-    const sql = await readFile(seed.path, "utf8");
-    await client.query(sql);
-    console.log(`Applied ${seed.name}`);
+  if (seedMode === "status") {
+    const marker = await client.query(
+      `SELECT to_regclass('${markerTable}') IS NOT NULL AS present`,
+    );
+    if (!marker.rows[0]?.present) {
+      console.log("SEED_BOOTSTRAP|none");
+    } else {
+      const status = await client.query(
+        `SELECT status FROM ${markerTable} WHERE seed_key = 'system'`,
+      );
+      console.log(`SEED_BOOTSTRAP|${status.rows[0]?.status ?? "none"}`);
+    }
+  } else if (seedMode === "begin") {
+    await client.query("CREATE SCHEMA IF NOT EXISTS supabase_migrations");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ${markerTable} (
+        seed_key text PRIMARY KEY,
+        status text NOT NULL CHECK (status IN ('in_progress', 'complete')),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query(`
+      INSERT INTO ${markerTable} (seed_key, status)
+      VALUES ('system', 'in_progress')
+      ON CONFLICT (seed_key) DO NOTHING
+    `);
+    console.log("Prepared the first-install system seed marker.");
+  } else {
+    const selectedSeeds =
+      seedMode === "bucket-bootstrap"
+        ? ["13_storage_buckets.sql"]
+        : systemSeeds.filter((name) => name !== "13_storage_buckets.sql");
+    const seeds = selectedSeeds.map((name) => ({
+      name,
+      path: resolve(repoRoot, "supabase", "seeds", "01_system", name),
+    }));
+
+    if (seedMode === "initial") {
+      const marker = await client.query(
+        `SELECT status FROM ${markerTable} WHERE seed_key = 'system'`,
+      );
+      if (marker.rows[0]?.status !== "in_progress") {
+        throw new Error(
+          "Refusing to apply initial system seeds without an in-progress first-install marker.",
+        );
+      }
+    }
+
+    for (const seed of seeds) {
+      const sql = await readFile(seed.path, "utf8");
+      await client.query(sql);
+    }
+    if (seedMode === "initial") {
+      await client.query(
+        `UPDATE ${markerTable} SET status = 'complete', updated_at = now() WHERE seed_key = 'system'`,
+      );
+    }
+    console.log(
+      seedMode === "bucket-bootstrap"
+        ? "Prepared the required private storage bucket for the first migration."
+        : `Installed ${seeds.length} initial system seed files for the new cloud database.`,
+    );
   }
 } finally {
   await client.end();

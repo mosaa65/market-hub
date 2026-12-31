@@ -5,7 +5,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 trap {
-    [Console]::Error.WriteLine($_.ToString())
+    $previousColor = [Console]::ForegroundColor
+    try {
+        [Console]::ForegroundColor = [ConsoleColor]::Red
+        [Console]::Error.WriteLine("ERROR: $($_.Exception.Message)")
+    }
+    finally {
+        [Console]::ForegroundColor = $previousColor
+    }
     exit 1
 }
 
@@ -152,8 +159,8 @@ try {
             Write-Host "Applying system reference seed: $name" -ForegroundColor Cyan
             Invoke-Docker ($ComposeArgs + @(
                 "exec", "-T", "-e", "PGCLIENTENCODING=UTF8", "db", "psql", "-U", "supabase_admin", "-d", "postgres",
-                "-v", "ON_ERROR_STOP=1", "-f", $containerPath
-            )) | ForEach-Object { if ($_ -match "^(INSERT|UPDATE|CREATE|DO|BEGIN|COMMIT|NOTICE|WARNING|ERROR)") { Write-Host $_ } }
+                "-q", "-v", "ON_ERROR_STOP=1", "-f", $containerPath
+            )) | Out-Null
             if ($name -eq "06_platform_admins.sql") { $platformAdminsApplied = $true }
         }
         finally {

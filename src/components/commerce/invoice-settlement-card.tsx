@@ -123,13 +123,17 @@ export function InvoiceSettlementCard({
           </strong>{" "}
           {isRtl ? "بند" : lineCount === 1 ? "line" : "lines"}
         </span>
-        <span className="size-1 rounded-full bg-muted-foreground/40" aria-hidden />
-        <span>
-          <strong className="font-mono font-bold text-foreground">
-            {toSystemDigits(String(qty))}
-          </strong>{" "}
-          {isRtl ? "كمية" : "qty"}
-        </span>
+        {totalQuantity !== undefined && (
+          <>
+            <span className="size-1 rounded-full bg-muted-foreground/40" aria-hidden />
+            <span>
+              <strong className="font-mono font-bold text-foreground">
+                {toSystemDigits(String(qty))}
+              </strong>{" "}
+              {isRtl ? "كمية" : "qty"}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="divide-y divide-primary/10 dark:divide-primary/20">

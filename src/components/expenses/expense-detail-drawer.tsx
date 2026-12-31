@@ -34,14 +34,12 @@ import { FieldInput } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { VortexDateBadge, VortexDrawerDialog } from "@/components/vortex-ui";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { paymentMethodLabel, isPaymentMethodValue } from "@/lib/payments/payment-methods";
-import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { ExpenseStatusBadge } from "./expense-status-badge";
+import { ExpensePaymentVoucherDialog } from "./expense-payment-voucher-dialog";
 import { useExpenseDetail, useExpenseLookups, useExpenseMutations } from "@/hooks/use-expenses";
-import { isOverdue, parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
+import { isOverdue, today } from "@/lib/expenses/query-keys";
 import type { ExpenseApproval, ExpenseDetail } from "@/lib/expenses/types";
 import {
   AlertTriangle,
@@ -96,8 +94,6 @@ export function ExpenseDetailDrawer({
   const [tab, setTab] = useState<TabKey>("lines");
   const [copiedRef, setCopiedRef] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
-  /** هوية محاولة الدفع الحالية: تبقى ثابتة عبر إعادة المحاولة وتتغير في نافذة جديدة. */
-  const [payAttemptKey, setPayAttemptKey] = useState(() => Date.now().toString(36));
   const [rejectOpen, setRejectOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reverseOpen, setReverseOpen] = useState(false);
@@ -118,7 +114,6 @@ export function ExpenseDetailDrawer({
     if (initialAction === "pay") {
       const canPayNow = entry.status === "APPROVED" ? entry.can_post : entry.can_pay;
       if (canPayNow) {
-        setPayAttemptKey(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
         setPayOpen(true);
       }
     } else if (initialAction === "reject" && entry.status === "SUBMITTED" && canApprove) {
@@ -949,64 +944,12 @@ export function ExpenseDetailDrawer({
       {/* ------------------------------------------ decision modals */}
       {entry ? (
         <>
-          <PaymentModal
+          <ExpensePaymentVoucherDialog
             open={payOpen}
-            onOpenChange={(open) => {
-              if (open)
-                setPayAttemptKey(
-                  `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
-                );
-              setPayOpen(open);
-            }}
-            remaining={Number(entry.remaining_amount)}
-            defaultDate={today()}
-            busy={mutations.isBusy}
-            financialAccounts={lookups.data?.financial_accounts}
-            onSubmit={async (values) => {
-              /**
-               * المفتاح يُولد مرة واحدة لكل فتحة نافذة، لكنه يجب أن يتبع المبلغ أيضاً:
-               * فشل شبكة بعد اعتماد الدفعة يُعيدها بنفس المفتاح (لا تكرار)، وتعديل المبلغ
-               * في المحاولة نفسها يحصل على مفتاح جديد، وإلا رفض الخادم «نفس المفتاح بمبلغ
-               * مختلف» ولم يستطع المستخدم تصحيح مبلغه. بعد نجاح السداد يُغلق النافذة ويُولَّد
-               * مفتاح جديد عند فتحها تالياً، فلا يُبتلع دفعة تالية شرعية.
-               */
-              const payKeyForAmount = `pay:${entry.id}:${payAttemptKey}:${roundMoney(values.amount)}`;
-              await run(() => {
-                if (entry.status === "APPROVED") {
-                  return mutations.post.mutateAsync({
-                    id: entry.id,
-                    version: entry.version,
-                    payNow: true,
-                    paymentDate: values.date,
-                    paymentMethod: values.settlement?.paymentMethodId || values.method,
-                    paymentMethodId: values.settlement?.paymentMethodId || values.method,
-                    cashboxId: values.settlement?.cashboxId || null,
-                    bankAccountId: values.settlement?.bankAccountId || null,
-                    accountId: values.settlement?.chartAccountId || values.accountId,
-                    accountLabel: values.label,
-                    referenceNo: values.settlement?.reference || null,
-                  });
-                }
-                return mutations.pay.mutateAsync({
-                  id: entry.id,
-                  amount: values.amount,
-                  paymentDate: values.date,
-                  paymentMethod: values.settlement?.paymentMethodId || values.method,
-                  paymentMethodId: values.settlement?.paymentMethodId || values.method,
-                  cashboxId: values.settlement?.cashboxId || null,
-                  bankAccountId: values.settlement?.bankAccountId || null,
-                  accountId: values.settlement?.chartAccountId || values.accountId,
-                  accountLabel: values.label,
-                  referenceNo: values.settlement?.reference || null,
-                  note: values.note,
-                  /**
-                   * مفتاح الدفعة يُصدر مرة واحدة لكل نافذة دفع؛ إعادة الإرسال
-                   * بعد خطأ شبكة تحمل نفس المفتاح فلا تُسجَّل دفعة مزدوجة.
-                   */
-                  idempotencyKey: payKeyForAmount,
-                });
-              });
-              setPayOpen(false);
+            onOpenChange={setPayOpen}
+            entry={entry}
+            onSuccess={() => {
+              void refetch();
             }}
           />
 
@@ -1340,161 +1283,6 @@ function TimelineTab({ detail }: { detail: ExpenseDetail }) {
 /* ------------------------------------------------------------------ */
 /*  Modals                                                             */
 /* ------------------------------------------------------------------ */
-
-function PaymentModal({
-  open,
-  onOpenChange,
-  remaining,
-  defaultDate,
-  busy,
-  financialAccounts,
-  onSubmit,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  remaining: number;
-  defaultDate: string;
-  busy: boolean;
-  financialAccounts?: { id: string; code: string; name_ar: string }[];
-  onSubmit: (values: {
-    amount: number;
-    date: string;
-    method: string;
-    settlement?: PaymentSettlementSelection;
-    accountId?: string | null;
-    label: string;
-    note: string;
-  }) => Promise<void>;
-}) {
-  const { t, lang } = useI18n();
-  const ar = lang === "ar";
-  const [amount, setAmount] = useState(String(remaining));
-  const [date, setDate] = useState(defaultDate);
-  const [method, setMethod] = useState("cash");
-  const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
-    method: "cash",
-    paymentMethodId: "cash",
-  });
-  const [accountId, setAccountId] = useState("");
-  const [label, setLabel] = useState("");
-  const [note, setNote] = useState("");
-  const [error, setErrorState] = useState<string | null>(null);
-  const toastError = useToastSetter("error");
-  const setError = (message: string | null) => {
-    setErrorState(message);
-    toastError(message);
-  };
-
-  // Re-seed the amount on open, and default it to the full remainder because
-  // settling in full is what happens most of the time. An effect, not a memo:
-  // a memo body must not call setState.
-  useEffect(() => {
-    if (open) {
-      setAmount(String(remaining));
-      setDate(defaultDate);
-      setAccountId("");
-      setLabel("");
-      setError(null);
-    }
-  }, [open, remaining, defaultDate]);
-
-  async function submit() {
-    const parsed = parseAmount(amount);
-    if (!parsed.ok || parsed.value <= 0) {
-      setError(ar ? "أدخل مبلغًا صحيحًا" : "Enter a valid amount");
-      return;
-    }
-    if (parsed.value > remaining + 0.005) {
-      setError(
-        ar
-          ? `المبلغ يتجاوز المتبقي (${moneyCell(remaining)})`
-          : `Amount exceeds the remaining ${moneyCell(remaining)}`,
-      );
-      return;
-    }
-    setError(null);
-    await onSubmit({
-      amount: parsed.value,
-      date,
-      method: settlement.paymentMethodId || method || "cash",
-      settlement,
-      accountId: settlement.chartAccountId || accountId || null,
-      label,
-      note,
-    });
-  }
-
-  return (
-    <VortexDrawerDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      size="sm"
-      icon={<CircleDollarSign className="size-5" />}
-      title={t("expenses.pay")}
-      subtitle={`${t("expenses.remaining")}: ${money(remaining)}`}
-      footer={
-        <div className="flex w-full justify-end gap-2">
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
-            {t("common.cancel")}
-          </Button>
-          <Button onClick={() => void submit()} loading={busy}>
-            {t("common.save")}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("common.amount")}
-            </span>
-            <FieldInput
-              type="decimal"
-              value={amount}
-              onValueChange={setAmount}
-              invalid={Boolean(error)}
-            />
-          </label>
-          <PosDatePicker
-            value={date}
-            onChange={setDate}
-            lang={lang}
-            label={t("common.date")}
-            compactMobile={false}
-            className="w-full"
-          />
-        </div>
-
-        {/* One tap to settle the whole thing — the overwhelmingly common case. */}
-        <button
-          type="button"
-          onClick={() => setAmount(String(remaining))}
-          className="w-full rounded-lg border border-border/70 bg-surface px-3 py-2 text-[11px] text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
-        >
-          {t("expenses.pay_full")} — {money(remaining)}
-        </button>
-
-        <DynamicPaymentSelector
-          context="expenses"
-          value={method}
-          onChange={setMethod}
-          settlement={settlement}
-          onSettlementChange={(s) => {
-            setSettlement(s);
-            if (s.chartAccountId) setAccountId(s.chartAccountId);
-          }}
-          includeCredit={false}
-        />
-
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-medium text-muted-foreground">{t("common.note")}</span>
-          <FieldInput value={note} onValueChange={setNote} placeholder={t("common.optional")} />
-        </label>
-      </div>
-    </VortexDrawerDialog>
-  );
-}
 
 function ReasonModal({
   open,

@@ -2252,6 +2252,7 @@ export function PurchaseInvoiceComposer({
                         focusLineKey={focusLineKey}
                         focusLineRequest={focusLineRequest}
                         isRtl={isRtl}
+                        currencyCode={docCurrency}
                         onUpdate={handleUpdateLine}
                         unitOptionsFor={unitOptionsForLine}
                         onUnitChange={handleUnitChange}

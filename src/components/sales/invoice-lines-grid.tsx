@@ -60,6 +60,7 @@ export interface InvoiceLinesGridProps {
   focusLineKey?: string | null;
   focusLineRequest?: number;
   isRtl: boolean;
+  currencyCode?: string;
   onUpdate: (index: number, patch: Partial<PosCartLine>) => void;
   /** وحدات البيع المتاحة للسطر (من `product.sale_uoms` + الأساسية). */
   unitOptionsFor?: (line: PosCartLine) => UnitOption[];
@@ -91,6 +92,7 @@ interface InvoiceLineRowProps {
   index: number;
   active: boolean;
   isRtl: boolean;
+  currencyCode?: string;
   showProfit: boolean;
   unitOptions: UnitOption[];
   availableQuantity: number | null;
@@ -111,6 +113,7 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
   index,
   active,
   isRtl,
+  currencyCode,
   showProfit,
   unitOptions,
   availableQuantity,
@@ -251,6 +254,7 @@ const InvoiceLineRow = React.memo(function InvoiceLineRow({
             title={isRtl ? "وحدة البيع" : "Sale unit"}
             ariaLabel={isRtl ? `وحدة البند ${index + 1}` : `Unit of line ${index + 1}`}
             priceLabel={isRtl ? "سعر البيع" : "Price"}
+            currency={currencyCode}
             onTriggerKeyDown={(e) => handleLineCellNavigation(e)}
             triggerProps={{ ...lineCellProps(index, "unit"), "data-form-nav": true }}
             triggerClassName="min-w-20"
@@ -372,6 +376,7 @@ export function InvoiceLinesGrid({
   focusLineKey,
   focusLineRequest = 0,
   isRtl,
+  currencyCode,
   onUpdate,
   unitOptionsFor,
   availableQuantityForLine,
@@ -566,6 +571,7 @@ export function InvoiceLinesGrid({
                 index={index}
                 active={activeRow === index}
                 isRtl={isRtl}
+                currencyCode={currencyCode}
                 showProfit={showProfit}
                 unitOptions={unitOptionsFor?.(line) ?? EMPTY_UNIT_OPTIONS}
                 availableQuantity={availableQuantityForLine?.(line, index) ?? null}

@@ -93,6 +93,42 @@ function Invoke-PowerShellScript([string]$Path, [string[]]$Arguments) {
     return $output | ForEach-Object { [string]$_ }
 }
 
+function Confirm-Migration([string]$Message) {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+        throw "Interactive migration confirmation requires a terminal."
+    }
+
+    $selected = 1
+    [Console]::WriteLine($Message)
+    [Console]::WriteLine("Use the arrow keys to choose Yes or No, then press Enter. Esc cancels.")
+    while ($true) {
+        [Console]::Write("`r  ")
+        if ($selected -eq 0) {
+            Write-Host "[ Yes ]" -ForegroundColor Green -NoNewline
+            [Console]::Write("    No       ")
+        }
+        else {
+            [Console]::Write("  Yes       ")
+            Write-Host "[ No ]" -ForegroundColor Yellow -NoNewline
+            [Console]::Write("   ")
+        }
+
+        $key = [Console]::ReadKey($true).Key
+        switch ($key) {
+            { $_ -in @([ConsoleKey]::LeftArrow, [ConsoleKey]::UpArrow) } { $selected = 0 }
+            { $_ -in @([ConsoleKey]::RightArrow, [ConsoleKey]::DownArrow) } { $selected = 1 }
+            ([ConsoleKey]::Enter) {
+                [Console]::WriteLine()
+                return $selected -eq 0
+            }
+            ([ConsoleKey]::Escape) {
+                [Console]::WriteLine()
+                return $false
+            }
+        }
+    }
+}
+
 foreach ($command in @("git", "docker")) {
     if (-not (Get-Command $command -ErrorAction SilentlyContinue)) { throw "$command is required on this device." }
 }
@@ -161,14 +197,14 @@ try {
     $migrationPreview | ForEach-Object { Write-Host $_ }
     $hasPendingMigrations = -not (($migrationPreview -join "`n") -match "Local Docker database is up to date")
     if ($hasPendingMigrations) {
-        $confirmation = (Read-Host "Pending migrations were found. Type yes to create a full backup and apply them").Trim()
-        if ($confirmation -notin @("yes", "y", "YES", "Y")) { throw "Cancelled before backup or database changes. New images remain built but are not active." }
+        if (-not (Confirm-Migration "Create a full backup and apply the reviewed pending migrations?")) {
+            throw "Cancelled before backup or database changes. New images remain built but are not active."
+        }
         Invoke-PowerShellScript $BackupRunner @("-DestinationRoot", $BackupRoot) | ForEach-Object { Write-Host $_ }
-        Invoke-PowerShellScript $MigrationRunner @("-Yes", "-ApplySystemSeeds") | ForEach-Object { Write-Host $_ }
+        Invoke-PowerShellScript $MigrationRunner @("-Yes") | ForEach-Object { Write-Host $_ }
         $migrationApplied = $true
     } else {
-        Write-Host "No migrations are pending; refreshing essential system seeds..." -ForegroundColor Cyan
-        Invoke-PowerShellScript $MigrationRunner @("-Yes", "-ApplySystemSeeds") | ForEach-Object { Write-Host $_ }
+        Write-Host "No migrations are pending." -ForegroundColor Green
     }
 
     Write-Host "Starting backend and frontend and waiting for health checks..." -ForegroundColor Cyan

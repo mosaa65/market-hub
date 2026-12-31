@@ -2247,6 +2247,7 @@ export function SalesInvoiceComposer({
                         focusLineKey={focusLineKey}
                         focusLineRequest={focusLineRequest}
                         isRtl={isRtl}
+                        currencyCode={docCurrency}
                         onUpdate={updateLine}
                         availableQuantityForLine={availableQuantityForLine}
                         unitOptionsFor={unitOptionsFor}

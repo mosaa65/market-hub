@@ -13,8 +13,6 @@
 
 import { isCommonExpenseCategory } from "@/lib/expenses/category-catalog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, FileText, ReceiptText } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
@@ -85,16 +83,14 @@ export interface ExpenseVesselPreset {
 export function ExpenseCreatePage({
   initialCategoryId,
   presetVessel,
-  returnTo,
 }: {
   initialCategoryId?: string;
   presetVessel?: ExpenseVesselPreset | null;
-  /** المسار الذي يُعاد إليه بعد الحفظ (افتراضيًا سجل المصروفات). */
+  /** مُبقى للتوافق مع المستدعين. */
   returnTo?: "/expenses" | "/treasury";
 }) {
   const { lang } = useI18n();
   const ar = lang === "ar";
-  const navigate = useNavigate();
   const { hasRole, isPlatformSuperadmin } = useAuth();
   const mutations = useExpenseMutations();
   const lookups = useExpenseLookups();
@@ -220,11 +216,6 @@ export function ExpenseCreatePage({
   /* ─── الحسابات ─── */
   const total = useMemo(
     () => roundMoney(lines.reduce((sum, line) => sum + lineAmount(line), 0)),
-    [lines],
-  );
-  const totalQuantity = useMemo(
-    () =>
-      lines.reduce((sum, line) => sum + (Number(line.quantity === "" ? 1 : line.quantity) || 0), 0),
     [lines],
   );
   const categoryCount = useMemo(() => new Set(lines.map((l) => l.category_id)).size, [lines]);
@@ -426,7 +417,11 @@ export function ExpenseCreatePage({
               ? "تم حفظ مسودة المصروف"
               : "Expense draft saved",
       );
-      void navigate({ to: (returnTo ?? "/expenses") as any });
+      setLines([]);
+      setNote("");
+      setShowErrors(false);
+      idempotencyKeyRef.current = createRequestKey();
+      focusFinder();
     } catch (e: any) {
       toast.error(
         mutations.describeError(e) || (ar ? "تعذر حفظ المصروف" : "Failed to save expense"),
@@ -516,35 +511,6 @@ export function ExpenseCreatePage({
         {/* ═════════ عمود المستند ═════════ */}
         <section className="flex min-w-0 flex-col lg:h-full lg:min-h-0 lg:overflow-hidden">
           <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
-            {/* ترويسة المستند */}
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
-              <div className="flex items-center gap-2">
-                <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
-                  <FileText className="size-3.5" />
-                </span>
-                <h2 className="text-xs font-bold text-foreground">
-                  {ar ? "بنود المصروف" : "Expense lines"}
-                </h2>
-                <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                  {toSystemDigits(lines.length)}
-                </span>
-              </div>
-              <Link
-                to="/expenses"
-                search={{
-                  create: false,
-                  costCenterId: undefined,
-                  categoryId: undefined,
-                  section: undefined,
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-bold text-muted-foreground transition hover:bg-muted/60 hover:text-foreground"
-              >
-                <ReceiptText className="size-3" />
-                {ar ? "سجل المصروفات" : "Register"}
-                <ArrowRight className="size-3 rtl:rotate-180" />
-              </Link>
-            </div>
-
             {/* البحث + البنود */}
             <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 sm:p-3">
               <ExpenseCategoryFinder
@@ -640,7 +606,6 @@ export function ExpenseCreatePage({
           note={note}
           onNoteChange={setNote}
           lineCount={lines.length}
-          totalQuantity={Math.round(totalQuantity * 1000) / 1000}
           rows={settlementRows}
           total={docMoney(total)}
           totalHints={[

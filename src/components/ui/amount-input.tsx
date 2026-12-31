@@ -30,6 +30,8 @@ export interface AmountInputProps extends Omit<
   onValueChange: (value: number | null) => void;
   /** عدد خانات الكسر المسموح (الافتراضي 2). 0 = أعداد صحيحة فقط. */
   decimals?: number;
+  /** حد المنازل المعروضة عند الخمول؛ لا يغيّر دقة الإدخال أو القيمة المحفوظة. */
+  displayDecimals?: number;
   /** حدود تُطبق عند مغادرة الحقل. */
   min?: number;
   max?: number;
@@ -119,6 +121,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
       value,
       onValueChange,
       decimals = MONEY_MAX_DECIMALS,
+      displayDecimals,
       min,
       max,
       currency,
@@ -136,9 +139,13 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
   ) => {
     const { currency: settingsCurrency } = useCompanyCurrency();
     const resolvedCurrency = currency ?? settingsCurrency;
+    const shownDecimals =
+      displayDecimals == null
+        ? decimals
+        : Math.max(0, Math.min(MONEY_MAX_DECIMALS, Math.trunc(displayDecimals)));
 
     const [text, setText] = React.useState(() =>
-      value == null ? "" : formatStored(value, decimals),
+      value == null ? "" : formatStored(value, shownDecimals),
     );
     const editing = React.useRef(false);
     const inputRef = React.useRef<HTMLInputElement | null>(null);
@@ -153,7 +160,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
     // المعاد حسابها ويظللها، وإلا بقي الرقم القديم ظاهرًا ثم أُعيد إرساله عند المغادرة.
     React.useEffect(() => {
       if (editing.current) return;
-      setText(hasAmount(value) ? formatStored(value, decimals) : "");
+      setText(hasAmount(value) ? formatStored(value, shownDecimals) : "");
       const el = inputRef.current;
       if (el && typeof document !== "undefined" && document.activeElement === el) {
         requestAnimationFrame(() => {
@@ -166,7 +173,7 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
           }
         });
       }
-    }, [value, decimals]);
+    }, [value, decimals, shownDecimals]);
 
     // استعادة موضع المؤشر بعد إعادة الرسم بالنص المجمع.
     React.useLayoutEffect(() => {
@@ -227,13 +234,13 @@ export const AmountInput = React.forwardRef<HTMLInputElement, AmountInputProps>(
             if (!typed) {
               // لم يُكتب شيء: نعرض القيمة الخارجية الحالية كما هي ولا نُعيد إرسال نص قديم.
               const current = valueRef.current;
-              setText(hasAmount(current) ? formatStored(current, decimals) : "");
+              setText(hasAmount(current) ? formatStored(current, shownDecimals) : "");
               props.onBlur?.(e);
               return;
             }
             const parsed = parseNumber(text);
             const bounded = clamp(parsed);
-            setText(bounded == null ? "" : formatStored(bounded, decimals));
+            setText(bounded == null ? "" : formatStored(bounded, shownDecimals));
             props.onBlur?.(e);
             // لا نُرسل قيمة مطابقة للقيمة الحالية (منعًا لإعادة الرسم بلا داعٍ).
             const previous = valueRef.current;

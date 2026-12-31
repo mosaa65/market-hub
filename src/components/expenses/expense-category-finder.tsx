@@ -319,7 +319,6 @@ export function ExpenseCategoryFinder({
                   ? category.account_name_ar || category.account_name
                   : category.account_name || category.account_name_ar;
                 const mapped = Boolean(category.account_id);
-                const uses = Number(category.usage_count ?? 0);
                 return (
                   <li
                     key={category.id}
@@ -369,14 +368,6 @@ export function ExpenseCategoryFinder({
                         )}
                       </div>
                     </div>
-                    {uses > 0 && (
-                      <span className="shrink-0 text-end text-[10px] text-muted-foreground">
-                        <span className="block font-mono text-xs font-bold tabular-nums text-foreground">
-                          {toSystemDigits(uses)}
-                        </span>
-                        {isRtl ? "استخدام" : "uses"}
-                      </span>
-                    )}
                     {active && (
                       <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
                     )}
