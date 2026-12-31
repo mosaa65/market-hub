@@ -184,6 +184,9 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         data.dimensions && data.dimensions.length > 0
           ? data.dimensions
           : [data.groupBy || "product"];
+      if (dimensions.includes("branch")) {
+        throw new Error("تقرير المبيعات حسب الفرع غير متاح لعدم وجود جدول فروع في النظام");
+      }
       const sortField = data.sort?.field ?? "net_sales";
       const sortOrder = data.sort?.order ?? "desc";
       // التجميع الكامل قبل الترقيم يُخزّن مؤقتاً: تغيير الصفحة لا يعيد الجلب (PF7).
@@ -380,7 +383,7 @@ export async function computeSalesGrouped(
     dimensions
       .map((dim) => {
         if (dim === "customer") return row.customer_id || "walk-in";
-        if (dim === "branch") return "main";
+        if (dim === "branch") return "unassigned";
         if (dim === "warehouse") return row.warehouse_id || "no-warehouse";
         if (dim === "payment_method") return row.payment_method || "cash";
         if (dim === "day") return businessDateKey(row.created_at);
@@ -410,8 +413,8 @@ export async function computeSalesGrouped(
     }
     if (dimensions.includes("day")) dims.business_date = businessDateKey(row.created_at);
     if (dimensions.includes("branch")) {
-      dims.branch_id = "main";
-      dims.branch_name = "الفرع الرئيسي";
+      dims.branch_id = null;
+      dims.branch_name = "غير مفعّل";
     }
     if (dimensions.includes("warehouse")) {
       dims.warehouse_id = row.warehouse_id ?? null;
