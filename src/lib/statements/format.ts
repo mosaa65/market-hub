@@ -8,6 +8,10 @@ import { money, withCurrencySymbol } from "@/lib/format";
 import { formatFormalDateTime, formatSystemNumber } from "@/lib/format-preferences";
 import type { SettlementStatus } from "./details";
 import { paymentMethodLabel as cataloguePaymentMethodLabel } from "@/lib/payments/payment-methods";
+import {
+  fallbackPaymentMethodLabel,
+  normalizePaymentMethodKey,
+} from "./entry-presentation";
 import { kindLabel } from "./engine";
 import { formatStatementDescriptionText } from "./format-description";
 import type {
@@ -159,9 +163,18 @@ export function detailCellText(
 export function paymentMethodLabel(method: string | undefined | null, lang: "ar" | "en"): string {
   // The catalogue, not a fourth copy of the same map. This file is reached by
   // reports and by the CSV/print exports, which is precisely where a missing
-  // entry used to leak a raw key like `mobile_money` into a customer's document.
+  // entry used to leak a raw key like `mobile_money` or `CASH` into a document.
   if (!method) return "—";
-  return cataloguePaymentMethodLabel(method, lang);
+  const raw = String(method).trim();
+  if (!raw) return "—";
+  const direct = cataloguePaymentMethodLabel(raw, lang);
+  if (direct && direct !== raw) return direct;
+  const normalized = normalizePaymentMethodKey(raw);
+  if (normalized && normalized !== raw) {
+    const byNorm = cataloguePaymentMethodLabel(normalized, lang);
+    if (byNorm && byNorm !== normalized) return byNorm;
+  }
+  return fallbackPaymentMethodLabel(raw, lang) ?? direct;
 }
 
 /**

@@ -2065,7 +2065,7 @@ export function StatementPage() {
 
       {/* تفاصيل القيد المنبثقة */}
       <StatementEntryDetails
-        entry={detailEntry}
+        entry={detailEntry ? (rawRows.find((r) => r.id === detailEntry.id) ?? detailEntry) : null}
         entityType={partyType}
         treasuryKind={isResultAligned && result ? result.entity?.treasuryKind : undefined}
         onClose={() => setDetailEntry(null)}

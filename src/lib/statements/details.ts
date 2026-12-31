@@ -54,6 +54,14 @@ export interface StatementRowDetails {
   ageDays: number | null;
   /** العملة الأصلية وسعر الصرف */
   currency: string | null;
+  /** الفاتورة المرتبطة (للمرتجعات وسندات القبض والصرف المرتبطة بفاتورة) */
+  linkedInvoiceId?: string | null;
+  linkedInvoiceNumber?: string | null;
+  linkedInvoiceType?: "sales" | "purchase" | null;
+  /** حالة المستند الخام من قاعدة البيانات */
+  documentStatus?: string | null;
+  /** طريقة الدفع الخام من رأس المستند إن لم تكن مرفقة بالحركة */
+  paymentMethod?: string | null;
 }
 
 export interface StatementDetailsResult {
@@ -156,6 +164,11 @@ function emptyDetails(): StatementRowDetails {
     dueDate: null,
     ageDays: null,
     currency: null,
+    linkedInvoiceId: null,
+    linkedInvoiceNumber: null,
+    linkedInvoiceType: null,
+    documentStatus: null,
+    paymentMethod: null,
   };
 }
 
@@ -506,6 +519,28 @@ export async function loadStatementRowDetails(
     d.createdBy = str(profileById.get(str(header?.created_by) ?? "")?.full_name);
     d.counterparty =
       d.counterparty ?? (entityType === "cash" ? str(entry.meta?.counterparty) : null);
+    d.documentStatus = str(header?.status) ?? str(entry.status) ?? str(entry.meta?.status);
+    d.paymentMethod =
+      str(entry.meta?.paymentMethod) ??
+      str(header?.payment_method) ??
+      str(header?.refund_method);
+    if (key && header && !INVOICE_TYPES[key.type]) {
+      if (key.type === "sales_return" || key.type === "customer_payment") {
+        const lid = str(header.invoice_id) ?? str(header.sales_invoice_id);
+        if (lid) {
+          d.linkedInvoiceId = lid;
+          d.linkedInvoiceType = "sales";
+          d.linkedInvoiceNumber = str(salesById.get(lid)?.invoice_number);
+        }
+      } else if (key.type === "purchase_return" || key.type === "supplier_payment") {
+        const lid = str(header.invoice_id) ?? str(header.purchase_invoice_id);
+        if (lid) {
+          d.linkedInvoiceId = lid;
+          d.linkedInvoiceType = "purchase";
+          d.linkedInvoiceNumber = str(purchasesById.get(lid)?.invoice_number);
+        }
+      }
+    }
     const currency = str(entry.currencyCode);
     const rate = Number(entry.exchangeRate ?? 0);
     d.currency = currency ? (rate && rate !== 1 ? `${currency} @ ${rate}` : currency) : null;
