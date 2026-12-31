@@ -470,8 +470,8 @@ export class PurchasingService {
         supplierId: input.supplierId,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -651,7 +651,11 @@ export class PurchasingService {
             reference: s.reference ?? null,
             currencyCode: s.currencyCode ?? null,
             exchangeRate: s.exchangeRate ?? 1,
-            originalAmount: s.originalAmount ?? s.amount,
+            originalAmount:
+              s.originalAmount ??
+              (s.exchangeRate && s.exchangeRate > 0 && s.exchangeRate !== 1
+                ? round2(s.amount / s.exchangeRate)
+                : s.amount),
             createdBy: session.userId,
           });
         }
@@ -1728,8 +1732,8 @@ export class PurchasingService {
         supplierId: input.supplierId,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -1761,7 +1765,11 @@ export class PurchasingService {
             reference: s.reference ?? null,
             currencyCode: s.currencyCode ?? null,
             exchangeRate: s.exchangeRate ?? 1,
-            originalAmount: s.originalAmount ?? s.amount,
+            originalAmount:
+              s.originalAmount ??
+              (s.exchangeRate && s.exchangeRate > 0 && s.exchangeRate !== 1
+                ? round2(s.amount / s.exchangeRate)
+                : s.amount),
             createdBy: session.userId,
           });
         }
