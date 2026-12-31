@@ -22,7 +22,7 @@ import {
 import { money } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { rawRest } from "@/lib/statements/untyped";
-import { fmtAmount } from "@/lib/statements/format";
+import { directionLabel, fmtAmount } from "@/lib/statements/format";
 import { kindLabel } from "@/lib/statements/engine";
 import type { StatementTransaction, StatementEntityType } from "@/lib/statements/types";
 
@@ -88,10 +88,16 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 export interface StatementEntryDetailsProps {
   entry: StatementTransaction | null;
   entityType: StatementEntityType;
+  treasuryKind?: "cashbox" | "bank" | "wallet" | "all" | "unassigned";
   onClose: () => void;
 }
 
-export function StatementEntryDetails({ entry, entityType, onClose }: StatementEntryDetailsProps) {
+export function StatementEntryDetails({
+  entry,
+  entityType,
+  treasuryKind,
+  onClose,
+}: StatementEntryDetailsProps) {
   const { lang } = useI18n();
   const ar = lang === "ar";
   const [fallbackItems, setFallbackItems] = useState<DetailItem[]>([]);
@@ -164,22 +170,114 @@ export function StatementEntryDetails({ entry, entityType, onClose }: StatementE
                     value={<span className="font-mono">{entry.reference}</span>}
                   />
                 )}
+                {entityType === "cash" && (entry.details?.treasury || null) && (
+                  <Row
+                    label={ar ? "الحساب / الوعاء المالي" : "Treasury account"}
+                    value={<span>{entry.details?.treasury}</span>}
+                  />
+                )}
+                {entityType === "cash" &&
+                  (entry.details?.counterparty || (entry.meta?.counterparty as string | undefined)) && (
+                    <Row
+                      label={ar ? "الطرف المقابل" : "Counterparty"}
+                      value={
+                        <span>
+                          {entry.details?.counterparty || (entry.meta?.counterparty as string)}
+                        </span>
+                      }
+                    />
+                  )}
                 <Row
-                  label={ar ? "مدين" : "Debit"}
-                  value={<span className="font-mono text-rose-500">{fmtAmount(entry.debit)}</span>}
+                  label={
+                    entityType === "cash"
+                      ? ar
+                        ? "الوارد (مدين)"
+                        : "Inflow (debit)"
+                      : ar
+                        ? "مدين"
+                        : "Debit"
+                  }
+                  value={
+                    <span
+                      className={
+                        entityType === "cash"
+                          ? "font-mono font-semibold text-emerald-600 dark:text-emerald-400"
+                          : "font-mono text-rose-500"
+                      }
+                    >
+                      {fmtAmount(entry.debit)}
+                    </span>
+                  }
                 />
                 <Row
-                  label={ar ? "دائن" : "Credit"}
+                  label={
+                    entityType === "cash"
+                      ? ar
+                        ? "الصادر (دائن)"
+                        : "Outflow (credit)"
+                      : ar
+                        ? "دائن"
+                        : "Credit"
+                  }
                   value={
-                    <span className="font-mono text-emerald-500">{fmtAmount(entry.credit)}</span>
+                    <span
+                      className={
+                        entityType === "cash"
+                          ? "font-mono font-semibold text-rose-600 dark:text-rose-400"
+                          : "font-mono text-emerald-500"
+                      }
+                    >
+                      {fmtAmount(entry.credit)}
+                    </span>
                   }
                 />
                 <Row
                   label={ar ? "الرصيد بعد الحركة" : "Running balance"}
                   value={
-                    <span className="font-mono font-bold">{fmtAmount(entry.runningBalance)}</span>
+                    <div className="flex flex-col items-end gap-0.5">
+                      <span
+                        className={
+                          entityType === "cash" && entry.runningBalance < -0.004
+                            ? "font-mono font-bold text-amber-600 dark:text-amber-400"
+                            : "font-mono font-bold"
+                        }
+                      >
+                        {fmtAmount(entry.runningBalance)}
+                      </span>
+                      {entityType === "cash" && entry.runningBalance < -0.004 && (
+                        <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                          {directionLabel("credit", "cash", lang, treasuryKind)}
+                        </span>
+                      )}
+                    </div>
                   }
                 />
+                {entry.currencyCode && (
+                  <Row
+                    label={ar ? "العملة وسعر الصرف" : "Currency & rate"}
+                    value={
+                      <span className="font-mono">
+                        {entry.currencyCode}
+                        {entry.exchangeRate && entry.exchangeRate !== 1
+                          ? ` @ ${entry.exchangeRate}`
+                          : ""}
+                      </span>
+                    }
+                  />
+                )}
+                {entry.originalAmount != null &&
+                  entry.currencyCode &&
+                  entry.exchangeRate != null &&
+                  entry.exchangeRate !== 1 && (
+                    <Row
+                      label={ar ? "المبلغ بالعملة الأصلية" : "Original amount"}
+                      value={
+                        <span className="font-mono">
+                          {fmtAmount(entry.originalAmount)} {entry.currencyCode}
+                        </span>
+                      }
+                    />
+                  )}
                 {paymentMethod && (
                   <Row label={ar ? "طريقة الدفع" : "Payment method"} value={paymentMethod} />
                 )}
