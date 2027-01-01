@@ -507,9 +507,6 @@ if ($DryRun) {
     Write-Output "Target: local Docker PostgreSQL at 127.0.0.1:$DatabasePort."
     Write-Output "Pending migrations: $($pending.Count)"
     $pending | ForEach-Object { Write-Output "  $($_.File.Name)" }
-    if ($isFreshDatabase -and $InitializeSystemSeedsOnFreshDatabase) {
-        Write-Output "System seeds will be installed once after the initial migration."
-    }
     Write-Output "Dry run only; pending-file transaction checks passed and no SQL was applied."
     return
 }
