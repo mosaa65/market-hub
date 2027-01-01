@@ -218,9 +218,43 @@ check(
 );
 const same = convertAccrualLinesToBase(foreignBuilt.lines, 1);
 check("H-6: rate 1 leaves lines unchanged", same.totalDebit === foreignBuilt.totalDebit, {
-  a: same.totalDebit,
-  b: foreignBuilt.totalDebit,
+  d: same.totalDebit,
+  expected: foreignBuilt.totalDebit,
 });
+
+/* ---------------------------------------------------------------- */
+/* H5: فصل الجزاءات التأديبية إلى 4912 مقابل خصومات الجهات الأخرى 2226 */
+/* ---------------------------------------------------------------- */
+const finesMapping: AccountMapping = {
+  ...mapping,
+  finesIncome: "4912",
+};
+const withFinesAndThirdParty: AccrualLine[] = [
+  {
+    ...example[0],
+    earnings: 10000,
+    deductions: 1500,
+    netPay: 8500,
+    loansRecovered: 0,
+    taxAmount: 0,
+    socialEmployee: 0,
+    socialEmployer: 0,
+    deductionComponents: [
+      { componentCode: "DEDUCTION", amount: 600, source: "ADJUSTMENT", accountCode: null },
+      { componentCode: "UNION_FEE", amount: 900, source: "CONTRACT", accountCode: null },
+    ],
+  },
+];
+const finesResult = buildAccrualJournalLines(withFinesAndThirdParty, finesMapping);
+check("H5: fines & third-party balanced", finesResult.balanced, finesResult);
+check(
+  "H5: disciplinary deduction routed to 4912 FINES_INCOME",
+  Math.abs(calculateBy(finesResult.lines, "4912", "credit") - 600) < 0.001,
+);
+check(
+  "H5: third-party deduction remains on 2226 OTHER_DEDUCTION",
+  Math.abs(calculateBy(finesResult.lines, "2226", "credit") - 900) < 0.001,
+);
 
 /* ---------------------------------------------------------------- */
 if (failures.length > 0) {

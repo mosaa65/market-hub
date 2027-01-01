@@ -398,6 +398,19 @@ export class PayrollService {
         throw new BusinessRuleError("لا يمكن اعتماد تشغيلة بمبالغ صفرية");
       }
 
+      // H6: منع اعتماد أي تشغيلة تحتوي على موظف استقطاعاته أكبر من استحقاقه (صافي سالب مصفّر).
+      const runLines = await this.repo.listLines(tx, run.id);
+      const negativeLines = runLines.filter((l) => round2(l.earnings - l.deductions) < -0.005);
+      if (negativeLines.length > 0) {
+        const names = negativeLines
+          .map((l) => l.employee_name)
+          .slice(0, 3)
+          .join("، ");
+        throw new BusinessRuleError(
+          `لا يمكن اعتماد تشغيلة رواتب تحتوي على صافي سالب (الاستقطاعات تتجاوز الاستحقاق) للموظفين: ${names} — يجب تصحيح الاستقطاعات أو تحويل الفائض إلى سلفة موظف (1232).`,
+        );
+      }
+
       const [settings] = await Promise.all([this.hrSettings(tx)]);
       const { rows } = await tx.query<{ allow_owner_self_approval: boolean }>(
         "SELECT allow_owner_self_approval FROM public.hr_settings WHERE id = 1",
