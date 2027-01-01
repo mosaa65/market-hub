@@ -157,6 +157,7 @@ export class AccountingService {
             credit: c,
             originalDebit: l.original_debit != null ? originalDebit : null,
             originalCredit: l.original_credit != null ? originalCredit : null,
+            revaluationAdjustment: Boolean(l.reval_currency_code?.trim()),
           }),
         );
       }
@@ -577,6 +578,11 @@ export function checkLineCurrencyConsistency(l: {
   credit: number;
   originalDebit: number | null;
   originalCredit: number | null;
+  /**
+   * سطر تسوية إعادة تقييم (reval_currency_code مملوء): يعدّل القيمة الأساسية فقط
+   * بمبلغ أصلي صفر عمداً، فلا ينطبق عليه شرط «الأصلي × السعر = الأساسي».
+   */
+  revaluationAdjustment?: boolean;
 }): LineCurrencyViolation[] {
   const out: LineCurrencyViolation[] = [];
   const base = l.debit > 0 ? l.debit : l.credit;
@@ -616,7 +622,7 @@ export function checkLineCurrencyConsistency(l: {
       (l.debit > 0 && (l.originalCredit ?? 0) > 0) || (l.credit > 0 && (l.originalDebit ?? 0) > 0);
     if (wrongSide) {
       push("original_side_mismatch", "المبلغ الأصلي على جانب مختلف عن المبلغ الأساسي");
-    } else if (providedOriginal != null) {
+    } else if (providedOriginal != null && !(l.revaluationAdjustment && providedOriginal === 0)) {
       const expected = providedOriginal * l.lineRate;
       const tolerance = 0.005 * l.lineRate + 0.01;
       if (Math.abs(expected - base) > tolerance) {
