@@ -689,7 +689,9 @@ function MillingIntakePage() {
     let kg = 0;
     let items = 0;
     for (const value of balanceByItem.values()) {
-      if (value.bags <= 0 && value.kg <= 0) continue;
+      // لا نخفي الرصيد السالب؛ فهو عجز حقيقي يجب أن يظهر في فورم الاستلام
+      // حتى يعرف المستخدم أن الاستلام التالي سيغطيه فورياً.
+      if (Math.abs(value.bags) <= 0.0005 && Math.abs(value.kg) <= 0.0005) continue;
       bags += value.bags;
       kg += value.kg;
       items += 1;

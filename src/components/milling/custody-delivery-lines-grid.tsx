@@ -283,11 +283,11 @@ export function CustodyDeliveryLinesGrid({
                 : "text-foreground",
           )}
         >
-          {fmtGrainQty(rem.kg)}{" "}
-          <span className="text-[10px] font-semibold text-muted-foreground">كجم</span>
+          {fmtGrainQty(rem.bags)}{" "}
+          <span className="text-[10px] font-semibold text-muted-foreground">كيس</span>
         </span>
         <span className="block text-[10px] text-muted-foreground">
-          {settled ? copy.settled : `${fmtGrainQty(rem.bags)} كيس`}
+          {settled ? copy.settled : `${fmtGrainQty(rem.kg)} كجم`}
         </span>
       </>
     );
@@ -366,11 +366,11 @@ export function CustodyDeliveryLinesGrid({
 
                     <td className="px-2 py-2.5 text-center align-middle">
                       <span className="block font-mono text-[13px] font-bold tabular-nums text-foreground">
-                        {fmtGrainQty(line.available?.kg ?? 0)}{" "}
-                        <span className="text-[10px] font-semibold text-muted-foreground">كجم</span>
+                        {fmtGrainQty(line.available?.bags ?? 0)}{" "}
+                        <span className="text-[10px] font-semibold text-muted-foreground">كيس</span>
                       </span>
                       <span className="block text-[10px] text-muted-foreground">
-                        {fmtGrainQty(line.available?.bags ?? 0)} كيس
+                        {fmtGrainQty(line.available?.kg ?? 0)} كجم
                       </span>
                     </td>
 

@@ -137,7 +137,12 @@ export function CustodyGrainFinder({
       )}
       renderMeta={(product) => {
         const balance = balances?.get(product.id);
-        const hasBalance = Boolean(balance && (balance.bags > 0 || balance.kg > 0));
+        const hasBalance = Boolean(
+          balance && (Math.abs(balance.bags) > 0.0005 || Math.abs(balance.kg) > 0.0005),
+        );
+        const negativeBalance = Boolean(
+          balance && (balance.bags < -0.0005 || balance.kg < -0.0005),
+        );
         const inDoc = addedIds?.has(product.id);
         return (
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-muted-foreground">
@@ -150,17 +155,35 @@ export function CustodyGrainFinder({
               hasBalance ? (
                 <span>
                   رصيد العميل:{" "}
-                  <strong className="font-mono font-semibold text-foreground/85">
+                  <strong
+                    className={cn(
+                      "font-mono font-semibold",
+                      negativeBalance ? "text-rose-600 dark:text-rose-400" : "text-foreground/85",
+                    )}
+                  >
                     {fmtGrainQty(balance!.bags)}
                   </strong>{" "}
                   كيس ·{" "}
-                  <strong className="font-mono font-semibold text-foreground/85">
+                  <strong
+                    className={cn(
+                      "font-mono font-semibold",
+                      negativeBalance ? "text-rose-600 dark:text-rose-400" : "text-foreground/85",
+                    )}
+                  >
                     {fmtGrainQty(balance!.kg)}
                   </strong>{" "}
                   كجم
                 </span>
               ) : (
-                <span className="text-muted-foreground/80">لا رصيد سابق للعميل</span>
+                <span
+                  className={
+                    negativeBalance
+                      ? "font-semibold text-rose-600 dark:text-rose-400"
+                      : "text-muted-foreground/80"
+                  }
+                >
+                  {negativeBalance ? "الرصيد الحالي سالب" : "لا رصيد سابق للعميل"}
+                </span>
               )
             ) : null}
             {inDoc && (
