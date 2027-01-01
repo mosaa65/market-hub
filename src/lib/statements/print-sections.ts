@@ -127,26 +127,33 @@ export function statementKpis(
   lang: LuxuryLang,
 ): LuxuryKpi[] {
   const ar = lang === "ar";
+  const isCash = result.entityType === "cash";
+  const isNegCashClosing = isCash && Number(result.closingBalance ?? 0) < -0.004;
   return [
     {
       label: ar ? "الرصيد الافتتاحي" : "Opening balance",
       html: moneyHtml(fmtAmount(result.openingBalance), currencySymbol),
     },
     {
-      label: ar ? "إجمالي المدين" : "Total debit",
+      label: isCash ? (ar ? "إجمالي الوارد (مدين)" : "Total inflow (debit)") : ar ? "إجمالي المدين" : "Total debit",
       html: moneyHtml(fmtAmount(result.totalDebit), currencySymbol),
-      tone: "neg",
+      tone: isCash ? "pos" : "neg",
     },
     {
-      label: ar ? "إجمالي الدائن" : "Total credit",
+      label: isCash ? (ar ? "إجمالي الصادر (دائن)" : "Total outflow (credit)") : ar ? "إجمالي الدائن" : "Total credit",
       html: moneyHtml(fmtAmount(result.totalCredit), currencySymbol),
-      tone: "pos",
+      tone: isCash ? "neg" : "pos",
     },
     {
       label: ar ? "الرصيد الختامي" : "Closing balance",
       html: moneyHtml(fmtAmount(result.closingBalance), currencySymbol),
-      hint: directionLabel(result.direction, result.entityType, lang),
-      tone: "ink",
+      hint: directionLabel(
+        result.direction,
+        result.entityType,
+        lang,
+        result.entity?.treasuryKind,
+      ),
+      tone: isNegCashClosing ? "warn" : "ink",
     },
   ];
 }
@@ -255,10 +262,19 @@ export function printableColumns(
   });
 }
 
-function cellClass(key: string): string | undefined {
-  if (key === "debit") return "debit";
-  if (key === "credit") return "credit";
-  if (key === "balance") return "strong";
+function cellClass(
+  key: string,
+  entityType: StatementResult["entityType"],
+  runningBalance?: number,
+): string | undefined {
+  const isCash = entityType === "cash";
+  if (key === "debit") return isCash ? "inflow" : "debit";
+  if (key === "credit") return isCash ? "outflow" : "credit";
+  if (key === "balance") {
+    return isCash && typeof runningBalance === "number" && runningBalance < -0.004
+      ? "strong warn-bal"
+      : "strong";
+  }
   if (key === "index") return "idx";
   return undefined;
 }
@@ -271,13 +287,21 @@ export function renderTransactionsTable(
   columns: StatementColumn[] = printableColumns(result, layout, lang),
 ): string {
   const ar = lang === "ar";
-  const head = columns.map((c) => luxuryHeadCell(c.label, lang, c.align)).join("");
-  const cell = (c: StatementColumn, text: string, extra?: string) =>
+  const isCash = result.entityType === "cash";
+  const head = columns
+    .map((c) => {
+      let label = c.label;
+      if (isCash && c.key === "debit") label = ar ? "الوارد (مدين)" : "Inflow (debit)";
+      else if (isCash && c.key === "credit") label = ar ? "الصادر (دائن)" : "Outflow (credit)";
+      return luxuryHeadCell(label, lang, c.align);
+    })
+    .join("");
+  const cell = (c: StatementColumn, text: string, extra?: string, balanceVal?: number) =>
     luxuryCell(text, {
       lang,
       align: c.align,
       numeric: NUMERIC_KEYS.has(c.key) ? !isEmptyText(text) : undefined,
-      className: [cellClass(c.key), extra].filter(Boolean).join(" ") || undefined,
+      className: [cellClass(c.key, result.entityType, balanceVal), extra].filter(Boolean).join(" ") || undefined,
     });
 
   const openingRow =
@@ -306,7 +330,7 @@ export function renderTransactionsTable(
             return `<td style="text-align:${ar ? "right" : "left"}">${bidiText(text, lang)}<span class="lx-badge">${
               ar ? "معلوماتي" : "info"
             }</span></td>`;
-          return cell(c, text);
+          return cell(c, text, undefined, row.runningBalance);
         })
         .join("")}</tr>`;
     })

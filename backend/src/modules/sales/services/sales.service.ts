@@ -376,8 +376,8 @@ export class SalesService {
         customerId: input.customerId ?? null,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -512,7 +512,11 @@ export class SalesService {
             amount: split.amount,
             currencyCode: split.currencyCode ?? null,
             exchangeRate: split.exchangeRate ?? 1,
-            originalAmount: split.originalAmount ?? split.amount,
+            originalAmount:
+              split.originalAmount ??
+              (split.exchangeRate && split.exchangeRate > 0 && split.exchangeRate !== 1
+                ? round2(split.amount / split.exchangeRate)
+                : split.amount),
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
@@ -1508,8 +1512,8 @@ export class SalesService {
         customerId: input.customerId ?? null,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -1633,7 +1637,11 @@ export class SalesService {
             amount: split.amount,
             currencyCode: split.currencyCode ?? null,
             exchangeRate: split.exchangeRate ?? 1,
-            originalAmount: split.originalAmount ?? split.amount,
+            originalAmount:
+              split.originalAmount ??
+              (split.exchangeRate && split.exchangeRate > 0 && split.exchangeRate !== 1
+                ? round2(split.amount / split.exchangeRate)
+                : split.amount),
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
