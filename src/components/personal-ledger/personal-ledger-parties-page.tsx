@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import {
   CreditCard,
   DollarSign,
-  Edit3,
   Eye,
   HandCoins,
   Pencil,
@@ -25,9 +25,9 @@ import {
   type PersonalVoucherDialogType,
 } from "./personal-ledger-voucher-dialog";
 import { PersonalPartyFormDialog } from "./personal-party-form-dialog";
+import { PersonalPartyDetailsSheet } from "./personal-party-details-sheet";
 import { Button } from "@/components/ui/button";
 import { RecordsView } from "@/components/ui/records-view";
-import { StatusBadge } from "@/components/ui/status-badge";
 import {
   TableToolbar,
   VortexMetricCard,
@@ -35,13 +35,6 @@ import {
   type FilterValues,
   type SortOption,
 } from "@/components/vortex-ui";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import {
   usePersonalLedgerParties,
@@ -54,8 +47,6 @@ import {
   personalBalanceFor,
   personalLastMovementDate,
   personalMoney,
-  personalMovementLabel,
-  personalVoucherTypeLabel,
 } from "./personal-ledger-utils";
 import type { PersonalLedgerParty } from "@/lib/personal-ledger/types";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
@@ -66,6 +57,7 @@ type FilterType = "all" | "debt" | "credit" | "active";
 export function PersonalLedgerPartiesPage() {
   const { lang } = useI18n();
   const ar = lang === "ar";
+  const navigate = useNavigate();
   const partiesQuery = usePersonalLedgerParties();
   const parties = useMemo(() => partiesQuery.data ?? [], [partiesQuery.data]);
   const { activeCurrencies, baseCurrency } = useCurrencies();
@@ -444,6 +436,10 @@ export function PersonalLedgerPartiesPage() {
   function openEdit(party: PersonalLedgerParty) {
     setEditing(party);
     setFormOpen(true);
+  }
+
+  function openProfile(party: PersonalLedgerParty) {
+    void navigate({ to: "/personal-ledger/parties/$partyId", params: { partyId: party.id } });
   }
 
   return (
@@ -873,18 +869,23 @@ export function PersonalLedgerPartiesPage() {
         }}
       />
 
-      <PartyStatementSheet
+      <PersonalPartyDetailsSheet
+        open={Boolean(selected)}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null);
+        }}
         party={selected}
-        ar={ar}
         currencyCode={currencyCode}
         vouchers={statementQuery.data ?? []}
         loading={statementQuery.isFetching}
-        onClose={() => setSelected(null)}
         onEdit={() => {
           if (selected) openEdit(selected);
         }}
         onVoucher={(type) => {
           if (selected) openVoucher(type, selected);
+        }}
+        onViewProfile={() => {
+          if (selected) openProfile(selected);
         }}
       />
 
@@ -959,142 +960,3 @@ function PartyActions({
   );
 }
 
-function PartyStatementSheet({
-  party,
-  ar,
-  currencyCode,
-  vouchers,
-  loading,
-  onClose,
-  onEdit,
-  onVoucher,
-}: {
-  party: PersonalLedgerParty | null;
-  ar: boolean;
-  currencyCode: string;
-  vouchers: Array<{
-    id: string;
-    voucher_number: string;
-    voucher_type: "RECEIPT" | "PAYMENT" | "OPENING";
-    relation_type: any;
-    voucher_date: string;
-    amount: number;
-    currency_code: string;
-    description: string;
-    status: string;
-  }>;
-  loading: boolean;
-  onClose: () => void;
-  onEdit: () => void;
-  onVoucher: (type: PersonalVoucherDialogType) => void;
-}) {
-  const balance = personalBalanceFor(party, currencyCode);
-  const filtered = vouchers.filter((voucher) => voucher.currency_code === currencyCode);
-  return (
-    <Sheet
-      open={Boolean(party)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <SheetContent side={ar ? "left" : "right"} className="w-full overflow-y-auto sm:max-w-xl">
-        {party ? (
-          <>
-            <SheetHeader>
-              <SheetTitle>{party.name}</SheetTitle>
-              <SheetDescription>
-                {party.phone ? toSystemDigits(party.phone) : ar ? "كشف حساب" : "Statement"}
-              </SheetDescription>
-            </SheetHeader>
-            <div className="mt-5 flex gap-2">
-              <div className="flex-1 rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] p-3">
-                <span className="text-[11px] text-muted-foreground">
-                  {ar ? "لك عنده" : "Owes you"}
-                </span>
-                <b className="mt-1 block font-mono text-sm text-amber-600 dark:text-amber-400">
-                  {personalMoney(balance.receivable, currencyCode)}
-                </b>
-              </div>
-              <div className="flex-1 rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.04] p-3">
-                <span className="text-[11px] text-muted-foreground">
-                  {ar ? "له عندك" : "You owe"}
-                </span>
-                <b className="mt-1 block font-mono text-sm text-emerald-600 dark:text-emerald-400">
-                  {personalMoney(balance.payable, currencyCode)}
-                </b>
-              </div>
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <h3 className="text-sm font-bold">
-                {ar ? "الحركات" : "Movements"} · {currencyCode}
-              </h3>
-              <Button variant="outline" size="sm" onClick={onEdit}>
-                <Edit3 className="me-1 size-3.5" />
-                {ar ? "تعديل" : "Edit"}
-              </Button>
-            </div>
-            {party.is_active ? (
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <Button size="sm" className="gap-1.5" onClick={() => onVoucher("RECEIPT")}>
-                  <Receipt className="size-3.5" />
-                  {ar ? "سند قبض" : "Receipt"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="gap-1.5 border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
-                  onClick={() => onVoucher("PAYMENT")}
-                >
-                  <HandCoins className="size-3.5" />
-                  {ar ? "سند صرف" : "Payment"}
-                </Button>
-              </div>
-            ) : null}
-            <div className="mt-3 space-y-2">
-              {loading ? (
-                <div className="rounded-xl border border-border p-4 text-center text-xs text-muted-foreground">
-                  {ar ? "جارٍ تحميل الكشف…" : "Loading statement…"}
-                </div>
-              ) : filtered.length ? (
-                filtered.map((voucher) => (
-                  <div key={voucher.id} className="rounded-xl border border-border/70 p-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-bold">
-                          {personalVoucherTypeLabel(voucher.voucher_type, ar)} ·{" "}
-                          {voucher.voucher_number}
-                        </div>
-                        <div className="mt-1 text-[11px] text-muted-foreground">
-                          {voucher.voucher_date} · {personalMovementLabel(voucher, ar)}
-                        </div>
-                        {voucher.description ? (
-                          <div className="mt-1 text-[11px] text-muted-foreground">
-                            {voucher.description}
-                          </div>
-                        ) : null}
-                      </div>
-                      <div
-                        className={`shrink-0 font-mono text-xs font-bold ${voucher.status === "REVERSED" ? "text-muted-foreground line-through" : voucher.voucher_type === "RECEIPT" ? "text-emerald-600" : voucher.voucher_type === "PAYMENT" ? "text-rose-600" : "text-foreground"}`}
-                      >
-                        {voucher.voucher_type === "RECEIPT"
-                          ? "+ "
-                          : voucher.voucher_type === "PAYMENT"
-                            ? "− "
-                            : ""}
-                        {personalMoney(voucher.amount, voucher.currency_code)}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-                  {ar ? "لا توجد حركات بهذه العملة." : "No movements in this currency."}
-                </div>
-              )}
-            </div>
-          </>
-        ) : null}
-      </SheetContent>
-    </Sheet>
-  );
-}
