@@ -412,7 +412,7 @@ export function StockSettlementForm({
             className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible p-1 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
           >
             {/* ───────────── عمود المستند والبنود */}
-            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
+            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0 lg:pb-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
                 {/* أدوات المستودع المدمجة بدون ترويسة زائدة */}
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-b border-border/60 px-3 py-1.5">

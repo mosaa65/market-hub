@@ -2211,7 +2211,7 @@ export function PurchaseInvoiceComposer({
             className="flex flex-col flex-1 min-h-0 overflow-visible gap-3 p-1 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
           >
             {/* عمود المستند: ترويسة (بحث الصنف + المستودع) ثم البنود ثم التكاليف — واجهة واحدة */}
-            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
+            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0 lg:pb-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
                 {/* ترويسة المستند: بحث الصنف (المستودع انتقل بجانب التاريخ في لوحة الملخص) */}
                 <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:p-3">

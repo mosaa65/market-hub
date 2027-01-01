@@ -2118,6 +2118,7 @@ const ar: Dict = {
   "hr.payslips.total_net": "إجمالي الصافي",
   "hr.payslips.print": "طباعة الكشف",
   "hr.payslips.print_all": "طباعة كل الكشوف",
+  "hr.payslips.new_run": "إنشاء تشغيلة",
   "hr.payslips.empty": "لا توجد كشوف رواتب لهذه التشغيلة",
   "hr.payslips.empty_hint": "احسب التشغيلة أولاً لتوليد كشوف الموظفين.",
   "hr.payslips.no_runs": "لا توجد تشغيلات رواتب",

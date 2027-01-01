@@ -12,8 +12,13 @@ import { HrAuthService } from "./hr-auth.service";
 import { PayrollAccountingRepository } from "../infrastructure/payroll-accounting.repository";
 import { PaymentsRepository } from "../infrastructure/payments.repository";
 import { PayrollRepository } from "../infrastructure/payroll.repository";
-import { buildPaymentJournalLines, round2 } from "../domain/payroll.posting";
+import {
+  buildPaymentJournalLines,
+  convertAccrualLinesToBase,
+  round2,
+} from "../domain/payroll.posting";
 import { PayRunDto } from "../dto/payments.dto";
+import { readBaseCurrency } from "../../../common/money/money";
 
 /**
  * دفعات الرواتب — P-02 (المرحلة 7).
@@ -135,21 +140,43 @@ export class PaymentsService {
         throw new BusinessRuleError("قيد دفع الرواتب غير متوازن");
       }
 
+      // H-6: دفع الرواتب بعملة التشغيلة المجمّدة وسعرها إلى العملة الأسـاسية.
+      // مقادير الدفع (allocations) بعملة التشغيلة؛ القيد بالأساسي والأصل بعملة التشغيلة.
+      const baseCurrency = await readBaseCurrency(tx);
+      const runCurrency =
+        (run.currency_code ?? run.currency ?? "").trim().toUpperCase() || baseCurrency;
+      const runIsForeign = runCurrency !== baseCurrency;
+      const rawRate = Number(run.exchange_rate ?? 1);
+      const runRate = runIsForeign ? rawRate : 1;
+      if (runIsForeign && !(runRate > 0 && Number.isFinite(runRate))) {
+        throw new BusinessRuleError(
+          `عملة تشغيلة الرواتب ${runCurrency} بلا سعر صرف صالح — أعِد ترحيل التشغيلة أو صحح السعر`,
+        );
+      }
+      const converted = convertAccrualLinesToBase(built.lines, runRate);
+      const journalLines = converted.lines.map((l, i) => ({
+        account_code: l.account_code,
+        debit: l.debit,
+        credit: l.credit,
+        memo: l.memo,
+        partner_type: l.partner_type,
+        partner_id: l.partner_id,
+        cost_center_id: l.cost_center_id,
+        currency_code: runCurrency,
+        exchange_rate: runRate,
+        original_debit: built.lines[i]?.debit ?? 0,
+        original_credit: built.lines[i]?.credit ?? 0,
+      }));
+
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: `دفع رواتب ${run.run_number ?? ""} — ${paymentNumber}`.trim(),
         entryDate: paymentDate,
         sourceType: "hr_payroll_payment",
         sourceId: null,
         isSystem: true,
-        lines: built.lines.map((l) => ({
-          account_code: l.account_code,
-          debit: l.debit,
-          credit: l.credit,
-          memo: l.memo,
-          partner_type: l.partner_type,
-          partner_id: l.partner_id,
-          cost_center_id: l.cost_center_id,
-        })),
+        currencyCode: runCurrency,
+        exchangeRate: runRate,
+        lines: journalLines,
       });
 
       const paymentIds: string[] = [];
@@ -172,6 +199,11 @@ export class PaymentsService {
           journal_entry_id: entryId,
           idempotency_key: input.idempotency_key ?? null,
           notes: input.notes ?? null,
+          // H-6: الدفعة بعملة التشغيلة وسعرها المجمّد (amount بعملة التشغيلة كسطور الرواتب).
+          currency_code: runCurrency,
+          exchange_rate: runRate,
+          original_amount: alloc.amount,
+          base_currency_code: baseCurrency,
         });
         paymentIds.push(id);
       }

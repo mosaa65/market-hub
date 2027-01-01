@@ -108,7 +108,7 @@ function useHrPayrollLineComponents(lineId: string | null) {
   });
 }
 
-function useHrPayrollRunActions() {
+export function useHrPayrollRunActions() {
   const qc = useQueryClient();
   const invalidate = (id?: string) => {
     void qc.invalidateQueries({ queryKey: [...hrKeys.all, "payroll-runs"] });

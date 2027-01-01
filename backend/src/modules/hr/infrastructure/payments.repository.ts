@@ -100,14 +100,20 @@ export class PaymentsRepository {
       journal_entry_id: string;
       idempotency_key: string | null;
       notes: string | null;
+      /** H-6: عملة الدفعة وسعرها المجمّد والمبلغ الأصلي (amount بعملة التشغيلة). */
+      currency_code?: string | null;
+      exchange_rate?: number | null;
+      original_amount?: number | null;
+      base_currency_code?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.hr_payroll_payments
          (payment_number, run_id, employee_id, amount, payment_method, payment_date,
           cashbox_id, bank_account_id, payment_method_id, reference, journal_entry_id,
-          idempotency_key, notes, created_by)
-       VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6::date, $7::uuid, $8::uuid, $9, $10, $11::uuid, $12, $13, $14::uuid)
+          idempotency_key, notes, created_by, currency_code, exchange_rate, original_amount, base_currency_code)
+       VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6::date, $7::uuid, $8::uuid, $9, $10, $11::uuid, $12, $13, $14::uuid,
+               $15::char(3), $16::numeric, $17::numeric, $18::char(3))
        RETURNING id`,
       [
         input.payment_number,
@@ -124,6 +130,10 @@ export class PaymentsRepository {
         input.idempotency_key,
         input.notes,
         userId,
+        input.currency_code ?? null,
+        input.exchange_rate ?? 1,
+        input.original_amount ?? input.amount,
+        input.base_currency_code ?? null,
       ],
     );
     return rows[0].id;

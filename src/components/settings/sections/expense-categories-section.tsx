@@ -31,6 +31,8 @@ import type { DataTableColumn } from "@/components/ui/data-table";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useExpenseLookups } from "@/hooks/use-expenses";
 import { CategoryAvatar } from "@/components/expenses/expense-category-picker";
+import { AccountPicker, type AccountOption } from "@/components/ledger/account-picker";
+import { VoucherFormActions } from "@/components/vouchers/voucher-display";
 import {
   deleteExpenseCategoryFn,
   expenseCategoriesFn,
@@ -433,6 +435,35 @@ export function ExpenseCategoriesSection({
     return filtered.length > 0 ? filtered : list;
   }, [accounts.data, form.id, scopeFilter]);
 
+  const dialogAccountOptions = useMemo<AccountOption[]>(
+    () =>
+      dialogAccounts.map((acc) => ({
+        id: acc.id,
+        code: acc.code,
+        name_ar: acc.name_ar || acc.code,
+        is_postable: true,
+      })),
+    [dialogAccounts],
+  );
+
+  const selectedAccountCode = useMemo(
+    () => (accounts.data ?? []).find((a) => a.id === form.account_id)?.code ?? "",
+    [accounts.data, form.account_id],
+  );
+
+  const handleAccountCodeChange = (code: string) => {
+    const matched = (accounts.data ?? []).find((a) => a.code === code);
+    setForm((prev) => ({ ...prev, account_id: matched?.id ?? "" }));
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (save.isPending || (!form.name.trim() && !form.name_ar.trim()) || !form.account_id) return;
+    save.mutate(form);
+  };
+
+  const previewLabel = (isAr ? form.name_ar || form.name : form.name || form.name_ar).trim();
+
   const accountChip = (r: Row) =>
     r.account ? (
       <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-lg border border-primary/20 bg-primary/5 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
@@ -785,13 +816,13 @@ export function ExpenseCategoriesSection({
         }}
       />
 
-      {/* حوار إضافة/تعديل بند المصروف */}
+      {/* حوار إضافة/تعديل بند المصروف — بنفس أناقة وتوحيد سندات القبض والصرف */}
       <VortexDrawerDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         size="md"
         icon={<Tags className="size-5" />}
-        eyebrow={isAr ? "بند مصروف" : "Expense item"}
+        eyebrow={isAr ? "دليل بنود المصروفات" : "Expense items guide"}
         title={
           form.id
             ? isAr
@@ -803,97 +834,118 @@ export function ExpenseCategoriesSection({
         }
         subtitle={
           isAr
-            ? "حدد الاسم والحساب المحاسبي الذي تُرحّل إليه القيود تلقائيًا."
-            : "Choose the name and the ledger account its journals post to."
-        }
-        footer={
-          <div className="flex w-full items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setDialogOpen(false)}
-              disabled={save.isPending}
-            >
-              {isAr ? "إلغاء" : "Cancel"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={
-                save.isPending || (!form.name.trim() && !form.name_ar.trim()) || !form.account_id
-              }
-              loading={save.isPending}
-              onClick={() => save.mutate(form)}
-              className="rounded-xl font-bold"
-            >
-              <Check className="me-1 size-3.5" />
-              {isAr ? "حفظ البند" : "Save item"}
-            </Button>
-          </div>
+            ? "حدد اسم البند واربطه بالحساب المحاسبي في دليل الحسابات."
+            : "Set the item name and link it to its chart account."
         }
       >
-        <div className="space-y-3.5">
-          <div className="space-y-1">
-            <Label htmlFor="cat-name-ar" className="text-xs font-bold">
-              {isAr ? "اسم البند بالعربية *" : "Arabic name *"}
-            </Label>
-            <Input
-              id="cat-name-ar"
-              value={form.name_ar}
-              onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
-              placeholder={isAr ? "مثال: فاتورة كهرباء ومياه" : "e.g. Electricity and water bill"}
+        <form
+          data-form-nav-scope
+          onSubmit={handleFormSubmit}
+          dir={isAr ? "rtl" : "ltr"}
+          className="space-y-4"
+        >
+          {/* معاينة حية لأيقونة ولون البند */}
+          <div className="flex items-center gap-3 rounded-2xl border border-border/70 bg-muted/30 px-3.5 py-2.5">
+            <CategoryAvatar
+              name={previewLabel || (isAr ? "م" : "E")}
+              category={{
+                name: form.name,
+                name_ar: form.name_ar,
+                account_code: selectedAccountCode || null,
+              }}
+              className="size-10 shrink-0"
             />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-foreground">
+                {previewLabel || (isAr ? "اسم بند المصروف سيظهر هنا" : "Expense item name preview")}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {selectedAccountCode
+                  ? `${isAr ? "الحساب" : "Account"}: ${selectedAccountCode}`
+                  : isAr
+                    ? "اختر الحساب المحاسبي أدناه للربط"
+                    : "Choose a ledger account below"}
+              </p>
+            </div>
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="cat-name-en" className="text-xs font-bold">
-              {isAr ? "اسم إضافي (اختياري)" : "Secondary name (optional)"}
-            </Label>
-            <Input
-              id="cat-name-en"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder={isAr ? "اسم بالإنجليزية أو مختصر" : "English name"}
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="cat-name-ar" className="text-xs font-bold text-foreground">
+                {isAr ? "اسم البند بالعربية *" : "Arabic name *"}
+              </Label>
+              <Input
+                id="cat-name-ar"
+                data-form-nav
+                value={form.name_ar}
+                onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
+                placeholder={isAr ? "مثال: فاتورة كهرباء ومياه" : "e.g. Electricity and water"}
+                className="h-10 rounded-xl border-border bg-card px-3 text-xs font-medium"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cat-name-en" className="text-xs font-bold text-foreground">
+                {isAr ? "اسم إضافي (اختياري)" : "Secondary name (optional)"}
+              </Label>
+              <Input
+                id="cat-name-en"
+                data-form-nav
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder={isAr ? "اسم بالإنجليزية أو مختصر" : "English or short name"}
+                className="h-10 rounded-xl border-border bg-card px-3 text-xs font-medium"
+              />
+            </div>
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="cat-account" className="text-xs font-bold">
+          <div className="space-y-1.5">
+            <Label className="block text-xs font-bold text-foreground">
               {isAr ? "الحساب المحاسبي في الدليل (فئة 5xxx) *" : "Chart account (5xxx) *"}
             </Label>
-            <select
-              id="cat-account"
-              value={form.account_id}
-              onChange={(e) => setForm({ ...form, account_id: e.target.value })}
-              className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
-              {dialogAccounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.code} · {acc.name_ar || acc.code}
-                </option>
-              ))}
-            </select>
+            <AccountPicker
+              accounts={dialogAccountOptions}
+              value={selectedAccountCode}
+              onChange={handleAccountCodeChange}
+              lang={lang}
+              sortScope="expense-category-form"
+              className="w-full"
+            />
             <p className="text-[10px] leading-relaxed text-muted-foreground">
               {isAr
                 ? "يُربط البند بحساب مصروف نشط إلزاميًا. تغيير الحساب لا يُعيد ترحيل القيود السابقة (تبقى على الحساب القديم)، لكن المصروفات الجديدة تُرحّل على الحساب الجديد."
-                : "An active expense account is required. Changing it does not re-post past journals (they stay on the old account); new expenses post to the new one."}
+                : "An active expense account is required. Changing it does not re-post past journals; new expenses post to the new account."}
             </p>
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="cat-notes" className="text-xs font-bold">
-              {isAr ? "ملاحظة الاستخدام" : "Usage notes"}
+          <div className="space-y-1.5">
+            <Label htmlFor="cat-notes" className="text-xs font-bold text-foreground">
+              {isAr ? "ملاحظات الاستخدام (اختياري)" : "Usage notes (optional)"}
             </Label>
-            <Input
+            <input
               id="cat-notes"
+              type="text"
+              data-form-nav
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder={isAr ? "ملاحظات إضافية اختيارية" : "Optional notes"}
+              placeholder={isAr ? "وصف مختصر يظهر كتلميح عند تسجيل المصروف…" : "Optional notes…"}
+              className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
             />
           </div>
-        </div>
+
+          <VoucherFormActions
+            onCancel={() => setDialogOpen(false)}
+            cancelLabel={isAr ? "إلغاء" : "Cancel"}
+            submitLabel={
+              form.id ? (isAr ? "حفظ التعديلات" : "Save changes") : isAr ? "حفظ البند" : "Save item"
+            }
+            submittingLabel={isAr ? "جارٍ الحفظ…" : "Saving…"}
+            isSubmitting={save.isPending}
+            disabled={(!form.name.trim() && !form.name_ar.trim()) || !form.account_id}
+            tone="in"
+            submitIcon={<Check className="size-4 shrink-0" aria-hidden />}
+          />
+        </form>
       </VortexDrawerDialog>
     </div>
   );
