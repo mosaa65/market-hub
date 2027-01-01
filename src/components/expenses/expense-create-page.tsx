@@ -170,10 +170,10 @@ export function ExpenseCreatePage({
   }, [scopeRef]);
 
   useEffect(() => {
+    const first = lines[0];
+    if (!first) return;
     const handle = setTimeout(() => {
-      const first = lines[0];
-      if (first) setFocusRequest({ key: first.key, field: "price", nonce: Date.now() });
-      else focusFinder();
+      setFocusRequest({ key: first.key, field: "price", nonce: Date.now() });
     }, 150);
     return () => clearTimeout(handle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -535,6 +535,8 @@ export function ExpenseCreatePage({
                 <ExpenseLinesGrid
                   lines={lines}
                   categoriesById={categoriesById}
+                  quickCategories={availableCategories.slice(0, 10)}
+                  onQuickPick={addCategory}
                   isRtl={ar}
                   currencyCode={docCurrency}
                   showErrors={showErrors}
@@ -542,6 +544,7 @@ export function ExpenseCreatePage({
                   onUpdate={updateLine}
                   onRemove={removeLine}
                   onAppend={focusFinder}
+                  onExitForward={focusPayment}
                   onRequestAdd={focusFinder}
                   loading={lookups.isLoading}
                 />

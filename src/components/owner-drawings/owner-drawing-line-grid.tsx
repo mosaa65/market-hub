@@ -171,8 +171,8 @@ export function OwnerDrawingLineGrid({
               <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
                 <th className="w-10 px-2 py-2.5 text-center">م</th>
                 <th className="w-[34%] px-3 py-2.5 text-start">{isRtl ? "الغرض" : "Purpose"}</th>
-                <th className="px-3 py-2.5 text-start">{isRtl ? "البيان" : "Description"}</th>
                 <th className="w-40 px-3 py-2.5 text-center">{isRtl ? "المبلغ" : "Amount"}</th>
+                <th className="px-3 py-2.5 text-start">{isRtl ? "البيان" : "Description"}</th>
                 <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
               </tr>
             </thead>
@@ -206,23 +206,6 @@ export function OwnerDrawingLineGrid({
                   </div>
                 </td>
                 <td className="px-3 py-2.5 align-middle">
-                  <input
-                    data-drawing-cell="description"
-                    value={description}
-                    onChange={(e) => onDescriptionChange(e.target.value)}
-                    onKeyDown={handleDescriptionKeyDown}
-                    placeholder={autoHint}
-                    aria-label={isRtl ? "بيان السحب" : "Drawing description"}
-                    aria-invalid={missingDesc || undefined}
-                    className={cn(
-                      "h-9 w-full min-w-0 rounded-lg border bg-surface px-2.5 text-xs text-foreground outline-none transition placeholder:text-muted-foreground/60",
-                      missingDesc
-                        ? "border-rose-500/60 bg-rose-500/[0.05] ring-2 ring-rose-500/15"
-                        : "border-border/70 hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15",
-                    )}
-                  />
-                </td>
-                <td className="px-3 py-2.5 align-middle">
                   <AmountInput
                     data-drawing-cell="amount"
                     min={0}
@@ -240,6 +223,23 @@ export function OwnerDrawingLineGrid({
                     containerClassName="min-w-0 [&_input]:h-9 [&_input]:text-center"
                     aria-label={isRtl ? "مبلغ السحب" : "Drawing amount"}
                     aria-invalid={missingAmount || undefined}
+                  />
+                </td>
+                <td className="px-3 py-2.5 align-middle">
+                  <input
+                    data-drawing-cell="description"
+                    value={description}
+                    onChange={(e) => onDescriptionChange(e.target.value)}
+                    onKeyDown={handleDescriptionKeyDown}
+                    placeholder={autoHint}
+                    aria-label={isRtl ? "بيان السحب" : "Drawing description"}
+                    aria-invalid={missingDesc || undefined}
+                    className={cn(
+                      "h-9 w-full min-w-0 rounded-lg border bg-surface px-2.5 text-xs text-foreground outline-none transition placeholder:text-muted-foreground/60",
+                      missingDesc
+                        ? "border-rose-500/60 bg-rose-500/[0.05] ring-2 ring-rose-500/15"
+                        : "border-border/70 hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15",
+                    )}
                   />
                 </td>
                 <td className="px-2 py-2.5 text-center align-middle">
@@ -273,10 +273,10 @@ export function OwnerDrawingLineGrid({
                     </button>
                   </div>
                 </td>
-                <td />
                 <td className="px-3 py-2 text-center font-mono text-sm font-black text-foreground [unicode-bidi:isolate]">
                   {fmtAmount}
                 </td>
+                <td />
                 <td />
               </tr>
             </tfoot>
