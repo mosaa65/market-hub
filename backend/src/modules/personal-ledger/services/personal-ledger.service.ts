@@ -10,6 +10,7 @@ import {
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import {
   CreatePersonalPartyInput,
+  PersonalOpeningBalanceInput,
   CreatePersonalVoucherInput,
   ListPersonalVouchersInput,
   ReversePersonalVoucherInput,
@@ -38,6 +39,83 @@ export const PERSONAL_VOUCHER_PAYMENT_CONTEXT = {
   RECEIPT: "customer_collection",
   PAYMENT: "purchases",
 } as const;
+
+export interface PersonalOpeningBalanceLine {
+  role: "PARTY" | "CAPITAL";
+  side: "DEBIT" | "CREDIT";
+  amount: number;
+  currencyCode: string;
+  accountCode: string;
+  description: string;
+}
+
+export interface BalancedPersonalOpeningEntry {
+  relationType: "OPENING_RECEIVABLE" | "OPENING_PAYABLE";
+  amount: number;
+  currencyCode: string;
+  date: string;
+  description: string;
+  lines: [PersonalOpeningBalanceLine, PersonalOpeningBalanceLine];
+  totalDebit: number;
+  totalCredit: number;
+  difference: number;
+}
+
+/**
+ * نفس منطق موازنة القيد الافتتاحي في شاشة إنشاء قيد الرصيد الافتتاحي
+ * (مقابل حساب رأس المال الموازن)، لكنه معزول داخل الدفتر الشخصي للمالك
+ * ولا يمس دفتر الأستاذ العام أو رأس مال المنشأة (3111).
+ */
+export function buildPersonalOpeningBalanceEntry(
+  input: PersonalOpeningBalanceInput,
+): BalancedPersonalOpeningEntry {
+  const amount = Math.round((Number(input.amount) || 0) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new BusinessRuleError("مبلغ الرصيد الافتتاحي يجب أن يكون أكبر من صفر");
+  }
+  const currencyCode = String(input.currencyCode || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currencyCode)) {
+    throw new BusinessRuleError("رمز عملة الرصيد الافتتاحي غير صالح");
+  }
+  const isReceivable = input.side === "RECEIVABLE";
+  const partyLine: PersonalOpeningBalanceLine = {
+    role: "PARTY",
+    side: isReceivable ? "DEBIT" : "CREDIT",
+    amount,
+    currencyCode,
+    accountCode: isReceivable ? "PERSONAL_AR" : "PERSONAL_AP",
+    description: isReceivable ? "رصيد افتتاحي: لك عند الشخص" : "رصيد افتتاحي: للشخص عندك",
+  };
+  const capitalLine: PersonalOpeningBalanceLine = {
+    role: "CAPITAL",
+    side: isReceivable ? "CREDIT" : "DEBIT",
+    amount,
+    currencyCode,
+    accountCode: "PERSONAL_3111",
+    description: "رأس المال الموازن للرصيد الافتتاحي (الدفتر الشخصي)",
+  };
+  const totalDebit =
+    Math.round(
+      ((partyLine.side === "DEBIT" ? amount : 0) + (capitalLine.side === "DEBIT" ? amount : 0)) *
+        100,
+    ) / 100;
+  const totalCredit =
+    Math.round(
+      ((partyLine.side === "CREDIT" ? amount : 0) + (capitalLine.side === "CREDIT" ? amount : 0)) *
+        100,
+    ) / 100;
+  return {
+    relationType: isReceivable ? "OPENING_RECEIVABLE" : "OPENING_PAYABLE",
+    amount,
+    currencyCode,
+    date: input.date,
+    description: isReceivable ? "رصيد افتتاحي: له عند الطرف" : "رصيد افتتاحي: عليه للطرف",
+    lines: [partyLine, capitalLine],
+    totalDebit,
+    totalCredit,
+    difference: Math.round((totalDebit - totalCredit) * 100) / 100,
+  };
+}
 
 /** القيمة القديمة لعمود payment_method (للتوافق مع القراءات السابقة فقط). */
 export function legacyPersonalMethod(
@@ -195,32 +273,45 @@ export class PersonalLedgerService {
       const partyId = String(rows[0].id);
       let openingVoucherNumber: string | null = null;
       if (input.openingBalance && input.openingBalance.amount > 0) {
-        const side = input.openingBalance.side;
-        openingVoucherNumber = await this.nextNumber(
+        openingVoucherNumber = await this.insertOpeningVoucher(
           tx,
           session.userId,
-          "OPENING",
-          input.openingBalance.date,
-        );
-        await tx.query(
-          `INSERT INTO public.personal_ledger_vouchers
-             (owner_user_id, party_id, voucher_number, voucher_type, relation_type,
-              voucher_date, amount, currency_code, description, status)
-           VALUES ($1::uuid, $2::uuid, $3, 'OPENING', $4, $5::date, $6, $7, $8, 'POSTED')`,
-          [
-            session.userId,
-            partyId,
-            openingVoucherNumber,
-            side === "RECEIVABLE" ? "OPENING_RECEIVABLE" : "OPENING_PAYABLE",
-            input.openingBalance.date,
-            input.openingBalance.amount,
-            input.openingBalance.currencyCode,
-            side === "RECEIVABLE" ? "رصيد افتتاحي: له عند الطرف" : "رصيد افتتاحي: عليه للطرف",
-          ],
+          partyId,
+          input.openingBalance,
+          null,
         );
       }
       return { partyId, openingVoucherNumber, duplicate: false };
     });
+  }
+
+  private async insertOpeningVoucher(
+    tx: PoolClient,
+    ownerUserId: string,
+    partyId: string,
+    opening: PersonalOpeningBalanceInput,
+    requestKey: string | null,
+  ): Promise<string> {
+    const entry = buildPersonalOpeningBalanceEntry(opening);
+    const openingVoucherNumber = await this.nextNumber(tx, ownerUserId, "OPENING", entry.date);
+    await tx.query(
+      `INSERT INTO public.personal_ledger_vouchers
+         (owner_user_id, party_id, voucher_number, voucher_type, relation_type,
+          voucher_date, amount, currency_code, description, status, request_key)
+       VALUES ($1::uuid, $2::uuid, $3, 'OPENING', $4, $5::date, $6, $7, $8, 'POSTED', $9::uuid)`,
+      [
+        ownerUserId,
+        partyId,
+        openingVoucherNumber,
+        entry.relationType,
+        entry.date,
+        entry.amount,
+        entry.currencyCode,
+        entry.description,
+        requestKey,
+      ],
+    );
+    return openingVoucherNumber;
   }
 
   async updateParty(session: ServerSession, input: UpdatePersonalPartyInput) {
@@ -241,7 +332,107 @@ export class PersonalLedgerService {
         ],
       );
       if (!rows[0]) throw new NotFoundError("personal_ledger_party", input.partyId);
-      return { partyId: input.partyId };
+
+      let openingVoucherNumber: string | null = null;
+      let openingUpdated = false;
+
+      if (input.openingBalance !== undefined) {
+        if (input.openingRequestKey) {
+          const { rows: dupRows } = await tx.query(
+            `SELECT voucher_number FROM public.personal_ledger_vouchers
+              WHERE owner_user_id = $1::uuid AND request_key = $2::uuid`,
+            [session.userId, input.openingRequestKey],
+          );
+          if (dupRows[0]) {
+            return {
+              partyId: input.partyId,
+              openingVoucherNumber: String(dupRows[0].voucher_number),
+              openingUpdated: false,
+              duplicate: true,
+            };
+          }
+        }
+
+        const { rows: currentOpenings } = await tx.query<{
+          id: string;
+          relation_type: string;
+          voucher_date: string;
+          amount: string | number;
+          currency_code: string;
+        }>(
+          `SELECT id, relation_type, voucher_date::text AS voucher_date, amount, currency_code
+             FROM public.personal_ledger_vouchers
+            WHERE owner_user_id = $1::uuid
+              AND party_id = $2::uuid
+              AND voucher_type = 'OPENING'
+              AND status = 'POSTED'
+            FOR UPDATE`,
+          [session.userId, input.partyId],
+        );
+
+        if (input.openingBalance === null) {
+          if (currentOpenings.length > 0) {
+            await tx.query(
+              `UPDATE public.personal_ledger_vouchers
+                  SET status = 'REVERSED',
+                      reversed_at = now(),
+                      reversed_by = $3::uuid,
+                      reversal_reason = $4
+                WHERE owner_user_id = $1::uuid
+                  AND party_id = $2::uuid
+                  AND voucher_type = 'OPENING'
+                  AND status = 'POSTED'`,
+              [
+                session.userId,
+                input.partyId,
+                session.userId,
+                "إلغاء الرصيد الافتتاحي عند تعديل بيانات الشخص",
+              ],
+            );
+            openingUpdated = true;
+          }
+        } else {
+          const nextEntry = buildPersonalOpeningBalanceEntry(input.openingBalance);
+          const sameSingleOpening =
+            currentOpenings.length === 1 &&
+            currentOpenings[0].relation_type === nextEntry.relationType &&
+            currentOpenings[0].currency_code === nextEntry.currencyCode &&
+            String(currentOpenings[0].voucher_date).slice(0, 10) === nextEntry.date &&
+            Math.abs(Number(currentOpenings[0].amount) - nextEntry.amount) < 0.005;
+
+          if (!sameSingleOpening) {
+            if (currentOpenings.length > 0) {
+              await tx.query(
+                `UPDATE public.personal_ledger_vouchers
+                    SET status = 'REVERSED',
+                        reversed_at = now(),
+                        reversed_by = $3::uuid,
+                        reversal_reason = $4
+                  WHERE owner_user_id = $1::uuid
+                    AND party_id = $2::uuid
+                    AND voucher_type = 'OPENING'
+                    AND status = 'POSTED'`,
+                [
+                  session.userId,
+                  input.partyId,
+                  session.userId,
+                  "تعديل الرصيد الافتتاحي عند تحديث بيانات الشخص",
+                ],
+              );
+            }
+            openingVoucherNumber = await this.insertOpeningVoucher(
+              tx,
+              session.userId,
+              input.partyId,
+              input.openingBalance,
+              input.openingRequestKey ?? null,
+            );
+            openingUpdated = true;
+          }
+        }
+      }
+
+      return { partyId: input.partyId, openingVoucherNumber, openingUpdated, duplicate: false };
     });
   }
 

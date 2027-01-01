@@ -1403,8 +1403,21 @@ export const nestApi = {
       phone?: string | null;
       notes?: string | null;
       isActive: boolean;
+      openingBalance?: {
+        amount: number;
+        currencyCode: string;
+        side: "RECEIVABLE" | "PAYABLE";
+        date: string;
+      } | null;
+      openingRequestKey?: string | null;
     }) =>
-      request<{ ok: true; partyId: string }>("personal-ledger/parties/update", {
+      request<{
+        ok: true;
+        partyId: string;
+        openingVoucherNumber?: string | null;
+        openingUpdated?: boolean;
+        duplicate?: boolean;
+      }>("personal-ledger/parties/update", {
         method: "POST",
         body: JSON.stringify(dto),
       }),

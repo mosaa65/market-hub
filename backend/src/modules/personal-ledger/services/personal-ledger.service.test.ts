@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ServerSession } from "../../../core/auth/session-context";
-import { createPersonalVoucherSchema } from "../dto/personal-ledger.dto";
-import { legacyPersonalMethod, PersonalLedgerService } from "./personal-ledger.service";
+import {
+  createPersonalPartySchema,
+  createPersonalVoucherSchema,
+  updatePersonalPartySchema,
+} from "../dto/personal-ledger.dto";
+import {
+  buildPersonalOpeningBalanceEntry,
+  legacyPersonalMethod,
+  PersonalLedgerService,
+} from "./personal-ledger.service";
 
 const OWNER = "33333333-3333-4333-8333-333333333333";
 const PARTY = "11111111-1111-4111-8111-111111111111";
@@ -199,4 +207,182 @@ test("legacy payment_method column mapping", () => {
   assert.equal(legacyPersonalMethod("CARD"), "BANK");
   assert.equal(legacyPersonalMethod("WALLET"), "WALLET");
   assert.equal(legacyPersonalMethod("OTHER"), "OTHER");
+});
+
+test("buildPersonalOpeningBalanceEntry balances party line against personal capital line", () => {
+  const rec = buildPersonalOpeningBalanceEntry({
+    amount: 1250.5,
+    currencyCode: "sar",
+    side: "RECEIVABLE",
+    date: "2027-01-01",
+  });
+  assert.equal(rec.relationType, "OPENING_RECEIVABLE");
+  assert.equal(rec.currencyCode, "SAR");
+  assert.equal(rec.totalDebit, 1250.5);
+  assert.equal(rec.totalCredit, 1250.5);
+  assert.equal(rec.difference, 0);
+  assert.equal(rec.lines[0].role, "PARTY");
+  assert.equal(rec.lines[0].side, "DEBIT");
+  assert.equal(rec.lines[1].role, "CAPITAL");
+  assert.equal(rec.lines[1].side, "CREDIT");
+
+  const pay = buildPersonalOpeningBalanceEntry({
+    amount: 300,
+    currencyCode: "USD",
+    side: "PAYABLE",
+    date: "2027-01-01",
+  });
+  assert.equal(pay.relationType, "OPENING_PAYABLE");
+  assert.equal(pay.totalDebit, 300);
+  assert.equal(pay.totalCredit, 300);
+  assert.equal(pay.difference, 0);
+  assert.equal(pay.lines[0].side, "CREDIT");
+  assert.equal(pay.lines[1].side, "DEBIT");
+
+  assert.throws(() =>
+    buildPersonalOpeningBalanceEntry({
+      amount: 0,
+      currencyCode: "YER",
+      side: "RECEIVABLE",
+      date: "2027-01-01",
+    }),
+  );
+});
+
+function partyHarness(
+  existingOpenings: Array<{
+    id: string;
+    relation_type: string;
+    voucher_date: string;
+    amount: number;
+    currency_code: string;
+  }> = [],
+) {
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
+  const tx = {
+    query: async (sql: string, params: unknown[] = []) => {
+      queries.push({ sql, params });
+      if (sql.includes("FROM public.personal_ledger_parties") && sql.includes("request_key")) {
+        return { rows: [] };
+      }
+      if (sql.includes("INSERT INTO public.personal_ledger_parties")) {
+        return { rows: [{ id: PARTY }] };
+      }
+      if (sql.includes("UPDATE public.personal_ledger_parties")) {
+        return { rows: [{ id: PARTY }] };
+      }
+      if (sql.includes("FROM public.personal_ledger_vouchers") && sql.includes("request_key")) {
+        return { rows: [] };
+      }
+      if (
+        sql.includes("FROM public.personal_ledger_vouchers") &&
+        sql.includes("voucher_type = 'OPENING'")
+      ) {
+        return { rows: existingOpenings };
+      }
+      if (sql.includes("personal_ledger_number_counters")) {
+        return { rows: [{ sequence_value: 3 }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const txRunner = { withTransaction: (fn: (t: any) => Promise<any>) => fn(tx) };
+  const identityRepo = { hasRole: async () => true };
+  const service = new PersonalLedgerService(txRunner as any, identityRepo as any);
+  return { service, queries };
+}
+
+test("createParty creates balanced opening voucher without touching company GL", async () => {
+  const { service, queries } = partyHarness();
+  const parsed = createPersonalPartySchema.parse({
+    name: "خالد",
+    requestKey: "55555555-5555-4555-8555-555555555555",
+    openingBalance: {
+      amount: 500,
+      currencyCode: "sar",
+      side: "RECEIVABLE",
+      date: "2027-01-01",
+    },
+  });
+  const res = await service.createParty(session, parsed);
+  assert.equal(res.openingVoucherNumber, "PLO-202701-0003");
+  const insert = queries.find((q) =>
+    q.sql.includes("INSERT INTO public.personal_ledger_vouchers"),
+  )!;
+  assert.equal(insert.params[3], "OPENING_RECEIVABLE");
+  assert.equal(insert.params[5], 500);
+  assert.equal(insert.params[6], "SAR");
+  const forbidden = /cashbox|bank_accounts|journal|customers|suppliers|treasury|owner_drawings/i;
+  for (const q of queries) assert.doesNotMatch(q.sql, forbidden, q.sql);
+});
+
+test("updateParty leaves opening voucher untouched when openingBalance is omitted", async () => {
+  const { service, queries } = partyHarness([
+    { id: "o-1", relation_type: "OPENING_RECEIVABLE", voucher_date: "2027-01-01", amount: 500, currency_code: "SAR" },
+  ]);
+  const res = await service.updateParty(
+    session,
+    updatePersonalPartySchema.parse({ partyId: PARTY, name: "خالد", isActive: true }),
+  );
+  assert.equal(res.openingUpdated, false);
+  assert.equal(queries.filter((q) => q.sql.includes("personal_ledger_vouchers")).length, 0);
+});
+
+test("updateParty skips reversal when openingBalance is unchanged", async () => {
+  const { service, queries } = partyHarness([
+    { id: "o-1", relation_type: "OPENING_RECEIVABLE", voucher_date: "2027-01-01", amount: 500, currency_code: "SAR" },
+  ]);
+  const res = await service.updateParty(
+    session,
+    updatePersonalPartySchema.parse({
+      partyId: PARTY,
+      name: "خالد",
+      isActive: true,
+      openingBalance: { amount: 500, currencyCode: "SAR", side: "RECEIVABLE", date: "2027-01-01" },
+    }),
+  );
+  assert.equal(res.openingUpdated, false);
+  assert.equal(queries.filter((q) => q.sql.includes("UPDATE public.personal_ledger_vouchers")).length, 0);
+  assert.equal(queries.filter((q) => q.sql.includes("INSERT INTO public.personal_ledger_vouchers")).length, 0);
+});
+
+test("updateParty reverses previous opening and inserts new balanced opening when changed", async () => {
+  const { service, queries } = partyHarness([
+    { id: "o-1", relation_type: "OPENING_RECEIVABLE", voucher_date: "2027-01-01", amount: 500, currency_code: "SAR" },
+  ]);
+  const res = await service.updateParty(
+    session,
+    updatePersonalPartySchema.parse({
+      partyId: PARTY,
+      name: "خالد",
+      isActive: true,
+      openingBalance: { amount: 750, currencyCode: "USD", side: "PAYABLE", date: "2027-01-02" },
+    }),
+  );
+  assert.equal(res.openingUpdated, true);
+  assert.equal(res.openingVoucherNumber, "PLO-202701-0003");
+  assert.ok(queries.some((q) => q.sql.includes("UPDATE public.personal_ledger_vouchers") && q.sql.includes("REVERSED")));
+  const insert = queries.find((q) => q.sql.includes("INSERT INTO public.personal_ledger_vouchers"))!;
+  assert.equal(insert.params[3], "OPENING_PAYABLE");
+  assert.equal(insert.params[5], 750);
+  assert.equal(insert.params[6], "USD");
+});
+
+test("updateParty reverses existing opening when openingBalance is cleared (null)", async () => {
+  const { service, queries } = partyHarness([
+    { id: "o-1", relation_type: "OPENING_RECEIVABLE", voucher_date: "2027-01-01", amount: 500, currency_code: "SAR" },
+  ]);
+  const res = await service.updateParty(
+    session,
+    updatePersonalPartySchema.parse({
+      partyId: PARTY,
+      name: "خالد",
+      isActive: true,
+      openingBalance: null,
+    }),
+  );
+  assert.equal(res.openingUpdated, true);
+  assert.equal(res.openingVoucherNumber, null);
+  assert.ok(queries.some((q) => q.sql.includes("UPDATE public.personal_ledger_vouchers") && q.sql.includes("REVERSED")));
+  assert.equal(queries.filter((q) => q.sql.includes("INSERT INTO public.personal_ledger_vouchers")).length, 0);
 });
