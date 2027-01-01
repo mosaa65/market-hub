@@ -280,4 +280,23 @@ describe("analytics C4 accounting accuracy", () => {
     // (1135 - 135) * (1 - 100/1000) - (115 - 15) = 900 - 100 = 800
     expect(prod.revenue).toBe(800);
   });
+
+  it("M3: places backdated invoices on invoice_date rather than created_at in the timeline", () => {
+    const backdatedPeriod: PeriodRows = {
+      ...EMPTY_PERIOD,
+      sales: [
+        {
+          id: "inv-backdated",
+          total: 250,
+          tax: 0,
+          invoice_date: "2026-12-06",
+          created_at: "2026-12-01T08:00:00Z",
+          customer_id: "c1",
+        },
+      ],
+    };
+    const res = computeAnalytics({ range, current: backdatedPeriod, snapshot, isAr: true });
+    expect(res.timeline[0].revenue).toBe(0);
+    expect(res.timeline[5].revenue).toBe(250);
+  });
 });

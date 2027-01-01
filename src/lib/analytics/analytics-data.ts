@@ -37,8 +37,21 @@ async function fetchAll<T>(build: Builder, optional = false): Promise<T[]> {
 
 const EXCLUDED = "(draft,cancelled)";
 
+let cachedHasInvoiceDate: boolean | null = null;
+
+async function hasSalesInvoiceDateColumn(): Promise<boolean> {
+  if (cachedHasInvoiceDate === true) return true;
+  const { error } = await db.from("sales_invoices").select("invoice_date").limit(1);
+  if (!error) {
+    cachedHasInvoiceDate = true;
+    return true;
+  }
+  return false;
+}
+
 export async function fetchPeriodRows(range: DayRange): Promise<PeriodRows> {
   const { startIso, endIso } = rangeBounds(range);
+  const useInvoiceDate = await hasSalesInvoiceDateColumn();
   const [
     sales,
     items,
@@ -50,28 +63,42 @@ export async function fetchPeriodRows(range: DayRange): Promise<PeriodRows> {
     ledgerLines,
     purchases,
   ] = await Promise.all([
-    fetchAll<any>(() =>
-      db
+    fetchAll<any>(() => {
+      let q = db
         .from("sales_invoices")
         .select(
-          "id,subtotal,discount,tax,total,paid,advance_applied,payment_method,created_at,customer_id",
+          useInvoiceDate
+            ? "id,subtotal,discount,tax,total,paid,advance_applied,payment_method,invoice_date,created_at,customer_id"
+            : "id,subtotal,discount,tax,total,paid,advance_applied,payment_method,created_at,customer_id",
         )
-        .not("status", "in", EXCLUDED)
-        .gte("created_at", startIso)
-        .lt("created_at", endIso)
-        .order("created_at", { ascending: true }),
-    ),
-    fetchAll<any>(() =>
-      db
+        .not("status", "in", EXCLUDED);
+      q = useInvoiceDate
+        ? q
+            .gte("invoice_date", range.from)
+            .lte("invoice_date", range.to)
+            .order("invoice_date", { ascending: true })
+        : q
+            .gte("created_at", startIso)
+            .lt("created_at", endIso)
+            .order("created_at", { ascending: true });
+      return q;
+    }),
+    fetchAll<any>(() => {
+      let q = db
         .from("sales_invoice_items")
         .select(
-          "id,product_id,quantity,tax,total,invoice_id,sales_invoices!inner(created_at,status)",
+          useInvoiceDate
+            ? "id,product_id,quantity,tax,total,invoice_id,sales_invoices!inner(invoice_date,created_at,status)"
+            : "id,product_id,quantity,tax,total,invoice_id,sales_invoices!inner(created_at,status)",
         )
-        .not("sales_invoices.status", "in", EXCLUDED)
-        .gte("sales_invoices.created_at", startIso)
-        .lt("sales_invoices.created_at", endIso)
-        .order("id", { ascending: true }),
-    ),
+        .not("sales_invoices.status", "in", EXCLUDED);
+      q = useInvoiceDate
+        ? q
+            .gte("sales_invoices.invoice_date", range.from)
+            .lte("sales_invoices.invoice_date", range.to)
+        : q.gte("sales_invoices.created_at", startIso).lt("sales_invoices.created_at", endIso);
+      return q.order("id", { ascending: true });
+    }),
     fetchAll<any>(
       () =>
         db

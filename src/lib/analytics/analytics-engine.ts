@@ -30,6 +30,7 @@ export interface SaleRow {
   paid?: number | string | null;
   advance_applied?: number | string | null;
   payment_method?: string | null;
+  invoice_date?: string | null;
   created_at: string;
   customer_id?: string | null;
 }
@@ -283,6 +284,9 @@ const n = (v: unknown): number => {
   const x = typeof v === "number" ? v : Number(v ?? 0);
   return Number.isFinite(x) ? x : 0;
 };
+
+/** تاريخ المستند الفعلي للفاتورة (M3: invoice_date أولاً ثم created_at). */
+const saleDocumentDate = (s: SaleRow): string => s.invoice_date || s.created_at;
 
 /** إيراد الفاتورة الصافي بدون ضريبة القيمة المضافة (C4). */
 const saleNetOfTax = (s: SaleRow): number => Math.max(0, n(s.total) - n(s.tax));
@@ -601,7 +605,7 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
   const curInvoiceCost = costByInvoice(current.saleCosts);
   for (const s of current.sales) {
     const netSale = saleNetOfTax(s);
-    place(s.created_at, start, (p) => {
+    place(saleDocumentDate(s), start, (p) => {
       p.revenue += netSale;
       p.orders += 1;
       p.profit += netSale - (curInvoiceCost.get(s.id) ?? 0);
@@ -635,7 +639,7 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
     const prevInvoiceCost = costByInvoice(previous.saleCosts);
     for (const s of previous.sales) {
       const netSale = saleNetOfTax(s);
-      place(s.created_at, pStart, (p) => {
+      place(saleDocumentDate(s), pStart, (p) => {
         p.previousRevenue = (p.previousRevenue ?? 0) + netSale;
         p.previousProfit = (p.previousProfit ?? 0) + netSale - (prevInvoiceCost.get(s.id) ?? 0);
       });

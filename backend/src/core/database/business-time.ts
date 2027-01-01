@@ -61,3 +61,27 @@ export function resolveBusinessTimestamp(
   }
   return trimmed;
 }
+
+/**
+ * يستخلص تاريخ اليوم التشغيلي (YYYY-MM-DD) لعمود `date` مثل `invoice_date`.
+ */
+export function resolveBusinessDate(
+  value: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return businessTodayKey(now);
+  }
+  if (DATE_ONLY_RE.test(trimmed)) {
+    return trimmed;
+  }
+  if (NAIVE_DATETIME_RE.test(trimmed)) {
+    return trimmed.slice(0, 10);
+  }
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return businessDateKey(parsed);
+  }
+  return businessTodayKey(now);
+}

@@ -798,7 +798,7 @@ export class SalesService {
       }>(
         `SELECT customer_id::text, warehouse_id::text, status::text,
                 subtotal::text, discount::text, total::text, paid::text,
-                (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date,
+                coalesce(to_jsonb(sales_invoices) ->> 'invoice_date', (created_at AT TIME ZONE 'Asia/Aden')::date::text) AS invoice_date,
                 currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
            FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
         [input.invoiceId],
