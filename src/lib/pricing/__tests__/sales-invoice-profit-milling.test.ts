@@ -140,5 +140,56 @@ describe("milling fee invoice profit", () => {
     );
     expect(analysis.milling).toBeNull();
     expect(analysis.summary.cost).toBe(120);
+    expect(analysis.estimatedSummary).toBeNull();
+  });
+
+  it("M4: separates estimated-cost and unknown-cost lines from confirmed profit summary", () => {
+    const analysis = buildInvoiceProfitAnalysis(
+      [
+        {
+          id: "actual-1",
+          product_id: "p-actual",
+          quantity: 1,
+          total: 1000,
+          tax: 0,
+          line_type: "STOCKED_GOOD",
+        },
+        {
+          id: "est-1",
+          product_id: "p-est",
+          quantity: 1,
+          total: 500,
+          tax: 0,
+          line_type: "UNTRACKED_GOOD",
+        },
+        {
+          id: "unk-1",
+          product_id: "p-unk",
+          quantity: 1,
+          total: 200,
+          tax: 0,
+          line_type: "UNTRACKED_GOOD",
+        },
+      ],
+      0,
+      new Map([["p-actual", { qty: 1, cost: 700 }]]),
+      new Map([["p-est", 400]]),
+      null,
+    );
+
+    expect(analysis.hasEstimates).toBe(true);
+    expect(analysis.hasUnknown).toBe(true);
+    // Confirmed summary contains ONLY the actual line (1000 - 700 = 300)
+    expect(analysis.confirmedSummary.revenue).toBe(1000);
+    expect(analysis.confirmedSummary.cost).toBe(700);
+    expect(analysis.confirmedSummary.profit).toBe(300);
+    expect(analysis.summary).toEqual(analysis.confirmedSummary);
+    // Estimated summary is isolated (500 - 400 = 100)
+    expect(analysis.estimatedSummary).toMatchObject({
+      revenue: 500,
+      cost: 400,
+      profit: 100,
+    });
+    expect(analysis.unknownRevenue).toBe(200);
   });
 });
