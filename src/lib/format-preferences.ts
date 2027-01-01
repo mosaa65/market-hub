@@ -234,34 +234,67 @@ export function formatFormalDate(
   return formatFormalDateTime(dateInput, { ...options, showTime: false }).date;
 }
 
-/* ───────────────────── موضع رمز العملة (يسار المبلغ) ───────────────────── */
+/* ───────────────────── موضع رمز العملة (حسب اللغة) ───────────────────── */
 
 /** عزل اتجاه من اليسار لليمين (LRI) وإغلاقه (PDI) — Unicode Bidi Isolates. */
 const LRI = "\u2066";
 const PDI = "\u2069";
+/** علامة اتجاه يسار-إلى-يمين (LRM): تمنع UAX #9 من قلب الرمز العربي (`ر.ي`) يمين الرقم داخل عزل LTR. */
+const LRM = "\u200E";
 /** فاصل غير قابل للكسر: لا ينفصل الرمز عن الرقم في سطر آخر. */
 const NBSP = "\u00A0";
 
+const LANG_STORAGE_KEY = "lang_v2";
+
 /**
- * القاعدة الموحدة لكل النظام: **رمز العملة يظهر يسار المبلغ دائمًا**
- * (`ر.ي 12,500`)، سواء وُضع النص في سياق عربي RTL أو داخل `<Ltr>` أو
- * `dir="ltr"`.
+ * اتجاه عرض المبالغ حسب اللغة النشطة:
+ * - العربية (`rtl`): الرقم يمينًا والرمز يسارًا (`ر.ي 1,000`).
+ * - الإنجليزية (`ltr`): الرقم يسارًا والرمز يمينًا (`1,000 YER`).
+ */
+export function getCurrencyDirection(explicit?: "rtl" | "ltr"): "rtl" | "ltr" {
+  if (explicit === "rtl" || explicit === "ltr") return explicit;
+  if (typeof document !== "undefined") {
+    const docDir = document.documentElement?.dir;
+    if (docDir === "ltr") return "ltr";
+    if (docDir === "rtl") return "rtl";
+    const docLang = document.documentElement?.lang?.toLowerCase();
+    if (docLang?.startsWith("en")) return "ltr";
+    if (docLang?.startsWith("ar")) return "rtl";
+  }
+  if (typeof localStorage !== "undefined") {
+    const stored = localStorage.getItem(LANG_STORAGE_KEY);
+    if (stored === "en") return "ltr";
+    if (stored === "ar") return "rtl";
+  }
+  return "rtl";
+}
+
+/**
+ * القاعدة الموحدة لكل النظام — **موضع رمز العملة حسب اللغة**:
+ * - في العربية (RTL): الرمز يسار المبلغ دائمًا (`ر.ي 12,500`) مع الحفاظ على قراءة الرمز العربي من اليمين لليسار.
+ * - في الإنجليزية (LTR): الرقم يسارًا والرمز يمين المبلغ دائمًا (`12,500 YER`).
  *
- * لماذا العزل؟ النص "12,500 ر.ي" داخل عنصر LTR يضع الرمز يمين الرقم، وداخل
- * فقرة عربية يضعه يساره — فيختلف الموضع بين الشاشات. نلف الرمز والرقم في عزل
- * LTR (LRI…PDI) ونضع الرمز أولًا منطقيًا، فيبقى يسار الرقم في أي سياق.
+ * لماذا `LRM`؟ النص `${LRI}ر.ي\u00a01,000${PDI}` وحده ينقلب بصريًا وفق خوارزمية
+ * Unicode Bidi (UAX #9) لأن `ر.ي` قوي `R` والرقم `EN`، فتظهر `ر.ي` يمين الرقم!
+ * إحاطة الرمز بعلامتَي `LRM` داخل عزل `LRI…PDI` تثبّت الترتيب البصري بدقة للرموز
+ * العربية واللاتينية معًا وفي كل السياقات (جداول، بطاقات، طباعة، نص خام).
  *
- * `sign` اختياري ("-" أو "+") ويوضع ملاصقًا للرقم داخل العزل.
+ * `sign` اختياري ("-" أو "+") ويوضع ملاصقًا لليسار الرقم داخل العزل.
  */
 export function withCurrencySymbol(
   amountText: string,
   symbol?: string | null,
   sign?: "-" | "+" | "−" | "",
+  options?: { dir?: "rtl" | "ltr" },
 ): string {
   const cur = String(symbol ?? "").trim();
   const signed = sign ? `${sign === "-" ? "−" : sign}${amountText}` : amountText;
-  if (!cur) return `${LRI}${signed}${PDI}`;
-  return `${LRI}${cur}${NBSP}${signed}${PDI}`;
+  if (!cur) return `${LRI}${LRM}${signed}${PDI}`;
+  const dir = getCurrencyDirection(options?.dir);
+  if (dir === "ltr") {
+    return `${LRI}${LRM}${signed}${NBSP}${LRM}${cur}${LRM}${PDI}`;
+  }
+  return `${LRI}${LRM}${cur}${LRM}${NBSP}${signed}${PDI}`;
 }
 
 /** يزيل علامات العزل والاتجاه من نص مبلغ منسّق (للتحليل أو المقارنة فقط). */
