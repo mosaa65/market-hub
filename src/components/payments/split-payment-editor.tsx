@@ -7,7 +7,7 @@ import {
   type PaymentMethodPickerMethod,
 } from "@/components/ui/payment-method/payment-method-picker";
 import { cn } from "@/lib/utils";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { nestApi } from "@/lib/api/nest-client";
@@ -418,7 +418,7 @@ export function SplitPaymentEditor({
                 </span>
                 {creditFill > 0 && (
                   <strong className="shrink-0 font-mono text-xs tabular-nums" dir="ltr">
-                    +{money(creditFill)}
+                    {signedMoney(creditFill, undefined, "+")}
                   </strong>
                 )}
               </button>

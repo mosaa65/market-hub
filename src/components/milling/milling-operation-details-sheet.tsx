@@ -38,7 +38,7 @@ import { VortexDateBadge } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { CopyNumberButton, VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
 import { toSystemDigits, formatFormalDateTime } from "@/lib/format-preferences";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   fetchMillingOperationPackaging,
@@ -257,7 +257,7 @@ function PackagingDetails({ record }: { record: MillingOperationRecord }) {
           <div className="flex items-center justify-between px-4 py-2.5">
             <span className="text-muted-foreground">قيمة أكياس العميل المخصومة</span>
             <span className="font-mono font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
-              −{toSystemDigits(money(exchangeTotal))}
+              {signedMoney(exchangeTotal, undefined, "−")}
             </span>
           </div>
         )}

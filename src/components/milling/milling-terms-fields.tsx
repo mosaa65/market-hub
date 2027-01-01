@@ -21,7 +21,7 @@
  * a later visit. So the basis is explicit (per sack, per ton, or a lump sum
  * agreed once) and the agreed total is shown before anything is saved.
  */
-import { formatAmountNumber } from "@/lib/format-preferences";
+import { getCompanyCurrencySymbol, money } from "@/lib/format";
 import { useMemo } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -199,14 +199,14 @@ function MillingTermsFields({
           <label className={LABEL}>
             {value.feeBasis === "BAG"
               ? isRtl
-                ? "أجرة الشوال (ر.ي)"
+                ? `أجرة الشوال (${getCompanyCurrencySymbol()})`
                 : "Fee per sack"
               : value.feeBasis === "TON"
                 ? isRtl
-                  ? "أجرة الطن (ر.ي)"
+                  ? `أجرة الطن (${getCompanyCurrencySymbol()})`
                   : "Fee per ton"
                 : isRtl
-                  ? "مبلغ مقطوع (ر.ي)"
+                  ? `مبلغ مقطوع (${getCompanyCurrencySymbol()})`
                   : "Lump sum"}
           </label>
           <AmountInput
@@ -314,7 +314,7 @@ function MillingTermsFields({
               <option value="">{isRtl ? "— اختر صنف الكيس —" : "— Select bag item —"}</option>
               {packagingProducts.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({formatAmountNumber(p.sale_price)} {isRtl ? "ر.ي" : ""})
+                  {p.name} ({money(p.sale_price)})
                 </option>
               ))}
             </select>
@@ -337,7 +337,7 @@ function MillingTermsFields({
           {isRtl ? "أجرة الطحن المتفق عليها" : "Agreed milling fee"}
         </span>
         <span className="font-mono text-sm font-bold text-amber-700 dark:text-amber-300">
-          {formatAmountNumber(fee)} {isRtl ? "ر.ي" : ""}
+          {money(fee)}
         </span>
       </div>
     </div>

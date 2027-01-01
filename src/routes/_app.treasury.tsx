@@ -86,7 +86,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { treasuryEntityId } from "@/lib/statements/adapters/cash";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { journalSourceLabel } from "@/lib/accounting/journal-source-labels";
 import { decodeMultiValue, encodeMultiValue } from "@/lib/records/multi-value";
 import {
@@ -874,10 +874,10 @@ export function TreasuryRegistersPage() {
                     {currencyName(c.currency_code, isRtl)}
                   </span>
                   <span className="font-mono font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
-                    +{money(c.inflow, c.currency_code)}
+                    {signedMoney(c.inflow, c.currency_code, "+")}
                   </span>
                   <span className="font-mono font-bold text-rose-600 tabular-nums dark:text-rose-400">
-                    −{money(c.outflow, c.currency_code)}
+                    {signedMoney(c.outflow, c.currency_code, "−")}
                   </span>
                 </span>
               ))}

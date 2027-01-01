@@ -364,6 +364,8 @@ export type MillingFeeCheckout = ReturnType<typeof useMillingFeeCheckout>;
  */
 export function millingSettlementRows(c: MillingFeeCheckout, currency: string) {
   const money = (n: number) => withCurrencySymbol(fmtNum(n), currency);
+  const signed = (n: number, sign: "+" | "−") =>
+    withCurrencySymbol(fmtNum(Math.abs(n)), currency, sign);
   const rows: SettlementRow[] = [
     ...(c.billableQty > 0 || c.subtotal > 0 || c.milledQty > 0
       ? [
@@ -383,13 +385,13 @@ export function millingSettlementRows(c: MillingFeeCheckout, currency: string) {
         ]
       : []),
     ...(c.currentDiscount > 0
-      ? [{ label: "الخصم", value: `− ${money(c.currentDiscount)}`, tone: "rose" as const }]
+      ? [{ label: "الخصم", value: signed(c.currentDiscount, "−"), tone: "rose" as const }]
       : []),
     ...(c.inKindCredit > 0
       ? [
           {
             label: "أكياس العميل (مقايضة)",
-            value: `− ${money(c.inKindCredit)}`,
+            value: signed(c.inKindCredit, "−"),
             tone: "sky" as const,
           },
         ]

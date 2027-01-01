@@ -58,7 +58,7 @@ import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
@@ -1603,7 +1603,7 @@ function PurchasesPage() {
                                       {isRtl ? "مبلغ المرتجعات" : "Returns"}
                                     </span>
                                     <span className="truncate font-mono font-medium text-orange-600 dark:text-orange-400">
-                                      <Ltr>{`-${money(returnsTotal)}`}</Ltr>
+                                      <Ltr>{signedMoney(returnsTotal, undefined, "−")}</Ltr>
                                     </span>
                                   </div>
                                   <div className="flex items-center justify-between gap-2">
@@ -2445,7 +2445,7 @@ function ViewDialog({
               <div className="flex justify-between text-emerald-500">
                 <span>{isRtl ? "الخصم المكتسب:" : "Discount:"}</span>
                 <span className="font-mono">
-                  -{toSystemDigits(money(Number(invoice.discount)))}
+                  {signedMoney(Number(invoice.discount), undefined, "−")}
                 </span>
               </div>
             )}

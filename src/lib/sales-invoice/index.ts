@@ -34,6 +34,7 @@ import { toCreateSaleItems } from "./sale-payload";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { todayKey } from "@/lib/time/business-date";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { money } from "@/lib/format";
 import { splitCashTenderTotal } from "@/lib/payments/split-tenders";
 import { fetchAllRows } from "@/lib/catalog/fetch-all-rows";
 import { resolveUomUnitCost } from "@/lib/catalog/uom-unit-cost";
@@ -568,4 +569,4 @@ function invoiceTotals(lines: InvoiceLine[], discount = 0) {
   return { subtotal, tax, total };
 }
 
-const yer = (v: number | null | undefined) => `${formatAmountNumber(v ?? 0)} ر.ي`;
+const yer = (v: number | null | undefined) => money(v ?? 0);
