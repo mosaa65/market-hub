@@ -430,8 +430,17 @@ export function PartyVoucherForm({
           rateReady: effectiveRate.rateReady,
         },
   );
+  // سياق عرض سعر الصرف والمقابل بالعملة الأساسية (يعمل للدفتر الشخصي أيضًا دون
+  // تحويل الرصيد المستقل لكل عملة أو زر التعبئة السريعة).
+  const rateDisplayCtx = resolveVoucherCurrencyContext({
+    selectedCurrencyCode: selectedCode,
+    baseCurrency: baseCode,
+    exchangeRate: effectiveRate.rate,
+    rateReady: effectiveRate.rateReady,
+  });
   const displayMoney = (value: number) => money(value, currencyCtx.selectedCode);
   const displayBaseMoney = (value: number) => money(value, currencyCtx.baseCode);
+  const displayEquivalentBaseMoney = (value: number) => money(value, rateDisplayCtx.baseCode);
 
   const convertedQuickFill =
     quickFill && quickFill.amount > 0
@@ -443,9 +452,10 @@ export function PartyVoucherForm({
       : maxAmount;
   const enteredBaseEquivalent =
     amountValue != null && amountValue > 0
-      ? convertVoucherAmountToBase(amountValue, currencyCtx)
+      ? convertVoucherAmountToBase(amountValue, rateDisplayCtx)
       : null;
   const rateUnavailable = currencyCtx.isForeign && !currencyCtx.rateReady;
+  const displayRateUnavailable = rateDisplayCtx.isForeign && !rateDisplayCtx.rateReady;
 
   React.useEffect(() => {
     const nextRate = currencyCtx.isForeign ? (currencyCtx.rateReady ? currencyCtx.rate : null) : 1;
@@ -523,18 +533,18 @@ export function PartyVoucherForm({
           wordsClassName="text-[10px]"
           containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
         />
-        {rateUnavailable && (
+        {displayRateUnavailable && (
           <p className="rounded-lg bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
             {effectiveRate.isLoading
-              ? `جارٍ جلب سعر صرف ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode}...`
-              : `لا يتوفر سعر صرف فعّال لعملة ${currencyCtx.selectedCode} مقابل ${currencyCtx.baseCode} في هذا التاريخ.`}
+              ? `جارٍ جلب سعر صرف ${rateDisplayCtx.selectedCode} مقابل ${rateDisplayCtx.baseCode}...`
+              : `لا يتوفر سعر صرف فعّال لعملة ${rateDisplayCtx.selectedCode} مقابل ${rateDisplayCtx.baseCode} في هذا التاريخ.`}
           </p>
         )}
-        {currencyCtx.isForeign && currencyCtx.rateReady && enteredBaseEquivalent != null && (
+        {rateDisplayCtx.isForeign && rateDisplayCtx.rateReady && enteredBaseEquivalent != null && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">
             <span>المقابل بالعملة الأساسية</span>
             <span className="font-mono font-bold text-foreground tabular-nums [unicode-bidi:isolate]">
-              {displayBaseMoney(enteredBaseEquivalent)}
+              {displayEquivalentBaseMoney(enteredBaseEquivalent)}
             </span>
           </div>
         )}
@@ -617,7 +627,7 @@ export function PartyVoucherForm({
             value={settlement.currencyCode}
             baseCurrency={baseCurrency}
             rateDate={date}
-            showRate={detached ? false : undefined}
+            showRate={undefined}
             onChange={(code) =>
               setSettlement((current) => ({
                 ...current,
