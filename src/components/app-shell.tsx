@@ -32,6 +32,7 @@ import { AppSidebar } from "@/components/navigation/app-sidebar";
 import { SidebarResizeHandle } from "@/components/navigation/sidebar-resize-handle";
 import { SIDEBAR_WIDTH, useSidebarPreferences } from "@/lib/navigation";
 import { useAuth } from "@/lib/auth";
+import { useTableThemeSync } from "@/lib/table-theme";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { t, dir, lang } = useI18n();
@@ -105,6 +106,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // عرض القائمة على سطح المكتب: يُسحب من حافتها ويُحفظ لكل مستخدم مع بقية تفضيلات القائمة.
   const { user } = useAuth();
+  // مظهر الجداول: يطبّق المحفوظ ويتزامن مع حساب المستخدم عبر الأجهزة.
+  useTableThemeSync(user);
   const { preferences: sidebarPrefs, update: updateSidebarPrefs } = useSidebarPreferences(user?.id);
   const sidebarWidth = sidebarPrefs.width;
   const asideRef = useRef<HTMLElement | null>(null);

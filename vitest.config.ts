@@ -53,6 +53,7 @@ export default defineConfig({
       "src/lib/milling/__tests__/*.test.ts",
       "src/lib/analytics/__tests__/*.test.ts",
       "src/components/personal-ledger/__tests__/*.test.ts",
+      "src/lib/table-theme/__tests__/*.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },

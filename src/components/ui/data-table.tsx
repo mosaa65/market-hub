@@ -541,7 +541,7 @@ export function DataTable<T>({
 
   return (
     <div
-      className={cn("flex min-w-0 flex-col", className)}
+      className={cn("ds-table flex min-w-0 flex-col", className)}
       style={{ "--ds-sticky-top": stickyOffset } as React.CSSProperties}
     >
       {toolbar ? (
@@ -566,7 +566,7 @@ export function DataTable<T>({
           {detachedHeader ? (
             <div
               /* سطح مصمت بلا ضبابية أو ظل ناعم — كان يعطي تظليلاً باهتاً على حافة الجدول */
-              className="sticky z-20 overflow-hidden rounded-b-[var(--radius-panel)] rounded-t-none border border-border bg-surface-2 shadow-[0_1px_3px_oklch(0_0_0/0.05)]"
+              className="ds-head-surface sticky z-20 overflow-hidden rounded-b-[var(--radius-panel)] rounded-t-none border shadow-[0_1px_3px_oklch(0_0_0/0.05)]"
               style={{ top: "calc(var(--ds-sticky-top,0px) + var(--ds-toolbar-h,0px))" }}
             >
               <div
@@ -614,7 +614,7 @@ export function DataTable<T>({
                 visuallyHidden={detachedHeader}
               />
 
-              <tbody className="divide-y divide-border/60">
+              <tbody>
                 {showSkeleton
                   ? Array.from({ length: 7 }).map((_, rowIndex) => (
                       <tr
@@ -622,7 +622,7 @@ export function DataTable<T>({
                         /* بيان 24-12: ارتفاع صف الهيكل مطابق لارتفاع الصف الحقيقي
                          * (صفوف الكشوف متعددة الأسطر) حتى لا يقفز الجدول عند وصول
                          * البيانات ويختفي الهيكل — سبب «اهتزاز الشاشة» أثناء التحميل. */
-                        className="h-[3.75rem] border-b border-border/50"
+                        className="ds-row ds-skeleton-row"
                       >
                         {visibleColumns.map((col, colIdx) => {
                           const stickyCol = col.sticky ?? (pinFirst && col === visibleColumns[0]);
@@ -630,7 +630,7 @@ export function DataTable<T>({
                             <td
                               key={col.key}
                               className={cn(
-                                "px-3 py-2.5 align-middle first:ps-4 last:pe-5",
+                                "ds-td px-3 align-middle first:ps-4 last:pe-5",
                                 /* مطابقة ارتفاع الصف الحقيقي: نفس py + ارتفاع أدنى ثابت */
                                 "min-h-[3.25rem]",
                                 col.align === "end"
@@ -640,7 +640,7 @@ export function DataTable<T>({
                                     : "text-start",
                                 col.className,
                                 col.hideBelow && HIDE_BELOW[col.hideBelow],
-                                stickyCol && "sticky start-0 z-10 bg-surface",
+                                stickyCol && "ds-sticky-cell sticky start-0 z-10",
                               )}
                             >
                               <div
@@ -668,7 +668,7 @@ export function DataTable<T>({
                         <tr
                           key={rowKey(row)}
                           className={cn(
-                            "border-b border-border/60 transition-colors duration-150 hover:bg-accent/40",
+                            "ds-row",
                             onRowClick && "cursor-pointer",
                             extraRowClassName,
                           )}
@@ -680,8 +680,9 @@ export function DataTable<T>({
                             return (
                               <td
                                 key={col.key}
+                                data-sorted={sort?.key === col.key ? "" : undefined}
                                 className={cn(
-                                  "px-3 py-2.5 align-middle first:ps-4 last:pe-5",
+                                  "ds-td px-3 align-middle first:ps-4 last:pe-5",
                                   !col.wrap ? "whitespace-nowrap" : "break-words",
                                   col.align === "end"
                                     ? "text-right tabular-nums"
@@ -690,7 +691,7 @@ export function DataTable<T>({
                                       : "text-start",
                                   col.className,
                                   col.hideBelow && HIDE_BELOW[col.hideBelow],
-                                  stickyCol && "sticky start-0 z-10 bg-surface",
+                                  stickyCol && "ds-sticky-cell sticky start-0 z-10",
                                 )}
                               >
                                 {col.cell(row, index)}
@@ -792,12 +793,11 @@ function TableHead<T>({
       className={cn(
         visuallyHidden
           ? "invisible h-0 border-none select-none pointer-events-none [&_th]:h-0 [&_th]:py-0 [&_th]:border-none [&_th]:leading-[0px] [&_th_*]:hidden"
-          : sticky &&
-              "sticky z-20 bg-surface-2 [top:calc(var(--ds-sticky-top,0px)+var(--ds-toolbar-h,0px))]",
-        !sticky && !visuallyHidden && "bg-surface-2",
+          : sticky && "sticky z-20 [top:calc(var(--ds-sticky-top,0px)+var(--ds-toolbar-h,0px))]",
+        !visuallyHidden && "ds-thead",
       )}
     >
-      <tr className="border-b border-border">
+      <tr>
         {columns.map((column, index) => {
           const active = sort?.key === column.key;
           const stickyColumn = column.sticky ?? (pinFirst && index === 0);
@@ -805,6 +805,7 @@ function TableHead<T>({
             <th
               key={column.key}
               scope="col"
+              data-active={active ? "" : undefined}
               aria-sort={
                 active
                   ? sort?.direction === "asc"
@@ -815,8 +816,7 @@ function TableHead<T>({
                     : undefined
               }
               className={cn(
-                "h-10 px-3 align-middle text-[11px] font-semibold uppercase tracking-wider first:rounded-s-xl first:ps-4 last:rounded-e-xl last:pe-5",
-                "transition-colors duration-200",
+                "ds-th px-3 align-middle first:rounded-s-xl first:ps-4 last:rounded-e-xl last:pe-5",
                 !column.wrap ? "whitespace-nowrap" : "break-words",
                 column.align === "end"
                   ? "text-right tabular-nums"
@@ -825,9 +825,8 @@ function TableHead<T>({
                     : "text-start",
                 column.className,
                 column.hideBelow && HIDE_BELOW[column.hideBelow],
-                stickyColumn && "sticky start-0 z-30 bg-surface-2",
-                // عمود الفرز النشط: لون النص والأيقونة فقط (مثل ترويسات التقارير) دون تظليل الخلية
-                active ? "text-primary" : "text-muted-foreground",
+                stickyColumn && "ds-sticky-head sticky start-0 z-30",
+                // عمود الفرز النشط يأخذ لونه من مظهر الجداول (`--tbl-head-active`).
               )}
             >
               {column.sortable && onSortChange ? (
@@ -838,23 +837,19 @@ function TableHead<T>({
                     typeof column.header === "string" ? `Sort by ${column.header}` : "Sort"
                   }
                   className={cn(
-                    "group/sort-btn inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 -mx-1.5 transition-all duration-200",
-                    "hover:text-foreground hover:bg-accent/60",
+                    "ds-sort-btn group/sort-btn inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 -mx-1.5 transition-all duration-200",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                     "active:scale-[0.97]",
                     column.align === "end" &&
                       (isRtl ? "justify-start w-full" : "justify-end w-full"),
                     column.align === "center" && "justify-center w-full",
-                    active ? "text-primary font-bold" : "text-muted-foreground font-semibold",
                   )}
                 >
                   <span>{column.header}</span>
                   <span
                     className={cn(
-                      "grid place-items-center rounded-md transition-all duration-200",
-                      active
-                        ? "size-4 bg-primary/15 text-primary"
-                        : "size-3.5 text-muted-foreground/40 group-hover/sort-btn:text-muted-foreground/70",
+                      "ds-sort-icon grid place-items-center rounded-md transition-all duration-200",
+                      active ? "size-4" : "size-3.5",
                     )}
                   >
                     {active ? (
