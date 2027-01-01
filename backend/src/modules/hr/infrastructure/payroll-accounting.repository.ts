@@ -116,7 +116,10 @@ export class PayrollAccountingRepository {
   async getRunAccounting(tx: PoolClient, runId: string): Promise<PayrollRunAccountingRow> {
     const { rows } = await tx.query(
       `SELECT r.id, r.run_number, r.period_id, p.code AS period_code, r.status::text AS status,
-              r.currency, r.employee_count, r.total_earnings, r.total_deductions,
+              r.currency, r.currency_code::text AS currency_code,
+              r.exchange_rate::float8 AS exchange_rate,
+              r.base_currency_code::text AS base_currency_code,
+              r.employee_count, r.total_earnings, r.total_deductions,
               r.total_employer_contributions, r.total_net, r.proration_basis, r.working_days,
               r.journal_entry_id, r.calculated_at, r.approved_by, r.approved_at, r.created_at,
               r.posted_by, r.posted_at, r.paid_at, r.closed_at,

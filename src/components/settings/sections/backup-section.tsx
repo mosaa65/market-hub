@@ -95,8 +95,11 @@ import {
 import { ChoiceChip, FieldLabel, Pill } from "./backup-primitives";
 import { GoogleDrivePanel } from "./backup-google-drive-panel";
 import {
+  chooseBackupDirectory,
   downloadBackupPackage,
+  getBackupDirectoryName,
   saveBackupPackageToDirectory,
+  saveBackupPackageToRememberedDirectory,
   useBackupCenter,
   useBackupCenterActions,
 } from "@/lib/backup/use-backup-center";
@@ -107,6 +110,7 @@ interface BackupSectionProps {
 }
 
 type T = (ar: string, en: string) => string;
+const PENDING_USB_BACKUP_JOB_KEY = "vortex.backup.pending-usb-job";
 
 /* -------------------------------------------------------------------------- */
 /*                                 Primitives                                 */
@@ -1915,6 +1919,28 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [backupDirectoryName, setBackupDirectoryName] = useState<string | null>(null);
+  const [choosingBackupDirectory, setChoosingBackupDirectory] = useState(false);
+  const [pendingUsbJobId, setPendingUsbJobId] = useState<string | null>(null);
+  const autoSavingUsbJobId = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getBackupDirectoryName()
+      .then((name) => {
+        if (!cancelled) setBackupDirectoryName(name);
+      })
+      .catch(() => undefined);
+    try {
+      const jobId = window.localStorage.getItem(PENDING_USB_BACKUP_JOB_KEY);
+      if (!cancelled && jobId) setPendingUsbJobId(jobId);
+    } catch {
+      // The backup still runs if browser storage is unavailable.
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!dirtyRef.current) setDraft(JSON.parse(baselineKey) as BackupSettingsRow);
@@ -1922,6 +1948,30 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
 
   const update = (patch: Partial<BackupSettingsRow>) =>
     setDraft((current) => ({ ...current, ...patch }));
+
+  const chooseBackupTarget = async () => {
+    if (!canOperate) return;
+    setChoosingBackupDirectory(true);
+    try {
+      const name = await chooseBackupDirectory();
+      setBackupDirectoryName(name);
+      toast.success(
+        t(
+          `تم اختيار «${name}». ستُنسخ النسخ اليدوية إليه تلقائيًا عند توفره.`,
+          `“${name}” selected. Manual backups will be copied there when it is available.`,
+        ),
+      );
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t("تعذر اختيار مجلد النسخ", "Could not select the backup folder"),
+      );
+    } finally {
+      setChoosingBackupDirectory(false);
+    }
+  };
 
   const protection = computeProtectionState({ status, logs, settings: baseline, now });
   const online = isWorkerOnline(status, now);
@@ -1944,11 +1994,40 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
   const applied = workerApplied(data?.settings ?? null, status);
 
   const runJob = async (kind: "backup" | "verify" | "delete", targetFile?: string) => {
+    let selectedDirectory = backupDirectoryName;
+    if (kind === "backup" && !selectedDirectory) {
+      try {
+        selectedDirectory = await chooseBackupDirectory();
+        setBackupDirectoryName(selectedDirectory);
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          toast.warning(
+            t(
+              "سيستمر النسخ إلى وجهات العامل المعتادة؛ تعذر تهيئة مجلد USB في هذا المتصفح.",
+              "The backup will continue to the worker’s usual destinations; a browser folder could not be set up.",
+            ),
+          );
+        }
+      }
+    }
     try {
-      await requestJob.mutateAsync({ kind, targetFile });
+      const job = await requestJob.mutateAsync({ kind, targetFile });
+      if (kind === "backup" && selectedDirectory) {
+        setPendingUsbJobId(job.id);
+        try {
+          window.localStorage.setItem(PENDING_USB_BACKUP_JOB_KEY, job.id);
+        } catch {
+          // The current page can still finish the copy without localStorage.
+        }
+      }
       toast.success(
         kind === "backup"
-          ? t("أُرسل طلب النسخ — تابع التقدم في الأعلى", "Backup requested — follow progress above")
+          ? selectedDirectory
+            ? t(
+                "بدأ النسخ؛ سيُحفظ المجلد المختار تلقائيًا عند اكتماله.",
+                "Backup started; it will be copied to the selected folder when complete.",
+              )
+            : t("أُرسل طلب النسخ — تابع التقدم في الأعلى", "Backup requested — follow progress above")
           : kind === "verify"
             ? t("بدأ فحص السلامة", "Integrity check queued")
             : t("سيُحذف الملف خلال لحظات", "The package will be deleted shortly"),
@@ -1965,6 +2044,53 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
       toast.error(error instanceof Error ? error.message : t("تعذر إرسال الطلب", "Request failed"));
     }
   };
+
+  useEffect(() => {
+    if (!pendingUsbJobId || autoSavingUsbJobId.current === pendingUsbJobId) return;
+    const job = jobs.find((item) => item.id === pendingUsbJobId);
+    if (!job || job.status === "queued" || job.status === "running") return;
+
+    const clearPending = () => {
+      try {
+        if (window.localStorage.getItem(PENDING_USB_BACKUP_JOB_KEY) === pendingUsbJobId) {
+          window.localStorage.removeItem(PENDING_USB_BACKUP_JOB_KEY);
+        }
+      } catch {
+        // Ignore browser storage restrictions after the server backup finished.
+      }
+      setPendingUsbJobId((current) => (current === pendingUsbJobId ? null : current));
+      autoSavingUsbJobId.current = null;
+    };
+
+    if (job.status !== "succeeded") {
+      clearPending();
+      return;
+    }
+
+    const fileNameFromResult =
+      typeof job.result?.file_name === "string" ? job.result.file_name : null;
+    const fileName =
+      logs.find((log) => log.id === job.backup_log_id)?.file_name ?? fileNameFromResult;
+    if (!fileName) return;
+
+    autoSavingUsbJobId.current = pendingUsbJobId;
+    void saveBackupPackageToRememberedDirectory(fileName)
+      .then(() => {
+        toast.success(
+          t("حُفظت النسخة على الوجهة المحددة", "Backup copied to the selected destination"),
+        );
+      })
+      .catch((error) => {
+        toast.warning(
+          t(
+            "اكتملت النسخة في وجهات العامل، لكن مجلد USB غير متاح الآن. أعد توصيله ثم احفظ النسخة من سجل النسخ.",
+            "The worker backup completed, but the selected USB folder is unavailable. Reconnect it and save the package from backup history.",
+          ),
+        );
+        if (error instanceof Error) console.warn("USB backup copy skipped:", error.message);
+      })
+      .finally(clearPending);
+  }, [jobs, logs, pendingUsbJobId, t]);
 
   const runRestore = async (log: BackupLogRow, note: string): Promise<boolean> => {
     if (!isOwner) {
@@ -2058,11 +2184,31 @@ export function BackupSection({ canEdit, lang }: BackupSectionProps) {
         <h2 className="text-base font-bold text-foreground">{t("النسخ الاحتياطي", "Backups")}</h2>
         <p className="text-[11.5px] text-muted-foreground">
           {t(
-            "نسخ كاملة ومشفّرة لقاعدة البيانات والملفات، ينفّذها عامل مستقل على الخادم.",
-            "Complete, encrypted database and file backups run by a dedicated server worker.",
+            "ينفّذ العامل النسخة، ثم تُنسخ النسخة اليدوية إلى مجلد USB المختار إذا كان متاحًا.",
+            "The worker creates the backup, then manual backups are copied to the selected USB folder when available.",
           )}
         </p>
       </div>
+      <button
+        type="button"
+        onClick={() => void chooseBackupTarget()}
+        disabled={!canOperate || choosingBackupDirectory}
+        className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg border border-border/60 bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50"
+        title={
+          backupDirectoryName
+            ? t("تغيير مجلد النسخ اليدوية", "Change manual backup folder")
+            : t("اختيار مجلد أو فلاشة مرة واحدة", "Choose a folder or USB drive once")
+        }
+      >
+        <FolderArchive className="size-3.5 shrink-0 text-primary" />
+        <span className="truncate">
+          {choosingBackupDirectory
+            ? t("جارٍ الاختيار…", "Choosing…")
+            : backupDirectoryName
+              ? t(`وجهة النسخ: ${backupDirectoryName}`, `Backup folder: ${backupDirectoryName}`)
+              : t("اختيار مجلد أو فلاشة", "Choose folder or USB")}
+        </span>
+      </button>
       <button
         type="button"
         onClick={() => void refresh()}

@@ -32,6 +32,8 @@ export const createRunSchema = z.object({
   period_id: z.string().uuid({ message: "الفترة مطلوبة" }),
   employee_ids: z.array(z.string().uuid()).optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
+  /** H-6: عملة التشغيلة (اختياري) — فارغة = العملة الأساسية. تُجمَّد معها سعر الصرف. */
+  currency_code: z.string().trim().length(3).optional().nullable(),
 });
 export class CreateRunDto extends createZodDto(createRunSchema) {}
 

@@ -9,6 +9,9 @@ import {
 } from "../../../core/errors/domain-error";
 import { HrAuthService } from "./hr-auth.service";
 import { readBaseCurrency } from "../../../common/money/money";
+import { CurrencyService } from "../../currency/services/currency.service";
+import { resolveDocumentCurrency } from "../../currency/services/currency-wiring";
+import { resolveCompanyContext } from "../../../core/auth/session-context";
 import { PayrollRepository } from "../infrastructure/payroll.repository";
 import { LoansRepository } from "../infrastructure/loans.repository";
 import {
@@ -38,6 +41,7 @@ export class PayrollService {
     private readonly repo: PayrollRepository,
     private readonly loanRepo: LoansRepository,
     private readonly hrAuth: HrAuthService,
+    private readonly currencyService?: CurrencyService,
   ) {}
 
   /* ============================ الفترات ============================ */
@@ -146,14 +150,43 @@ export class PayrollService {
         settings.weekendDays,
       );
 
+      // H-6: عملة التشغيلة وسعر الصرف المجمّد. فارغة = العملة الأساسية (السلوك السابق).
+      const baseCurrency = settings.currency;
+      const requested = (input.currency_code ?? "").trim().toUpperCase() || baseCurrency;
+      let runCurrency = baseCurrency;
+      let runRate = 1;
+      if (requested !== baseCurrency) {
+        if (!this.currencyService) {
+          throw new ValidationError("عملة أجنبية لتشغيلة الرواتب غير متاحة حالياً");
+        }
+        const resolved = await resolveDocumentCurrency({
+          requestedCurrency: requested,
+          baseCurrency,
+          date: period.end_date,
+          rateResolver: (from, to, date) =>
+            this.currencyService!.resolveRateInner(
+              tx,
+              from,
+              to,
+              date,
+              resolveCompanyContext(session).companyId,
+            ).then((r) => r.rate),
+        });
+        runCurrency = resolved.currencyCode;
+        runRate = resolved.exchangeRate;
+      }
+
       const id = await this.repo.insertRun(tx, session.userId, {
         run_number: runNumber,
         period_id: period.id,
-        currency: settings.currency,
+        currency: runCurrency,
         currency_symbol: settings.currencySymbol,
         proration_basis: settings.prorationBasis,
         working_days: workingDays,
         notes: input.notes?.trim() || null,
+        currency_code: runCurrency,
+        exchange_rate: runRate,
+        base_currency_code: baseCurrency,
       });
 
       await tx.query(

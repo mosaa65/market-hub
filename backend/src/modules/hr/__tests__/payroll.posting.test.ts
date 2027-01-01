@@ -5,6 +5,7 @@
 
 import {
   buildAccrualJournalLines,
+  convertAccrualLinesToBase,
   type AccrualLine,
   type AccountMapping,
 } from "../domain/payroll.posting";
@@ -199,6 +200,26 @@ check("many: balanced", big.balanced, big);
 check("many: debit === credit exactly", big.totalDebit === big.totalCredit, {
   d: big.totalDebit,
   c: big.totalCredit,
+});
+
+/* ---------------------------------------------------------------- */
+/* H-6: تحويل قيد الرواتب بعملة أجنبية إلى العملة الأساسية          */
+/* ---------------------------------------------------------------- */
+const foreignBuilt = buildAccrualJournalLines(example, mapping);
+const conv = convertAccrualLinesToBase(foreignBuilt.lines, 2650);
+check("H-6: converted entry stays balanced", conv.totalDebit === conv.totalCredit, {
+  d: conv.totalDebit,
+  c: conv.totalCredit,
+});
+check(
+  "H-6: base amounts equal original × rate (within rounding)",
+  Math.abs(conv.totalDebit - foreignBuilt.totalDebit * 2650) <= 0.01,
+  { base: conv.totalDebit, expected: foreignBuilt.totalDebit * 2650 },
+);
+const same = convertAccrualLinesToBase(foreignBuilt.lines, 1);
+check("H-6: rate 1 leaves lines unchanged", same.totalDebit === foreignBuilt.totalDebit, {
+  a: same.totalDebit,
+  b: foreignBuilt.totalDebit,
 });
 
 /* ---------------------------------------------------------------- */

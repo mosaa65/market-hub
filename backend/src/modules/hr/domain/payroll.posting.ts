@@ -562,3 +562,41 @@ export function buildEosSettlementLines(input: EosSettlementInput): AccrualBuild
     totalNet: 0,
   };
 }
+
+/**
+ * H-6: يحوّل سطور قيد الاستحقاق من عملة التشغيلة (الأصلي) إلى العملة الأساسية
+ * بسعر صرف مجمّد، ويضبط فرق تقريب صغير على أكبر سطر لتبقى القيد متوازناً.
+ * - عند العملة الأساسية (rate = 1) يعيد السطور كما هي.
+ */
+export function convertAccrualLinesToBase(
+  lines: JournalLineDraft[],
+  exchangeRate: number,
+): { lines: JournalLineDraft[]; totalDebit: number; totalCredit: number } {
+  const rate = Number(exchangeRate) > 0 ? Number(exchangeRate) : 1;
+  const toBase = (v: number) => Math.round(v * rate * 1000) / 1000;
+  const out = lines.map((l) => ({
+    ...l,
+    debit: rate === 1 ? l.debit : toBase(l.debit),
+    credit: rate === 1 ? l.credit : toBase(l.credit),
+  }));
+  if (rate !== 1) {
+    const dr = Math.round(out.reduce((s, l) => s + l.debit, 0) * 1000) / 1000;
+    const cr = Math.round(out.reduce((s, l) => s + l.credit, 0) * 1000) / 1000;
+    const diff = Math.round((dr - cr) * 1000) / 1000;
+    if (diff !== 0) {
+      const side: "debit" | "credit" = diff > 0 ? "debit" : "credit";
+      let idx = -1;
+      for (let i = 0; i < out.length; i++) {
+        if (out[i][side] > 0 && (idx < 0 || out[i][side] > out[idx][side])) idx = i;
+      }
+      if (idx >= 0) {
+        out[idx][side] = Math.max(0, Math.round((out[idx][side] - Math.abs(diff)) * 1000) / 1000);
+      }
+    }
+  }
+  return {
+    lines: out,
+    totalDebit: Math.round(out.reduce((s, l) => s + l.debit, 0) * 1000) / 1000,
+    totalCredit: Math.round(out.reduce((s, l) => s + l.credit, 0) * 1000) / 1000,
+  };
+}

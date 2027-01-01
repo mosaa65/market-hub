@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { IdentityModule } from "../identity/identity.module";
 import { AccountingModule } from "../accounting/accounting.module";
+import { CurrencyModule } from "../currency/currency.module";
 import { HrRepository } from "./infrastructure/hr.repository";
 import { EmployeesRepository } from "./infrastructure/employees.repository";
 import { AttendanceRepository } from "./infrastructure/attendance.repository";
@@ -34,7 +35,7 @@ import { TerminationsController } from "./controllers/terminations.controller";
 import { DocumentsAssetsController } from "./controllers/documents-assets.controller";
 
 @Module({
-  imports: [IdentityModule, AccountingModule],
+  imports: [IdentityModule, AccountingModule, CurrencyModule],
   controllers: [
     HrController,
     EmployeesController,
