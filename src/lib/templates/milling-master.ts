@@ -124,7 +124,7 @@ export function renderMillingMasterTemplate(
           ${
             isDelivery
               ? `<td style="padding: 10px 8px; text-align: center; font-weight: 800; color: #059669;">${qty(l.qty)}${l.unit ? ` ${esc(l.unit)}` : ""}${l.currentKg ? ` <small style="color:#64748b">(${qty(l.currentKg)} كجم)</small>` : ""}</td>
-                 <td style="padding: 10px 8px; text-align: left; font-size: 11px; color: #64748b;">${esc(l.note || "تسليم دفعة")}</td>`
+                 <td style="padding: 10px 8px; text-align: left; font-size: 11px; color: #64748b;">${esc(l.note && !/^\d[\d.,]*\s*كجم$/.test(l.note.trim()) ? l.note : "—")}</td>`
               : `<td style="padding: 10px 8px; color: #475569;">${esc(isCustodyLine(l) ? custodyDetail(l) : l.note || l.unit || "—")}</td>
                  <td style="padding: 10px 8px; text-align: center; font-weight: 700; color: #0f172a;">${qty(l.qty)} ${esc(l.unit || "")}</td>
                  <td style="padding: 10px 8px; text-align: left; font-weight: 600; color: #0f172a;">${isCustodyLine(l) ? `<span style="color:#94a3b8">—</span>` : money(l.price)}</td>
@@ -408,8 +408,8 @@ export function renderMillingMasterTemplate(
           <th>الصنف / بيان الخدمة</th>
           ${
             isDelivery
-              ? `<th style="text-align: center;">المسلَّم الآن</th>
-                 <th style="text-align: left;">بيان التسليم والملاحظات</th>`
+              ? `<th style="text-align: center;">الكمية</th>
+                 <th style="text-align: left;">الملاحظات</th>`
               : `<th>المواصفات</th>
                   <th style="text-align: center;">العدد</th>
                  <th style="text-align: left;">سعر الوحدة</th>
@@ -629,9 +629,9 @@ export function renderMillingThermalTemplate(
           ? "intake"
           : "invoice";
   const theme = {
-    intake: { accent: "#a15c07", soft: "#fdf6e7", line: "#f0d9a8", label: "حبوب العميل (أمانة)" },
-    milling: { accent: "#3f3cbb", soft: "#f0f1fe", line: "#cfd2fb", label: "تشغيل الطحن" },
-    delivery: { accent: "#047857", soft: "#ecfdf5", line: "#b7ebd3", label: "تسليم للعميل" },
+    intake: { accent: "#a15c07", soft: "#fdf8ee", line: "#e9d5aa", label: "حبوب العميل (أمانة)" },
+    milling: { accent: "#3f3cbb", soft: "#f4f5fe", line: "#cfd2fb", label: "" },
+    delivery: { accent: "#047857", soft: "#f0fdf7", line: "#b7ebd3", label: "" },
     invoice: { accent: "#1f2937", soft: "#f6f7f9", line: "#e3e6ea", label: "" },
   }[variant];
   const defaultTitle = {
@@ -641,6 +641,10 @@ export function renderMillingThermalTemplate(
     invoice: "فاتورة",
   }[variant];
   const title = esc(doc.title || defaultTitle);
+  const rawStatus = String(doc.status ?? "").trim();
+  const normalizedStatus = variant === "delivery" && rawStatus === "تم التسليم" ? "" : rawStatus;
+  const sublineParts = [theme.label, normalizedStatus].filter(Boolean);
+  const subline = sublineParts.join(" · ");
 
   const rawCompanyName =
     doc.company?.arabicName ||
@@ -694,20 +698,29 @@ export function renderMillingThermalTemplate(
   };
 
   const metric = (label: string, value: string, strong = false) =>
-    `<div class="mt-metric${strong ? " strong" : ""}"><span>${esc(label)}</span><b dir="auto">${value}</b></div>`;
+    `<div class="mt-metric${strong ? " strong" : ""}"><span>${esc(label)}</span><b>${value}</b></div>`;
 
   const grainCard = (line: DocumentLine) => {
+    const bags = bagsOf(line);
     const kg = kgOf(line, line.remainingKg ?? line.currentKg);
     const remainingBags = line.remainingQty;
+    const showRemaining =
+      remainingBags !== undefined && remainingBags !== null && remainingBags !== bags;
     return `<article class="mt-card">
       <header><strong>${esc(stripMillingPrefix(line.product))}</strong>${
         line.code ? `<em dir="ltr">${esc(line.code)}</em>` : ""
       }</header>
-      <div class="mt-metrics">
-        ${metric("العدد", bagsCell(line))}
+      <div class="mt-metrics${bags > 0 ? "" : " single"}">
+        ${bags > 0 ? metric("العدد", bagsCell(line)) : ""}
         ${metric("الوزن الصافي", kgText(kg), true)}
-        ${remainingBags !== undefined && remainingBags !== null ? metric("غير المطحون", qtyText(remainingBags)) : ""}
       </div>
+      ${
+        showRemaining
+          ? `<div class="mt-card-foot"><span>غير المطحون</span><b>${
+              remainingBags === 0 ? "تم الطحن بالكامل" : qtyText(remainingBags)
+            }</b></div>`
+          : ""
+      }
     </article>`;
   };
 
@@ -729,12 +742,15 @@ export function renderMillingThermalTemplate(
   };
 
   const deliveryCard = (line: DocumentLine) => {
+    const bags = bagsOf(line);
     const deliveredKg = kgOf(line, line.currentKg);
     return `<article class="mt-card">
-      <header><strong>${esc(stripMillingPrefix(line.product))}</strong><span class="mt-chip">مسلَّم</span></header>
-      <div class="mt-metrics">
-        ${metric("المسلَّم الآن", bagsCell(line), true)}
-        ${metric("الوزن المسلَّم", kgText(deliveredKg), true)}
+      <header><strong>${esc(stripMillingPrefix(line.product))}</strong>${
+        line.code ? `<em dir="ltr">${esc(line.code)}</em>` : ""
+      }</header>
+      <div class="mt-metrics${bags > 0 ? "" : " single"}">
+        ${bags > 0 ? metric("العدد", bagsCell(line)) : ""}
+        ${metric("الوزن", kgText(deliveredKg), true)}
       </div>
       ${opts.showNotes && line.note && !/^\d[\d.,]*\s*كجم$/.test(line.note.trim()) ? `<p class="mt-note">${esc(line.note)}</p>` : ""}
     </article>`;
@@ -830,34 +846,38 @@ export function renderMillingThermalTemplate(
     @page { size: var(--print-paper-width, 80mm) auto; margin: 0; }
     * { box-sizing: border-box; }
     html, body { margin:0; padding:0; background:#fff; color:#111827; font-family:'IBM Plex Sans Arabic','Cairo','Segoe UI',Tahoma,sans-serif; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-    .mt { --a:${theme.accent}; --soft:${theme.soft}; --ln:${theme.line}; width:var(--print-paper-width, 80mm); margin:0 auto; padding:4.5mm 3.6mm 3mm; font-size:10.5px; line-height:1.45; }
-    .mt-head { text-align:center; padding-bottom:6px; }
+    .mt { --a:${theme.accent}; --soft:${theme.soft}; --ln:${theme.line}; width:var(--print-paper-width, 80mm); margin:0 auto; padding:4.5mm 3.6mm 3.5mm; font-size:10.5px; line-height:1.45; font-variant-numeric:tabular-nums; }
+    .mt-head { text-align:center; padding-bottom:7px; }
     .mt-logo { display:block; max-width:28mm; max-height:13mm; object-fit:contain; margin:0 auto 4px; }
-    .mt-company { display:block; font-size:14px; font-weight:900; letter-spacing:-.01em; }
-    .mt-contact { color:#4b5563; font-size:9.5px; }
-    .mt-title { display:flex; align-items:center; justify-content:center; gap:6px; margin-top:6px; }
-    .mt-title strong { padding:3px 11px; border-radius:999px; background:var(--a); color:#fff; font-size:11.5px; font-weight:900; }
-    .mt-badge { font-size:9px; font-weight:800; color:var(--a); border:1px solid var(--ln); background:var(--soft); border-radius:999px; padding:2px 7px; }
-    .mt-status { margin-top:4px; font-size:9.5px; color:#374151; font-weight:700; }
-    .mt-meta { border-top:1.5px solid var(--a); border-bottom:1px dashed #cbd5e1; padding:5px 1px; }
-    .mt-meta-row { display:flex; justify-content:space-between; gap:8px; padding:1.5px 0; }
-    .mt-meta-row span { color:#6b7280; flex:0 0 auto; }
-    .mt-meta-row strong { font-weight:800; text-align:left; overflow-wrap:anywhere; min-width:0; }
-    .mt-section { margin-top:7px; }
-    .mt-section h2 { display:flex; align-items:center; gap:5px; margin:0 0 4px; font-size:11px; font-weight:900; color:#111827; }
-    .mt-section h2 i { width:6px; height:6px; border-radius:2px; background:var(--a); display:inline-block; }
-    .mt-card { border:1px solid var(--ln); background:var(--soft); border-radius:9px; padding:5px 7px; margin:4px 0; break-inside:avoid; }
-    .mt-card header { display:flex; justify-content:space-between; align-items:center; gap:6px; padding-bottom:3px; margin-bottom:3px; border-bottom:1px dashed var(--ln); }
-    .mt-card header strong { font-size:11.5px; font-weight:900; }
-    .mt-card header em { font-style:normal; font-size:9px; color:#6b7280; }
-    .mt-chip { font-size:8.5px; font-weight:900; color:#fff; background:var(--a); border-radius:999px; padding:1px 6px; }
-    .mt-metrics { display:grid; grid-template-columns:1fr 1fr; gap:2px 8px; }
-    .mt-metric { display:flex; flex-direction:column; min-width:0; }
-    .mt-metric span { color:#6b7280; font-size:8.8px; }
-    .mt-metric b { font-size:10.8px; font-weight:800; overflow-wrap:anywhere; }
-    .mt-metric.strong b { color:var(--a); font-size:11.5px; font-weight:900; }
-    .mt-metric small, .mt-item small { font-size:8.8px; color:#6b7280; font-weight:700; }
-    .mt-strip { display:flex; justify-content:space-between; gap:6px; margin-top:4px; padding:4px 7px; border-radius:7px; background:var(--a); color:#fff; font-weight:800; font-size:10px; }
+    .mt-company { display:block; font-size:14.5px; font-weight:900; color:#0f172a; letter-spacing:-.01em; }
+    .mt-contact { color:#4b5563; font-size:9.5px; margin-top:1px; }
+    .mt-title { margin-top:7px; }
+    .mt-title strong { display:block; width:100%; padding:5px 10px; border-radius:7px; background:var(--a); color:#fff; font-size:12px; font-weight:900; letter-spacing:.01em; }
+    .mt-subline { margin-top:5px; font-size:9.3px; color:#475569; font-weight:700; }
+    .mt-meta { border-top:2px solid var(--a); border-bottom:1px solid #cbd5e1; padding:4px 1px; }
+    .mt-meta-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:2.5px 0; border-bottom:1px dotted #e5e7eb; }
+    .mt-meta-row:last-child { border-bottom:0; }
+    .mt-meta-row span { color:#64748b; font-size:9.6px; font-weight:600; flex:0 0 auto; }
+    .mt-meta-row strong { font-weight:800; color:#0f172a; text-align:left; overflow-wrap:anywhere; min-width:0; }
+    .mt-section { margin-top:8px; }
+    .mt-section h2 { display:flex; align-items:center; gap:5px; margin:0 0 5px; font-size:10.8px; font-weight:900; color:#0f172a; }
+    .mt-section h2 i { width:3px; height:11px; border-radius:2px; background:var(--a); display:inline-block; flex:0 0 auto; }
+    .mt-card { border:1px solid var(--ln); border-inline-start:3px solid var(--a); background:var(--soft); border-radius:7px; padding:6px 8px; margin:4px 0; break-inside:avoid; }
+    .mt-card header { display:flex; justify-content:space-between; align-items:center; gap:6px; padding-bottom:4px; margin-bottom:5px; border-bottom:1px dashed var(--ln); }
+    .mt-card header strong { font-size:11.5px; font-weight:900; color:#0f172a; line-height:1.35; }
+    .mt-card header em { font-style:normal; font-size:9px; color:#64748b; }
+    .mt-metrics { display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; }
+    .mt-metrics.single { grid-template-columns:1fr; }
+    .mt-metric { display:flex; flex-direction:column; align-items:flex-start; gap:1px; min-width:0; }
+    .mt-metric span { color:#64748b; font-size:8.8px; font-weight:600; }
+    .mt-metric b { font-size:11px; font-weight:800; color:#0f172a; text-align:start; overflow-wrap:anywhere; }
+    .mt-metric.strong b { color:var(--a); font-size:11.8px; font-weight:900; }
+    .mt-metric small, .mt-item small { font-size:8.8px; color:#64748b; font-weight:700; }
+    .mt-card-foot { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:5px; padding-top:4px; border-top:1px dashed var(--ln); font-size:9.3px; }
+    .mt-card-foot span { color:#64748b; font-weight:600; }
+    .mt-card-foot b { color:var(--a); font-weight:800; }
+    .mt-strip { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px; padding:4.5px 8px; border-radius:6px; background:var(--soft); border:1.2px solid var(--a); color:#0f172a; font-weight:800; font-size:10px; }
+    .mt-strip b { color:var(--a); font-weight:900; }
     .mt-item { padding:4px 0; border-bottom:1px dashed #e5e7eb; }
     .mt-item:last-child { border-bottom:0; }
     .mt-item-head { display:flex; justify-content:space-between; gap:8px; font-weight:800; }
@@ -873,11 +893,11 @@ export function renderMillingThermalTemplate(
     .mt-fin-row.tone-negative b { color:#b42318; }
     .mt-total { display:flex; justify-content:space-between; align-items:center; margin:4px 0; padding:5px 8px; border-radius:8px; background:#111827; color:#fff; font-size:12.5px; font-weight:900; }
     .mt-due { display:flex; justify-content:space-between; margin-top:4px; padding:4px 8px; border-radius:8px; border:1.2px solid #b42318; color:#b42318; font-weight:900; }
-    .mt-notes { margin-top:7px; padding:5px 7px; border-radius:8px; background:#f9fafb; border:1px solid #eef0f3; color:#374151; font-size:9.2px; }
+    .mt-notes { margin-top:7px; padding:5px 8px; border-radius:6px; background:#f8fafc; border:1px solid #e2e8f0; border-inline-start:2.5px solid var(--ln); color:#334155; font-size:9px; line-height:1.45; }
     .mt-signs { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; text-align:center; font-size:9px; color:#4b5563; }
     .mt-signs span { display:block; height:16px; border-bottom:1px solid #9ca3af; margin-bottom:2px; }
     .code-wrap { margin:7px auto 2px; text-align:center; max-width:100%; overflow:hidden; }
-    .mt-rights { text-align:center; font-size:7.5px; color:#9ca3af; padding:3px 0 0; }
+    .mt-rights { text-align:center; font-size:7.5px; color:#9ca3af; padding:4px 0 0; }
     ${UNIVERSAL_FOOTER_CSS}
     @media screen { body { background:#eef1f5; padding:14px 0; } .mt { background:#fff; box-shadow:0 2px 18px rgba(16,24,40,.12); border-radius:4px; } }
   </style>
@@ -888,8 +908,8 @@ export function renderMillingThermalTemplate(
       ${opts.showLogo && logoUrl ? `<img class="mt-logo" src="${esc(logoUrl)}" alt="${compName}" />` : ""}
       ${opts.showCompanyInfo && compName ? `<strong class="mt-company">${compName}</strong>` : ""}
       ${opts.showCompanyInfo && (compAddress || compPhone) ? `<div class="mt-contact">${[compAddress, compPhone ? `<span dir="ltr">${compPhone}</span>` : ""].filter(Boolean).join(" · ")}</div>` : ""}
-      <div class="mt-title"><strong>${title}</strong>${theme.label ? `<span class="mt-badge">${esc(theme.label)}</span>` : ""}</div>
-      ${doc.status ? `<div class="mt-status">${esc(doc.status)}</div>` : ""}
+      <div class="mt-title"><strong>${title}</strong></div>
+      ${subline ? `<div class="mt-subline">${esc(subline)}</div>` : ""}
     </header>
     <section class="mt-meta">
       ${opts.showDocNumberDate ? meta("رقم المستند", doc.number, "ltr") : ""}

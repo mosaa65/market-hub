@@ -2109,7 +2109,9 @@ function MillingIntakePage() {
             onClose={() => setPrintModalOpen(false)}
             doc={printDoc}
             documentType="mill_document"
-            title="معاينة وطباعة فاتورة الاستلام"
+            title={
+              printDoc.title ? `معاينة وطباعة ${printDoc.title}` : "معاينة وطباعة سند الاستلام"
+            }
             customerName={activeDetails?.customers?.name || undefined}
             customerPhone={activeDetails?.customers?.phone || undefined}
           />

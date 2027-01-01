@@ -1079,8 +1079,8 @@ export function buildMillingDocumentUnifiedDoc(
     // ورقة يُقرأ سنينَ بعد التسليم، والافتراض الخاطئ فيه لا يمكن تصحيحه لاحقًا.
     payment: inv?.payment_method ? paymentMethodLabel(inv.payment_method) : "—",
     notes: receiptOnly
-      ? "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. تصدر فاتورة أجور الطحن والتجهيز عند الطحن على الكمية المطحونة فعلياً."
-      : "الحبوب والنواتج تخص العميل وتُدار بشكل مستقل عن مخزون المنشأة. أجور الخدمة مثبتة بالفاتورة الرسمية المبينة أعلاه.",
+      ? "الحبوب والنواتج أمانة للعميل ولا تدخل مخزون المنشأة؛ تصدر فاتورة الأجور عند الطحن."
+      : "الحبوب والنواتج أمانة للعميل؛ أجور الخدمة مثبتة بالفاتورة الرسمية المبينة أعلاه.",
     options: {
       showFinancialDetails: !receiptOnly,
       showPaymentInfo: !receiptOnly,
@@ -2031,10 +2031,9 @@ export function buildCustodyDeliveryDoc({
         l.deliveredBags > 0 && l.deliveredKg > 0
           ? Math.round((l.deliveredKg / l.deliveredBags) * 1000) / 1000
           : null,
-      note:
-        l.note || (l.deliveredBags > 0 && l.deliveredKg > 0 ? `${l.deliveredKg} كجم` : undefined),
+      note: l.note || undefined,
     })),
-    notes: notes || "تم تسليم الكميات الموضحة أعلاه للعميل بموجب إذن الصرف المعتمد.",
+    notes: notes || undefined,
     options: {
       showFinancialDetails: false,
       showPaymentInfo: false,

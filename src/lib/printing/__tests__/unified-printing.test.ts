@@ -542,6 +542,8 @@ check(
 
 const deliveryReceiptDoc = {
   ...docFor("delivery_note"),
+  title: "سند تسليم الحبوب ونواتج الطحن",
+  status: "تم التسليم",
   lines: [
     {
       product: "دقيق بر",
@@ -564,9 +566,71 @@ check(
   !deliveryThermalHtml.includes("السابق: 40") && !deliveryThermalHtml.includes("المتبقي: 28"),
 );
 check(
+  "delivery thermal receipt avoids duplicated delivery badges and status lines",
+  !deliveryThermalHtml.includes("تسليم للعميل") &&
+    !deliveryThermalHtml.includes('class="mt-chip"') &&
+    !deliveryThermalHtml.includes('<div class="mt-subline">تم التسليم</div>') &&
+    deliveryThermalHtml.includes("<span>العدد</span>") &&
+    deliveryThermalHtml.includes("<span>الوزن</span>"),
+);
+check(
   "delivery master receipt omits previous and remaining balance columns",
   !deliveryMasterHtml.includes("الرصيد السابق") &&
     !deliveryMasterHtml.includes("المتبقي بذمة المطحنة"),
+);
+
+const freshIntakeReceipt = renderMillingThermalTemplate(
+  {
+    ...docFor("mill_document"),
+    title: "سند استلام حبوب",
+    status: "مستلم — بانتظار الطحن",
+    lines: [
+      {
+        product: "حبوب مستلمة: قمح",
+        qty: 10,
+        bags: 10,
+        kg: 250,
+        bagSizeKg: 25,
+        remainingQty: 10,
+        price: 0,
+        total: 0,
+      },
+    ],
+  },
+  LABELS,
+  true,
+);
+check(
+  "fresh intake receipt omits redundant unmilled count equal to received bags",
+  !freshIntakeReceipt.includes("غير المطحون") &&
+    freshIntakeReceipt.includes("حبوب العميل (أمانة) · مستلم — بانتظار الطحن"),
+);
+
+const partialIntakeReceipt = renderMillingThermalTemplate(
+  {
+    ...docFor("mill_document"),
+    title: "سند استلام حبوب",
+    lines: [
+      {
+        product: "حبوب مستلمة: قمح",
+        qty: 10,
+        bags: 10,
+        kg: 250,
+        bagSizeKg: 25,
+        remainingQty: 4,
+        price: 0,
+        total: 0,
+      },
+    ],
+  },
+  LABELS,
+  true,
+);
+check(
+  "partially milled intake receipt shows unmilled count in card footer",
+  partialIntakeReceipt.includes('class="mt-card-foot"') &&
+    partialIntakeReceipt.includes("غير المطحون") &&
+    partialIntakeReceipt.includes("<b>4</b>"),
 );
 
 const settingsMillingSampleHtml = renderUnifiedDocument({
