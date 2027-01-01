@@ -1,4 +1,5 @@
 import { money } from "@/lib/format";
+import { COUNTRIES, DEFAULT_COUNTRY, type Country } from "@/lib/country-data";
 import type {
   PersonalLedgerBalance,
   PersonalLedgerParty,
@@ -21,6 +22,144 @@ export function personalBalanceFor(
       payable: 0,
     }
   );
+}
+
+export function personalLastMovementDate(
+  party: PersonalLedgerParty | null | undefined,
+  currencyCode?: string,
+): string | null {
+  if (!party) return null;
+  if (currencyCode) {
+    return personalBalanceFor(party, currencyCode).lastMovementDate ?? null;
+  }
+  const dates = party.balances
+    .map((b) => b.lastMovementDate)
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  return dates.length ? dates[dates.length - 1] : null;
+}
+
+export interface PersonalPartyMetrics {
+  total: number;
+  activeCount: number;
+  inactiveCount: number;
+  receivable: number;
+  receivableCount: number;
+  payable: number;
+  payableCount: number;
+  settledCount: number;
+  net: number;
+}
+
+export function computePersonalPartyMetrics(
+  parties: PersonalLedgerParty[],
+  currencyCode: string,
+): PersonalPartyMetrics {
+  let activeCount = 0;
+  let receivable = 0;
+  let receivableCount = 0;
+  let payable = 0;
+  let payableCount = 0;
+  let settledCount = 0;
+
+  for (const party of parties) {
+    if (party.is_active) activeCount += 1;
+    const balance = personalBalanceFor(party, currencyCode);
+    receivable += balance.receivable;
+    payable += balance.payable;
+    if (balance.receivable > 0.005) receivableCount += 1;
+    if (balance.payable > 0.005) payableCount += 1;
+    if (Math.abs(balance.net) <= 0.005) settledCount += 1;
+  }
+
+  return {
+    total: parties.length,
+    activeCount,
+    inactiveCount: parties.length - activeCount,
+    receivable,
+    receivableCount,
+    payable,
+    payableCount,
+    settledCount,
+    net: receivable - payable,
+  };
+}
+
+export interface PersonalVoucherMetrics {
+  totalAmount: number;
+  totalCount: number;
+  payments: number;
+  paymentCount: number;
+  receipts: number;
+  receiptCount: number;
+  openingCount: number;
+  reversedCount: number;
+  receivable: number;
+  receivableCount: number;
+  payable: number;
+  payableCount: number;
+}
+
+export function computePersonalVoucherMetrics(
+  vouchers: PersonalLedgerVoucher[],
+  parties: PersonalLedgerParty[],
+  currencyCode: string,
+): PersonalVoucherMetrics {
+  const inCurrency = vouchers.filter((row) => row.currency_code === currencyCode);
+  const posted = inCurrency.filter((row) => row.status === "POSTED");
+  const receipts = posted.filter((row) => row.voucher_type === "RECEIPT");
+  const payments = posted.filter((row) => row.voucher_type === "PAYMENT");
+  const openingCount = inCurrency.filter((row) => row.voucher_type === "OPENING").length;
+  const reversedCount = inCurrency.filter((row) => row.status === "REVERSED").length;
+
+  let receivable = 0;
+  let receivableCount = 0;
+  let payable = 0;
+  let payableCount = 0;
+  for (const party of parties) {
+    const balance = personalBalanceFor(party, currencyCode);
+    receivable += balance.receivable;
+    payable += balance.payable;
+    if (balance.receivable > 0.005) receivableCount += 1;
+    if (balance.payable > 0.005) payableCount += 1;
+  }
+
+  return {
+    totalAmount: posted.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+    totalCount: posted.length,
+    payments: payments.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+    paymentCount: payments.length,
+    receipts: receipts.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+    receiptCount: receipts.length,
+    openingCount,
+    reversedCount,
+    receivable,
+    receivableCount,
+    payable,
+    payableCount,
+  };
+}
+
+export function parsePersonalPhone(raw?: string | null): { country: Country; local: string } {
+  if (!raw || !raw.trim()) {
+    return { country: DEFAULT_COUNTRY, local: "" };
+  }
+  const clean = raw.trim();
+  for (const c of COUNTRIES) {
+    if (clean.startsWith(c.dialCode)) {
+      return { country: c, local: clean.slice(c.dialCode.length).trim() };
+    }
+  }
+  for (const c of COUNTRIES) {
+    const dialNoPlus = c.dialCode.replace("+", "");
+    if (clean.startsWith("00" + dialNoPlus)) {
+      return { country: c, local: clean.slice(("00" + dialNoPlus).length).trim() };
+    }
+    if (clean.startsWith(dialNoPlus) && clean.length >= dialNoPlus.length + 6) {
+      return { country: c, local: clean.slice(dialNoPlus.length).trim() };
+    }
+  }
+  return { country: DEFAULT_COUNTRY, local: clean };
 }
 
 /** وصف الحركة: التصنيف القديم إن وُجد، وإلا نوع السند نفسه (قبض/صرف). */

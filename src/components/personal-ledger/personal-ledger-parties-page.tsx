@@ -1,18 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  CirclePlus,
+  CreditCard,
+  DollarSign,
   Edit3,
   Eye,
   HandCoins,
+  Pencil,
+  Phone,
+  Plus,
   Receipt,
   UserRound,
   UserRoundX,
-  UsersRound,
+  Users,
+  Wallet,
 } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
 import { PartyAvatar } from "@/components/commerce/party-picker";
+import { Ltr } from "@/components/ltr-value";
 import { IconButton } from "@/components/ui/icon-button";
+import { PrimaryAction } from "@/components/ui/primary-action";
+import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import {
@@ -24,10 +31,15 @@ import { Input } from "@/components/ui/input";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { AmountInput } from "@/components/ui/amount-input";
-import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsView } from "@/components/ui/records-view";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { VortexMetricCard } from "@/components/vortex-ui";
+import {
+  TableToolbar,
+  VortexMetricCard,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/vortex-ui";
 import {
   Sheet,
   SheetContent,
@@ -44,7 +56,9 @@ import {
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useI18n } from "@/lib/i18n";
 import {
+  computePersonalPartyMetrics,
   personalBalanceFor,
+  personalLastMovementDate,
   personalMoney,
   personalMovementLabel,
   personalVoucherTypeLabel,
@@ -53,19 +67,26 @@ import type { PersonalLedgerParty } from "@/lib/personal-ledger/types";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
 import { toast } from "@/components/ui/sonner";
 import { todayKey } from "@/lib/time/business-date";
+import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
 
 const inputClass = "h-10 rounded-xl";
+
+type FilterType = "all" | "debt" | "credit" | "active";
 
 export function PersonalLedgerPartiesPage() {
   const { lang } = useI18n();
   const ar = lang === "ar";
   const partiesQuery = usePersonalLedgerParties();
-  const parties = partiesQuery.data ?? [];
+  const parties = useMemo(() => partiesQuery.data ?? [], [partiesQuery.data]);
   const { activeCurrencies, baseCurrency } = useCurrencies();
-  const [currencyCode, setCurrencyCode] = useState(baseCurrency);
+
   const [search, setSearch] = useState("");
+  const [filterType, setFilterType] = useState<FilterType>("all");
+  const [filters, setFilters] = useState<FilterValues>({});
+  const [sortKey, setSortKey] = useState<string>("name_asc");
   const [viewMode, setViewMode] = usePersistedViewMode("personal-ledger-parties", "table");
   const [sort, setSort] = useState<DataTableSort | null>(null);
+
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PersonalLedgerParty | null>(null);
   const [selected, setSelected] = useState<PersonalLedgerParty | null>(null);
@@ -75,6 +96,7 @@ export function PersonalLedgerPartiesPage() {
   } | null>(null);
   const openVoucher = (type: PersonalVoucherDialogType, party: PersonalLedgerParty) =>
     setVoucher({ type, partyId: party.id });
+
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
@@ -84,126 +106,356 @@ export function PersonalLedgerPartiesPage() {
   const [openingSide, setOpeningSide] = useState<"RECEIVABLE" | "PAYABLE">("RECEIVABLE");
   const [openingCurrency, setOpeningCurrency] = useState(baseCurrency);
   const [openingDate, setOpeningDate] = useState(todayKey());
+
   const { createParty, updateParty } = usePersonalLedgerMutations();
   const statementQuery = usePersonalLedgerVouchers(
     selected ? { partyId: selected.id, limit: 5000 } : { limit: 1 },
   );
+
+  // العملة المختارة من داخل نموذج الفلترة، وتعود للعملة الأساسية عند المسح.
+  const selectedCurrencyFilter =
+    typeof filters.currency === "string" && filters.currency ? filters.currency : "";
+  const currencyCode = activeCurrencies.some((c) => c.code === selectedCurrencyFilter)
+    ? selectedCurrencyFilter
+    : baseCurrency;
   const currency = activeCurrencies.find((item) => item.code === currencyCode);
   const symbol = currency?.symbol || currencyCode;
 
-  useEffect(() => {
-    if (!activeCurrencies.some((item) => item.code === currencyCode) && baseCurrency)
-      setCurrencyCode(baseCurrency);
-    if (!activeCurrencies.some((item) => item.code === openingCurrency) && baseCurrency)
-      setOpeningCurrency(baseCurrency);
-  }, [activeCurrencies, baseCurrency, currencyCode, openingCurrency]);
+  const filterDefinitions: FilterDefinition[] = useMemo(() => {
+    const defs: FilterDefinition[] = [
+      {
+        key: "created_at",
+        label: ar ? "تاريخ التسجيل" : "Registration Date",
+        type: "date-range",
+      },
+      {
+        key: "is_active",
+        label: ar ? "حالة النشاط" : "Status",
+        type: "select",
+        options: [
+          { value: "true", label: ar ? "نشط فقط" : "Active only" },
+          { value: "false", label: ar ? "موقوف فقط" : "Inactive only" },
+        ],
+      },
+      {
+        key: "debt_type",
+        label: ar ? "حالة الرصيد" : "Balance Type",
+        type: "select",
+        options: [
+          { value: "debt", label: ar ? "عليهم مبالغ (لك عندهم)" : "Owes you" },
+          { value: "credit", label: ar ? "لهم رصيد (عليك لهم)" : "You owe" },
+          { value: "zero", label: ar ? "خالص (صفر)" : "Settled (zero)" },
+        ],
+      },
+    ];
+    if (activeCurrencies.length > 1) {
+      defs.unshift({
+        key: "currency",
+        label: ar ? "العملة" : "Currency",
+        type: "select",
+        options: activeCurrencies.map((c) => ({
+          value: c.code,
+          label: `${ar ? c.name_ar : c.name_en} (${c.symbol || c.code})`,
+        })),
+      });
+    }
+    return defs;
+  }, [ar, activeCurrencies]);
+
+  const sortOptions: SortOption[] = useMemo(
+    () => [
+      { value: "name_asc", label: ar ? "الاسم (أ - ي)" : "Name (A - Z)" },
+      { value: "name_desc", label: ar ? "الاسم (ي - أ)" : "Name (Z - A)" },
+      { value: "debt_desc", label: ar ? "الأعلى مديونية (عليهم)" : "Highest Owed" },
+      { value: "credit_desc", label: ar ? "الأعلى رصيداً (لهم)" : "Highest Credit" },
+      { value: "date_desc", label: ar ? "الأحدث تسجيلاً" : "Newest Registered" },
+      { value: "date_asc", label: ar ? "الأقدم تسجيلاً" : "Oldest Registered" },
+    ],
+    [ar],
+  );
+
+  const metrics = useMemo(
+    () => computePersonalPartyMetrics(parties, currencyCode),
+    [parties, currencyCode],
+  );
+
+  const searchIndex = useMemo(
+    () => buildSearchIndex(parties, (p) => [p.name, p.phone, p.notes]),
+    [parties],
+  );
+
+  const searched = useMemo(() => {
+    const q = search.trim();
+    if (!q) return parties;
+    return fuzzySearch(searchIndex, q, { threshold: 0.5, requireAll: true }).map((m) => m.item);
+  }, [parties, search, searchIndex]);
 
   const visibleRows = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    const filtered = parties.filter((party) => {
-      if (!query) return true;
-      return [party.name, party.phone, party.notes]
-        .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase().includes(query));
-    });
-    if (!sort) return filtered;
-    const direction = sort.direction === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      if (sort.key === "name") return a.name.localeCompare(b.name) * direction;
-      const aBalance = personalBalanceFor(a, currencyCode);
-      const bBalance = personalBalanceFor(b, currencyCode);
-      if (sort.key === "receivable") return (aBalance.receivable - bBalance.receivable) * direction;
-      if (sort.key === "payable") return (aBalance.payable - bBalance.payable) * direction;
-      return a.created_at.localeCompare(b.created_at) * direction;
-    });
-  }, [parties, search, sort, currencyCode]);
+    let list = searched.filter((party) => {
+      const bal = personalBalanceFor(party, currencyCode).net;
+      if (filterType === "debt" && bal <= 0.005) return false;
+      if (filterType === "credit" && bal >= -0.005) return false;
+      if (filterType === "active" && !party.is_active) return false;
 
-  const totals = useMemo(() => {
+      if (filters.is_active && String(party.is_active) !== filters.is_active) return false;
+      if (filters.debt_type) {
+        if (filters.debt_type === "debt" && bal <= 0.005) return false;
+        if (filters.debt_type === "credit" && bal >= -0.005) return false;
+        if (filters.debt_type === "zero" && Math.abs(bal) > 0.005) return false;
+      }
+      if (filters.created_at && typeof filters.created_at === "object") {
+        const rowTime = new Date(party.created_at).getTime();
+        if (filters.created_at.from && rowTime < new Date(filters.created_at.from).getTime()) {
+          return false;
+        }
+        if (filters.created_at.to) {
+          const toDate = new Date(filters.created_at.to);
+          toDate.setHours(23, 59, 59, 999);
+          if (rowTime > toDate.getTime()) return false;
+        }
+      }
+      return true;
+    });
+
+    list = [...list].sort((a, b) => {
+      const aBal = personalBalanceFor(a, currencyCode);
+      const bBal = personalBalanceFor(b, currencyCode);
+      if (sort) {
+        const dir = sort.direction === "asc" ? 1 : -1;
+        switch (sort.key) {
+          case "name":
+            return a.name.localeCompare(b.name, "ar") * dir;
+          case "phone":
+            return (a.phone ?? "").localeCompare(b.phone ?? "") * dir;
+          case "receivable":
+            return (aBal.receivable - bBal.receivable) * dir;
+          case "payable":
+            return (aBal.payable - bBal.payable) * dir;
+          case "net":
+            return (aBal.net - bBal.net) * dir;
+          case "status":
+            return (Number(a.is_active) - Number(b.is_active)) * dir;
+          case "lastMovement": {
+            const ad = personalLastMovementDate(a, currencyCode) ?? "";
+            const bd = personalLastMovementDate(b, currencyCode) ?? "";
+            return ad.localeCompare(bd) * dir;
+          }
+          default:
+            return a.created_at.localeCompare(b.created_at) * dir;
+        }
+      }
+      switch (sortKey) {
+        case "name_desc":
+          return b.name.localeCompare(a.name, "ar");
+        case "debt_desc":
+          return bBal.receivable - aBal.receivable || bBal.net - aBal.net;
+        case "credit_desc":
+          return bBal.payable - aBal.payable || aBal.net - bBal.net;
+        case "date_desc":
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        case "date_asc":
+          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+        default:
+          return a.name.localeCompare(b.name, "ar");
+      }
+    });
+    return list;
+  }, [searched, filterType, filters, sortKey, sort, currencyCode]);
+
+  const getRecordIndicator = (party: PersonalLedgerParty) => {
+    const bal = personalBalanceFor(party, currencyCode).net;
+    if (!party.is_active) {
+      return {
+        barClass: "bg-muted-foreground/40",
+        label: ar ? "موقوف" : "Inactive",
+        toneClass: "bg-muted text-muted-foreground border-border",
+      };
+    }
+    if (bal > 0.005) {
+      return {
+        barClass: "bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.3)]",
+        label: ar ? "عليه" : "Owes you",
+        toneClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+      };
+    }
+    if (bal < -0.005) {
+      return {
+        barClass: "bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]",
+        label: ar ? "له" : "You owe",
+        toneClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+      };
+    }
     return {
-      active: parties.filter((party) => party.is_active).length,
-      receivableCount: parties.filter(
-        (party) => personalBalanceFor(party, currencyCode).receivable > 0.005,
-      ).length,
-      payableCount: parties.filter(
-        (party) => personalBalanceFor(party, currencyCode).payable > 0.005,
-      ).length,
-      receivable: parties.reduce(
-        (sum, party) => sum + personalBalanceFor(party, currencyCode).receivable,
-        0,
-      ),
-      payable: parties.reduce(
-        (sum, party) => sum + personalBalanceFor(party, currencyCode).payable,
-        0,
-      ),
+      barClass: "bg-primary shadow-[0_0_10px_rgba(59,130,246,0.3)]",
+      label: ar ? "خالص" : "Settled",
+      toneClass: "bg-primary/10 text-primary border-primary/20",
     };
-  }, [parties, currencyCode]);
+  };
 
-  const columns: DataTableColumn<PersonalLedgerParty>[] = [
-    {
-      key: "name",
-      header: ar ? "الشخص" : "Person",
-      sortable: true,
-      cell: (party) => (
-        <div className="flex items-center gap-2 py-0.5">
-          <PartyAvatar name={party.name} className="size-7 text-[10px]" />
-          <div className="min-w-0">
-            <span className="block truncate text-xs font-medium text-foreground">{party.name}</span>
-            <span className="block truncate font-mono text-[10px] text-muted-foreground" dir="ltr">
-              {party.phone ? toSystemDigits(party.phone) : "—"}
+  const columns: DataTableColumn<PersonalLedgerParty>[] = useMemo(
+    () => [
+      {
+        key: "name",
+        header: ar ? "الشخص" : "Person",
+        sortable: true,
+        sortValue: (p) => p.name,
+        cell: (party) => {
+          const meta = getRecordIndicator(party);
+          return (
+            <div className="flex items-center gap-2.5 py-0.5 min-w-0">
+              <span className={cn("h-7 w-1 shrink-0 rounded-full", meta.barClass)} aria-hidden />
+              <PartyAvatar name={party.name} className="size-8 shrink-0 text-xs" />
+              <div className="min-w-0">
+                <span className="block truncate text-xs font-bold text-foreground">
+                  {party.name}
+                </span>
+                {party.notes ? (
+                  <span className="block max-w-[200px] truncate text-[10px] text-muted-foreground">
+                    {party.notes}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: "phone",
+        header: ar ? "رقم الهاتف" : "Phone",
+        sortable: true,
+        hideBelow: "md",
+        sortValue: (p) => p.phone ?? "",
+        cell: (party) =>
+          party.phone ? (
+            <span className="font-mono text-xs text-muted-foreground" dir="ltr">
+              {toSystemDigits(party.phone)}
             </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          ),
+      },
+      {
+        key: "receivable",
+        header: ar ? "عليه (لك عنده)" : "Owes you",
+        align: "end",
+        sortable: true,
+        sortValue: (p) => personalBalanceFor(p, currencyCode).receivable,
+        cell: (party) => {
+          const val = personalBalanceFor(party, currencyCode).receivable;
+          return (
+            <span
+              className={cn(
+                "font-mono text-xs font-bold tabular-nums",
+                val > 0.005 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+              )}
+            >
+              <Ltr>{personalMoney(val, currencyCode)}</Ltr>
+            </span>
+          );
+        },
+      },
+      {
+        key: "payable",
+        header: ar ? "له (عليك له)" : "You owe",
+        align: "end",
+        sortable: true,
+        sortValue: (p) => personalBalanceFor(p, currencyCode).payable,
+        cell: (party) => {
+          const val = personalBalanceFor(party, currencyCode).payable;
+          return (
+            <span
+              className={cn(
+                "font-mono text-xs font-bold tabular-nums",
+                val > 0.005 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
+              )}
+            >
+              <Ltr>{personalMoney(val, currencyCode)}</Ltr>
+            </span>
+          );
+        },
+      },
+      {
+        key: "net",
+        header: ar ? "صافي الرصيد" : "Net balance",
+        align: "end",
+        sortable: true,
+        hideBelow: "lg",
+        sortValue: (p) => personalBalanceFor(p, currencyCode).net,
+        cell: (party) => {
+          const net = personalBalanceFor(party, currencyCode).net;
+          return (
+            <span
+              className={cn(
+                "font-mono text-xs font-black tabular-nums",
+                net > 0.005
+                  ? "text-amber-600 dark:text-amber-400"
+                  : net < -0.005
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-foreground",
+              )}
+            >
+              <Ltr>{personalMoney(Math.abs(net), currencyCode)}</Ltr>
+            </span>
+          );
+        },
+      },
+      {
+        key: "lastMovement",
+        header: ar ? "آخر حركة" : "Last movement",
+        sortable: true,
+        hideBelow: "xl",
+        sortValue: (p) => personalLastMovementDate(p, currencyCode) ?? "",
+        cell: (party) => {
+          const d = personalLastMovementDate(party, currencyCode);
+          return d ? (
+            <span className="font-mono text-[11px] text-muted-foreground">
+              <Ltr>{toSystemDigits(d)}</Ltr>
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          );
+        },
+      },
+      {
+        key: "status",
+        header: ar ? "الحالة" : "Status",
+        sortable: true,
+        sortValue: (p) => Number(p.is_active),
+        cell: (party) => {
+          const meta = getRecordIndicator(party);
+          return (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                meta.toneClass,
+              )}
+            >
+              <span className={cn("size-1.5 rounded-full", meta.barClass)} />
+              {meta.label}
+            </span>
+          );
+        },
+      },
+      {
+        key: "actions",
+        header: ar ? "الإجراءات" : "Actions",
+        align: "end",
+        cell: (party) => (
+          <div className="inline-flex items-center gap-1 pe-1" onClick={(e) => e.stopPropagation()}>
+            <PartyActions
+              party={party}
+              ar={ar}
+              onStatement={() => setSelected(party)}
+              onEdit={() => openEdit(party)}
+              onVoucher={(type) => openVoucher(type, party)}
+            />
           </div>
-        </div>
-      ),
-    },
-    {
-      key: "receivable",
-      header: ar ? "لك عنده" : "Owes you",
-      align: "end",
-      sortable: true,
-      cell: (party) => (
-        <span className="font-mono text-xs font-bold tabular-nums text-amber-600 dark:text-amber-400">
-          {personalMoney(personalBalanceFor(party, currencyCode).receivable, currencyCode)}
-        </span>
-      ),
-    },
-    {
-      key: "payable",
-      header: ar ? "له عندك" : "You owe",
-      align: "end",
-      sortable: true,
-      cell: (party) => (
-        <span className="font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-          {personalMoney(personalBalanceFor(party, currencyCode).payable, currencyCode)}
-        </span>
-      ),
-    },
-    {
-      key: "status",
-      header: ar ? "الحالة" : "Status",
-      cell: (party) =>
-        party.is_active ? (
-          <StatusBadge tone="success">{ar ? "نشط" : "Active"}</StatusBadge>
-        ) : (
-          <StatusBadge tone="neutral">{ar ? "موقوف" : "Inactive"}</StatusBadge>
         ),
-    },
-    {
-      key: "actions",
-      header: ar ? "الإجراءات" : "Actions",
-      align: "end",
-      cell: (party) => (
-        <div className="inline-flex items-center gap-1 pe-1" onClick={(e) => e.stopPropagation()}>
-          <PartyActions
-            party={party}
-            ar={ar}
-            onStatement={() => setSelected(party)}
-            onEdit={() => openEdit(party)}
-            onVoucher={(type) => openVoucher(type, party)}
-          />
-        </div>
-      ),
-    },
-  ];
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ar, currencyCode],
+  );
 
   function resetForm() {
     setEditing(null);
@@ -286,62 +538,167 @@ export function PersonalLedgerPartiesPage() {
   }
 
   return (
-    <div className="min-w-0 space-y-4 pb-8" dir={ar ? "rtl" : "ltr"}>
-      <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
-            {ar ? "الأشخاص" : "People"}
-          </h1>
-          <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-            {toSystemDigits(visibleRows.length.toString())}
-          </span>
-        </div>
-        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95 active:scale-95 sm:px-3.5"
-          >
-            <CirclePlus className="size-4 shrink-0" />
-            <span>{ar ? "إضافة شخص" : "Add person"}</span>
-          </button>
-        </div>
-      </div>
+    <div className="space-y-5 pb-8" dir={ar ? "rtl" : "ltr"}>
+      <PageHeader
+        title={ar ? "الأشخاص" : "People"}
+        subtitle={
+          ar
+            ? "إدارة أشخاص الدفتر الشخصي ومتابعة ما لك عندهم وما لهم عندك"
+            : "Manage personal ledger people and track receivables and payables"
+        }
+      />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      {/* ─── Standard VORTEX KPI Metric Cards (same design as Customers: 2 on Mobile, 4 on Desktop) ─── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <VortexMetricCard
-          title={ar ? "الأشخاص النشطون" : "Active people"}
-          value={totals.active}
+          title={ar ? "إجمالي الأشخاص" : "Total People"}
+          value={metrics.total}
           type="count"
-          currency={false}
-          subtitle={`${toSystemDigits(parties.length.toString())} ${ar ? "إجمالي" : "total"}`}
-          icon={<UsersRound className="size-4 text-blue-500" />}
-          gradient="blue"
+          currency=""
+          subtitle={`${toSystemDigits(metrics.activeCount.toString())} ${ar ? "شخص نشط" : "active"}`}
+          icon={<Users className="size-4 text-primary" />}
+          tone="default"
         />
         <VortexMetricCard
-          title={ar ? "لك عند الآخرين" : "Owed to you"}
-          value={totals.receivable}
+          title={ar ? "إجمالي المبالغ عليهم" : "Total Owed to You"}
+          value={metrics.receivable}
           type="currency"
           currency={symbol}
-          subtitle={`${toSystemDigits(totals.receivableCount.toString())} ${ar ? "شخص" : "people"}`}
-          icon={<ArrowDownLeft className="size-4 text-amber-500" />}
-          gradient="amber"
+          subtitle={`${toSystemDigits(metrics.receivableCount.toString())} ${ar ? "شخص عليه مبالغ" : "with debt"}`}
+          icon={<Wallet className="size-4 text-amber-500" />}
+          tone="warning"
         />
         <VortexMetricCard
-          title={ar ? "للآخرين عندك" : "You owe"}
-          value={totals.payable}
+          title={ar ? "إجمالي المبالغ لهم" : "Total You Owe"}
+          value={metrics.payable}
           type="currency"
           currency={symbol}
-          subtitle={`${toSystemDigits(totals.payableCount.toString())} ${ar ? "شخص" : "people"}`}
-          icon={<ArrowUpRight className="size-4 text-emerald-500" />}
-          gradient="emerald"
+          subtitle={`${toSystemDigits(metrics.payableCount.toString())} ${ar ? "شخص له مبالغ" : "owed"}`}
+          icon={<CreditCard className="size-4 text-emerald-500" />}
+          tone="success"
+        />
+        <VortexMetricCard
+          title={ar ? "صافي المستحقات" : "Net Balance"}
+          value={metrics.net}
+          type="currency"
+          currency={symbol}
+          subtitle={
+            metrics.net > 0.005
+              ? ar
+                ? "الصافي لك عندهم"
+                : "Net owed to you"
+              : metrics.net < -0.005
+                ? ar
+                  ? "الصافي لهم عندك"
+                  : "Net you owe"
+                : ar
+                  ? `${toSystemDigits(metrics.settledCount.toString())} حساب خالص`
+                  : "Balanced ledger"
+          }
+          icon={<DollarSign className="size-4 text-sky-500" />}
+          tone={metrics.net >= 0 ? "warning" : "success"}
         />
       </div>
 
-      <RecordsView
+      {/* ─── Standard VORTEX TableToolbar (matching Customers screen) ─── */}
+      <RecordsView<PersonalLedgerParty>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={ar ? "ar" : "en"}
+            search={{
+              value: search,
+              onValueChange: setSearch,
+              placeholder: ar
+                ? "ابحث بالاسم، رقم الهاتف أو الملاحظات..."
+                : "Search by name, phone or notes...",
+              resultCount: visibleRows.length,
+            }}
+            filters={{
+              definitions: filterDefinitions,
+              values: filters,
+              onValueChange: setFilters,
+            }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                setSort(null);
+              },
+              label: ar ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={(mode) => setViewMode(mode)} />}
+            action={
+              <PrimaryAction
+                label={ar ? "إضافة شخص" : "Add Person"}
+                icon={<Plus />}
+                onClick={openCreate}
+              />
+            }
+          >
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-x-none">
+              {[
+                {
+                  id: "all",
+                  label: ar ? "الكل" : "All",
+                  count: metrics.total,
+                  active: "border-primary bg-primary text-primary-foreground",
+                  idle: "border-border/70 bg-surface/70 text-muted-foreground hover:bg-primary/10 hover:text-primary",
+                  badge: "bg-primary/10 text-primary",
+                },
+                {
+                  id: "debt",
+                  label: ar ? "عليهم مبالغ" : "Owes You",
+                  count: metrics.receivableCount,
+                  active: "border-rose-600 bg-rose-600 text-white",
+                  idle: "border-rose-500/25 bg-rose-500/5 text-rose-700 hover:bg-rose-500/10 dark:text-rose-300",
+                  badge: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
+                },
+                {
+                  id: "credit",
+                  label: ar ? "لهم رصيد" : "You Owe",
+                  count: metrics.payableCount,
+                  active: "border-emerald-600 bg-emerald-600 text-white",
+                  idle: "border-emerald-500/25 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300",
+                  badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                },
+                {
+                  id: "active",
+                  label: ar ? "النشطين" : "Active",
+                  count: metrics.activeCount,
+                  active: "border-sky-600 bg-sky-600 text-white",
+                  idle: "border-sky-500/25 bg-sky-500/5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300",
+                  badge: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+                },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFilterType(f.id as FilterType)}
+                  className={cn(
+                    "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition",
+                    filterType === f.id ? `${f.active} shadow-xs` : f.idle,
+                  )}
+                >
+                  <span>{f.label}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.2 text-[10px] font-mono",
+                      filterType === f.id ? "bg-white/20 text-white" : f.badge,
+                    )}
+                  >
+                    {toSystemDigits(String(f.count))}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </TableToolbar>
+        }
         rows={visibleRows}
         getRowId={(party) => party.id}
         viewMode={viewMode}
+        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4"
         columns={columns}
         sort={sort}
         onSortChange={setSort}
@@ -351,59 +708,251 @@ export function PersonalLedgerPartiesPage() {
         error={partiesQuery.error}
         onRetry={() => void partiesQuery.refetch()}
         empty={{
-          title: ar ? "لا يوجد أشخاص" : "No people yet",
-          action: <Button onClick={openCreate}>{ar ? "إضافة شخص" : "Add person"}</Button>,
+          icon: <Users />,
+          title: ar ? "لا توجد سجلات مطابقة" : "No matching people",
+          description: search
+            ? ar
+              ? `لا توجد نتائج تطابق "${search}". جرب البحث بكلمة أخرى.`
+              : `No results found for "${search}".`
+            : ar
+              ? "ابدأ بإضافة أول شخص لمتابعة المبالغ والسندات الشخصية."
+              : "Add your first person to track personal balances and vouchers.",
+          action: (
+            <Button size="sm" icon={<Plus />} onClick={openCreate}>
+              {ar ? "إضافة شخص" : "Add Person"}
+            </Button>
+          ),
         }}
-        toolbar={
-          <RecordsToolbar
-            searchValue={search}
-            onSearchChange={setSearch}
-            searchPlaceholder={ar ? "البحث بالاسم أو رقم الهاتف..." : "Search name or phone..."}
-            sticky={false}
-            compactSearch={false}
-            resultCount={visibleRows.length}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            viewModes={["table", "cards", "list"]}
-            hideFilter
-          >
-            {activeCurrencies.length > 1 ? (
-              <div className="flex items-center gap-2 border-t border-border/50 pt-2">
-                <CurrencySelect
-                  value={currencyCode}
-                  onChange={(code) => {
-                    if (code) setCurrencyCode(code);
-                  }}
-                  showRate={false}
-                  size="sm"
-                  label={ar ? "عملة الأرصدة" : "Balance currency"}
-                  className="w-[170px]"
+        renderCard={(party, index) => {
+          const meta = getRecordIndicator(party);
+          const bal = personalBalanceFor(party, currencyCode).net;
+          const accentClass = !party.is_active
+            ? "border-r-4 border-r-muted-foreground/40 hover:border-border"
+            : bal > 0.005
+              ? "border-r-4 border-r-amber-500 hover:border-amber-500/50"
+              : bal < -0.005
+                ? "border-r-4 border-r-emerald-500 hover:border-emerald-500/50"
+                : "border-r-4 border-r-primary hover:border-primary/50";
+
+          return (
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label={ar ? `عرض تفاصيل ${party.name}` : `View ${party.name} details`}
+              onClick={() => setSelected(party)}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setSelected(party);
+                }
+              }}
+              style={{ animationDelay: `${index * 30}ms` }}
+              className={cn(
+                "card-mullak group relative overflow-hidden rounded-2xl p-3 sm:p-4.5 flex h-full min-w-0 flex-col justify-between cursor-pointer border border-border/80 transition-all duration-200 hover:shadow-md animate-in fade-in slide-in-from-bottom-2",
+                accentClass,
+              )}
+            >
+              {/* Top Badges Row */}
+              <div className="flex items-center justify-between gap-1.5 mb-2">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:text-[11px] font-bold",
+                    meta.toneClass,
+                  )}
+                >
+                  <span className={cn("size-1.5 rounded-full", meta.barClass)} />
+                  {meta.label}
+                </span>
+                <span
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    party.is_active
+                      ? "bg-emerald-500 ring-2 ring-emerald-500/20"
+                      : "bg-muted-foreground/40",
+                  )}
+                  title={party.is_active ? (ar ? "نشط" : "Active") : ar ? "موقوف" : "Inactive"}
                 />
               </div>
-            ) : null}
-          </RecordsToolbar>
-        }
-        renderCard={(party) => (
-          <PartyCard
-            party={party}
-            currencyCode={currencyCode}
-            ar={ar}
-            onStatement={() => setSelected(party)}
-            onEdit={() => openEdit(party)}
-            onVoucher={(type) => openVoucher(type, party)}
-          />
-        )}
-        renderListRow={(party) => (
-          <PartyCard
-            party={party}
-            currencyCode={currencyCode}
-            ar={ar}
-            compact
-            onStatement={() => setSelected(party)}
-            onEdit={() => openEdit(party)}
-            onVoucher={(type) => openVoucher(type, party)}
-          />
-        )}
+
+              {/* Identity */}
+              <div className="mb-2 flex min-w-0 items-center gap-2">
+                <PartyAvatar name={party.name} className="size-9 shrink-0 text-xs" />
+                <h4
+                  className="min-w-0 font-bold text-foreground text-xs sm:text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors"
+                  dir={ar ? "rtl" : "ltr"}
+                >
+                  {party.name}
+                </h4>
+              </div>
+
+              {/* Attribute Pills */}
+              <div className="flex flex-wrap items-center gap-1 mb-2.5 text-[10px] text-muted-foreground">
+                {party.phone ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md bg-surface-2/70 px-1.5 py-0.5 border border-border/50 font-mono truncate max-w-[130px]"
+                    dir="ltr"
+                  >
+                    <Phone className="size-2 shrink-0" />
+                    <span className="truncate">{toSystemDigits(party.phone)}</span>
+                  </span>
+                ) : null}
+                {party.balances.length > 1 ? (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 text-primary border border-primary/20 px-1.5 py-0.5 font-mono">
+                    {toSystemDigits(String(party.balances.length))} {ar ? "عملات" : "curr."}
+                  </span>
+                ) : null}
+              </div>
+
+              {/* Balance & Actions Footer */}
+              <div
+                className="pt-2 border-t border-border/60 flex items-center justify-between gap-1.5 mt-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="min-w-0">
+                  <p className="text-[9px] sm:text-[10px] text-muted-foreground font-medium">
+                    {bal > 0.005
+                      ? ar
+                        ? "عليه"
+                        : "Owes you"
+                      : bal < -0.005
+                        ? ar
+                          ? "له"
+                          : "You owe"
+                        : ar
+                          ? "الرصيد"
+                          : "Balance"}
+                  </p>
+                  <p
+                    className={cn(
+                      "font-mono font-bold text-sm sm:text-base tracking-tight truncate",
+                      bal > 0.005
+                        ? "text-amber-500"
+                        : bal < -0.005
+                          ? "text-emerald-500"
+                          : "text-foreground",
+                    )}
+                  >
+                    <Ltr>{personalMoney(Math.abs(bal), currencyCode)}</Ltr>
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {party.is_active ? (
+                    <>
+                      <IconButton
+                        size="sm"
+                        variant="outline"
+                        tooltip
+                        ariaLabel={ar ? "سند قبض" : "Receipt"}
+                        icon={<Receipt className="size-3.5 text-emerald-600" />}
+                        round
+                        onClick={() => openVoucher("RECEIPT", party)}
+                      />
+                      <IconButton
+                        size="sm"
+                        variant="outline"
+                        tooltip
+                        ariaLabel={ar ? "سند صرف" : "Payment"}
+                        icon={<HandCoins className="size-3.5 text-rose-600" />}
+                        round
+                        onClick={() => openVoucher("PAYMENT", party)}
+                      />
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          );
+        }}
+        renderListRow={(party) => {
+          const meta = getRecordIndicator(party);
+          const balance = personalBalanceFor(party, currencyCode);
+          return (
+            <div
+              onClick={() => setSelected(party)}
+              className="card-mullak group relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:px-4 sm:py-3 cursor-pointer hover:border-primary/40 transition-all rounded-2xl"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "h-10 w-1.5 shrink-0 rounded-full transition-all duration-300",
+                    meta.barClass,
+                  )}
+                />
+                <PartyAvatar name={party.name} className="size-10 text-sm shrink-0" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-bold text-foreground group-hover:text-primary transition-colors text-sm truncate">
+                      {party.name}
+                    </h4>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[9px] font-bold border shrink-0",
+                        meta.toneClass,
+                      )}
+                    >
+                      {meta.label}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                    {party.phone ? (
+                      <span
+                        className="flex items-center gap-1 truncate font-mono text-[11px]"
+                        dir="ltr"
+                      >
+                        <Phone className="size-3 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{toSystemDigits(party.phone)}</span>
+                      </span>
+                    ) : null}
+                    {party.notes ? (
+                      <span className="max-w-[200px] truncate text-[11px]">{party.notes}</span>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between sm:justify-end gap-4 border-t border-border/50 pt-2.5 sm:border-0 sm:pt-0">
+                <div className="text-start sm:text-end">
+                  <span className="block text-[10px] text-muted-foreground">
+                    {balance.net > 0.005
+                      ? ar
+                        ? "عليه (لك عنده)"
+                        : "Owes you"
+                      : balance.net < -0.005
+                        ? ar
+                          ? "له (عليك له)"
+                          : "You owe"
+                        : ar
+                          ? "الرصيد"
+                          : "Balance"}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-mono text-sm font-black tabular-nums",
+                      balance.net > 0.005
+                        ? "text-amber-600 dark:text-amber-400"
+                        : balance.net < -0.005
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-foreground",
+                    )}
+                  >
+                    <Ltr>{personalMoney(Math.abs(balance.net), currencyCode)}</Ltr>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  <PartyActions
+                    party={party}
+                    ar={ar}
+                    onStatement={() => setSelected(party)}
+                    onEdit={() => openEdit(party)}
+                    onVoucher={(type) => openVoucher(type, party)}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        }}
       />
 
       <PartyFormSheet
@@ -484,130 +1033,43 @@ function PartyActions({
         <>
           <IconButton
             size="sm"
-            variant="ghost"
+            variant="outline"
             tooltip
             round
             ariaLabel={ar ? "سند قبض" : "Receipt"}
-            icon={<Receipt className="text-emerald-600" />}
+            icon={<Receipt className="size-3.5 text-emerald-600" />}
             onClick={() => onVoucher("RECEIPT")}
           />
           <IconButton
             size="sm"
-            variant="ghost"
+            variant="outline"
             tooltip
             round
             ariaLabel={ar ? "سند صرف" : "Payment"}
-            icon={<HandCoins className="text-rose-600" />}
+            icon={<HandCoins className="size-3.5 text-rose-600" />}
             onClick={() => onVoucher("PAYMENT")}
           />
         </>
       ) : null}
       <IconButton
         size="sm"
-        variant="ghost"
+        variant="outline"
         tooltip
         round
-        ariaLabel={ar ? "كشف الحساب" : "Statement"}
-        icon={<Eye />}
+        ariaLabel={ar ? "عرض التفاصيل" : "View details"}
+        icon={<Eye className="size-3.5" />}
         onClick={onStatement}
       />
       <IconButton
         size="sm"
-        variant="ghost"
+        variant="outline"
         tooltip
         round
         ariaLabel={ar ? "تعديل" : "Edit"}
-        icon={<Edit3 />}
+        icon={<Pencil className="size-3.5" />}
         onClick={onEdit}
       />
     </>
-  );
-}
-
-function PartyCard({
-  party,
-  currencyCode,
-  ar,
-  compact,
-  onStatement,
-  onEdit,
-  onVoucher,
-}: {
-  party: PersonalLedgerParty;
-  currencyCode: string;
-  ar: boolean;
-  compact?: boolean;
-  onStatement: () => void;
-  onEdit: () => void;
-  onVoucher: (type: PersonalVoucherDialogType) => void;
-}) {
-  const balance = personalBalanceFor(party, currencyCode);
-  const identity = (
-    <div className="flex min-w-0 items-center gap-2">
-      <PartyAvatar name={party.name} className="size-8 text-[11px]" />
-      <div className="min-w-0">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-xs font-bold text-foreground">{party.name}</span>
-          {!party.is_active ? (
-            <StatusBadge tone="neutral" className="px-1.5 py-0 text-[10px]">
-              {ar ? "موقوف" : "Inactive"}
-            </StatusBadge>
-          ) : null}
-        </span>
-        <span className="block truncate font-mono text-[10px] text-muted-foreground" dir="ltr">
-          {party.phone ? toSystemDigits(party.phone) : "—"}
-        </span>
-      </div>
-    </div>
-  );
-  const balances = (
-    <div className={cn("grid grid-cols-2 gap-2", compact && "min-w-[220px]")}>
-      <span className="rounded-xl bg-amber-500/5 px-2 py-1 text-[10px] text-muted-foreground">
-        {ar ? "لك عنده" : "Owes you"}
-        <b className="mt-0.5 block font-mono text-xs text-amber-600 dark:text-amber-400">
-          {personalMoney(balance.receivable, currencyCode)}
-        </b>
-      </span>
-      <span className="rounded-xl bg-emerald-500/5 px-2 py-1 text-[10px] text-muted-foreground">
-        {ar ? "له عندك" : "You owe"}
-        <b className="mt-0.5 block font-mono text-xs text-emerald-600 dark:text-emerald-400">
-          {personalMoney(balance.payable, currencyCode)}
-        </b>
-      </span>
-    </div>
-  );
-  const actions = (
-    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-      <PartyActions
-        party={party}
-        ar={ar}
-        onStatement={onStatement}
-        onEdit={onEdit}
-        onVoucher={onVoucher}
-      />
-    </div>
-  );
-  if (compact) {
-    return (
-      <div
-        className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-3 transition hover:border-primary/30"
-        onClick={onStatement}
-      >
-        {identity}
-        <div className="hidden sm:block">{balances}</div>
-        {actions}
-      </div>
-    );
-  }
-  return (
-    <div
-      className="card-mullak flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4.5"
-      onClick={onStatement}
-    >
-      {identity}
-      <div className="mt-3 border-t border-border/60 pt-3">{balances}</div>
-      <div className="mt-3 flex justify-end border-t border-border/60 pt-2">{actions}</div>
-    </div>
   );
 }
 
