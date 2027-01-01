@@ -1061,6 +1061,9 @@ export class ProductionService {
 
       const todayStr = businessTodayKey();
       const productionDate = input.productionDate ?? todayStr;
+      if (typeof this.accountingService.assertPeriodOpen === "function") {
+        await this.accountingService.assertPeriodOpen(tx, productionDate);
+      }
       const orderNumber = await this.productionRepo.nextProductionOrderNumber(tx);
 
       const orderId = await this.productionRepo.insertProductionOrder(tx, {
@@ -1235,6 +1238,7 @@ export class ProductionService {
             ownerId: null,
             signedQty: -baseQty,
             unitCost: origUnitCost,
+            exactValue: origStockCost > 0 ? origStockCost : undefined,
             movementKind: "ADJUSTMENT",
             sourceType: "production_order_edit_reversal",
             sourceId: orderId,
@@ -1504,6 +1508,9 @@ export class SmartManufactureService {
   ): Promise<{ ok: boolean; ref: string }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertProductionRole(session, tx);
+      if (typeof this.accountingService.assertPeriodOpen === "function") {
+        await this.accountingService.assertPeriodOpen(tx, businessTodayKey());
+      }
 
       if (input.grainQty <= 0) {
         throw new BusinessRuleError("كمية القمح يجب أن تكون أكبر من صفر");
