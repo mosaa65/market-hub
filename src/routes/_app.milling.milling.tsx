@@ -96,6 +96,7 @@ import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialo
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { deriveGrainKgFromBags } from "@/lib/milling/grain-weight";
+import { referenceLaborUnits } from "@/lib/milling/labor-cost";
 import { InvoiceSettlementCard } from "@/components/commerce/invoice-settlement-card";
 import { todayKey } from "@/lib/time/business-date";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
@@ -1662,6 +1663,9 @@ function MillingMillPage() {
                         milledBags={currentMilledBags}
                         fuelUnits={dieselBasis.units}
                         fuelUnitWord={`كيس ${fmtNum(fuelReferenceKg)} كجم`}
+                        laborUnits={referenceLaborUnits(currentMilledKg, currentMilledBags)}
+                        laborUnitWord="كيس 50 كجم"
+
                         breakdown={dieselBasis.rows}
                         value={operationCosts}
                         onChange={setOperationCosts}
