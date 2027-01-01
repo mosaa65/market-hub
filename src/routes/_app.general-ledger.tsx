@@ -221,32 +221,9 @@ function GeneralLedgerPage() {
     setLoading(true);
     setError(null);
 
-    /* سطور القيود المرحّلة داخل الفترة، مع حسابها وبيانات القيد. */
-    let q = supabase
-      .from("journal_lines" as never)
-      .select(
-        "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
-      )
-      .neq("journal_entries.status", "DRAFT")
-      .gte("journal_entries.entry_date", fromDate)
-      .lte("journal_entries.entry_date", toDate);
-
-    // عند اختيار حساب (تفصيلي أو تجميعي)، نمرر معرّفات الحساب وكافة فروعه لقاعدة البيانات
-    // لتفادي اقتطاع النتائج إذا تجاوزت حركات الفترة حدّ الصفوف الافتراضي.
-    if (accountCode && accountScope.ids.length > 0) {
-      q = q.in("account_id", accountScope.ids);
-    }
-
-    const { data, error: qErr } = await q;
-
-    if (qErr) {
-      setError(qErr.message);
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-
-    const mapped = (data ?? []) as unknown as Array<{
+    /* سطور القيود المرحّلة داخل الفترة + الرصيد الافتتاحي قبلها (جلب صفحات كامل بدون حد 1000). */
+    const PAGE = 1000;
+    type RawLedgerLine = {
       id: string;
       debit: number | null;
       credit: number | null;
@@ -262,7 +239,70 @@ function GeneralLedgerPage() {
         source_type: string | null;
         memo: string | null;
       };
-    }>;
+    };
+
+    const mapped: RawLedgerLine[] = [];
+    for (let from = 0; ; from += PAGE) {
+      let q = supabase
+        .from("journal_lines" as never)
+        .select(
+          "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
+        )
+        .in("journal_entries.status", ["POSTED", "REVERSED"])
+        .gte("journal_entries.entry_date", fromDate)
+        .lte("journal_entries.entry_date", toDate)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+
+      if (accountCode && accountScope.ids.length > 0) {
+        q = q.in("account_id", accountScope.ids);
+      }
+
+      const { data, error: qErr } = await q;
+      if (qErr) {
+        setError(qErr.message);
+        setRows([]);
+        setLoading(false);
+        return;
+      }
+
+      const batch = (data ?? []) as unknown as RawLedgerLine[];
+      mapped.push(...batch);
+      if (batch.length < PAGE) break;
+    }
+
+    // حساب الرصيد الافتتاحي (< fromDate) للحساب/المجموعة المحددة ليبدأ الرصيد الجاري منه.
+    let openingRunning = 0;
+    if (fromDate) {
+      for (let from = 0; ; from += PAGE) {
+        let oq = supabase
+          .from("journal_lines" as never)
+          .select("id,debit,credit,accounts(code),journal_entries!inner(entry_date,status)")
+          .in("journal_entries.status", ["POSTED", "REVERSED"])
+          .lt("journal_entries.entry_date", fromDate)
+          .order("id", { ascending: true })
+          .range(from, from + PAGE - 1);
+
+        if (accountCode && accountScope.ids.length > 0) {
+          oq = oq.in("account_id", accountScope.ids);
+        }
+
+        const { data: opData, error: opErr } = await oq;
+        if (opErr) break;
+        const opBatch = (opData ?? []) as unknown as Array<{
+          debit: number | null;
+          credit: number | null;
+          accounts: { code: string } | null;
+        }>;
+        for (const l of opBatch) {
+          if (accountCode && (!l.accounts?.code || !accountScope.codes.has(l.accounts.code))) {
+            continue;
+          }
+          openingRunning += Number(l.debit ?? 0) - Number(l.credit ?? 0);
+        }
+        if (opBatch.length < PAGE) break;
+      }
+    }
 
     // عند الفلترة على حساب تجميعي (مثل النقدية وما في حكمها) نعرض حركاته وحركات كافة الحسابات التابعة له.
     const filtered = accountCode
@@ -276,7 +316,7 @@ function GeneralLedgerPage() {
       return a.journal_entries.entry_number.localeCompare(b.journal_entries.entry_number);
     });
 
-    let running = 0;
+    let running = openingRunning;
     const out: LedgerRow[] = filtered.map((l) => {
       const debit = Number(l.debit ?? 0);
       const credit = Number(l.credit ?? 0);

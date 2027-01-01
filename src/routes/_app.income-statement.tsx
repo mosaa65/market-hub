@@ -87,35 +87,45 @@ function IncomeStatementPage() {
     }
 
     /*
-     * سطور القيود المرحّلة داخل الفترة، مع الحساب. استعلام واحد على journal_lines
-     * مع انضمام accounts وjournal_entries — بدل نداء RPC لكل بند مبيع (كان
-     * Promise.all بمئات النداءات).
+     * سطور القيود المرحّلة داخل الفترة، مع الحساب. جلب صفحات كامل (1000 سطر)
+     * حتى لا تُقتطع النتائج عند تجاوز حد الصفوف الافتراضي في PostgREST.
      */
-    const { data, error: qErr } = await supabase
-      .from("journal_lines" as never)
-      .select(
-        "debit,credit,accounts!inner(code,name_ar,account_type),journal_entries!inner(status,entry_date,source_type)",
-      )
-      // القيد الأصلي المعكوس يبقى جزءاً من الأثر المحاسبي؛ استبعاده
-      // يترك قيد العكس وحده ويقلب نتيجة الفترة عند تعديل/إلغاء المستند.
-      .in("journal_entries.status", ["POSTED", "REVERSED"])
-      .gte("journal_entries.entry_date", range.from)
-      .lte("journal_entries.entry_date", range.to);
-
-    if (qErr) {
-      setError(qErr.message);
-      setPnl({ revenue: 0, cogs: 0, grossProfit: 0, operatingExpenses: 0, netProfit: 0 });
-      setLoading(false);
-      return;
-    }
-
-    const byAccount = new Map<string, LedgerAccountLine>();
-    for (const line of (data ?? []) as unknown as Array<{
+    const PAGE = 1000;
+    const allLines: Array<{
       debit: number | null;
       credit: number | null;
       accounts: { code: string; name_ar: string; account_type: string };
       journal_entries: { source_type: string | null } | null;
-    }>) {
+    }> = [];
+
+    for (let from = 0; ; from += PAGE) {
+      const { data, error: qErr } = await supabase
+        .from("journal_lines" as never)
+        .select(
+          "id,debit,credit,accounts!inner(code,name_ar,account_type),journal_entries!inner(status,entry_date,source_type)",
+        )
+        // القيد الأصلي المعكوس يبقى جزءاً من الأثر المحاسبي؛ استبعاده
+        // يترك قيد العكس وحده ويقلب نتيجة الفترة عند تعديل/إلغاء المستند.
+        .in("journal_entries.status", ["POSTED", "REVERSED"])
+        .gte("journal_entries.entry_date", range.from)
+        .lte("journal_entries.entry_date", range.to)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE - 1);
+
+      if (qErr) {
+        setError(qErr.message);
+        setPnl({ revenue: 0, cogs: 0, grossProfit: 0, operatingExpenses: 0, netProfit: 0 });
+        setLoading(false);
+        return;
+      }
+
+      const batch = (data ?? []) as unknown as typeof allLines;
+      allLines.push(...batch);
+      if (batch.length < PAGE) break;
+    }
+
+    const byAccount = new Map<string, LedgerAccountLine>();
+    for (const line of allLines) {
       // قيد الإقفال السنوي (وعكسه) ينقل النتيجة إلى 3911 ولا يمثل نشاطًا؛
       // إدخاله يصفّر قائمة دخل السنة المقفلة.
       const source = line.journal_entries?.source_type;

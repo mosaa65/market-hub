@@ -8,6 +8,15 @@ import { getCompanyCurrencySymbol, money } from "@/lib/format";
 import { useDisplayCurrency } from "@/hooks/use-display-currency";
 import { DisplayCurrencyToggle } from "@/components/currency/display-currency-toggle";
 import { formatFormalDate } from "@/lib/format-preferences";
+import { todayKey } from "@/lib/time/business-date";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import {
+  computeTrialBalance,
+  type TrialBalanceAccountInput,
+  type TrialBalanceJournalLineInput,
+} from "@/lib/accounting/trial-balance";
+import { getDisplayDecimals } from "@/lib/number-format-settings";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { printFinancialStatement } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
 import { Button } from "@/components/ui/button";
@@ -54,7 +63,10 @@ interface ValuationRow {
 function BalanceSheetPage() {
   const { t, lang } = useI18n();
   const displayCurrency = useDisplayCurrency();
+  const { currencyCode: baseCurrencyCode } = useCompanyCurrency();
+  const precisionDecimals = getDisplayDecimals(baseCurrencyCode);
   const fmt = (v: number) => money(displayCurrency.convert(v));
+  const [asOfDate, setAsOfDate] = useState(() => todayKey());
   const [loading, setLoading] = useState(true);
   // كانت أخطاء التحميل تُخزَّن هنا دون أن تُعرض؛ الآن تظهر عبر محرك الإشعارات.
   const setError = useToastSetter("error");
@@ -71,6 +83,7 @@ function BalanceSheetPage() {
     totalLiabilities: 0,
     capital: 0,
     retainedEarnings: 0,
+    currentPeriodProfit: 0,
     equity: 0,
     totalLiabilitiesAndEquity: 0,
     difference: 0,
@@ -82,103 +95,183 @@ function BalanceSheetPage() {
 
   useEffect(() => {
     void loadBalanceSheet();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asOfDate]);
 
   async function loadBalanceSheet() {
     setLoading(true);
     setError(null);
 
-    /* سطور القيود المرحّلة مجمّعة حسب الحساب — استعلام واحد. */
-    const [{ data, error: qErr }, { data: valData }] = await Promise.all([
-      supabase
-        .from("trial_balance" as never)
-        .select("code,name_ar,account_type,balance,natural_balance")
-        .order("code"),
-      /* T-18: طبقات التكلفة الفعلية لكل صنف — أساس التقييم وقيمته. */
-      supabase
-        .from("item_valuation" as never)
-        .select("product_id,sku,name_ar,on_hand_qty,valuation,actual_unit_cost,valuation_basis")
-        .gt("on_hand_qty", 0),
-    ]);
+    try {
+      const PAGE = 1000;
 
-    if (qErr) {
-      setError(qErr.message);
-      setLoading(false);
-      return;
-    }
+      const fetchAccounts = async (): Promise<TrialBalanceAccountInput[]> => {
+        const out: TrialBalanceAccountInput[] = [];
+        for (let from = 0; ; from += PAGE) {
+          const { data, error: accErr } = await supabase
+            .from("accounts" as never)
+            .select("id,code,name_ar,account_type,parent_id,is_postable,is_active")
+            .eq("is_active", true)
+            .order("code", { ascending: true })
+            .range(from, from + PAGE - 1);
+          if (accErr) throw accErr;
+          const batch = (data ?? []) as unknown as TrialBalanceAccountInput[];
+          out.push(...batch);
+          if (batch.length < PAGE) break;
+        }
+        return out;
+      };
 
-    setValuation((valData ?? []) as unknown as ValuationRow[]);
+      const fetchLines = async (): Promise<TrialBalanceJournalLineInput[]> => {
+        const out: TrialBalanceJournalLineInput[] = [];
+        for (let from = 0; ; from += PAGE) {
+          let q = supabase
+            .from("journal_lines" as never)
+            .select(
+              "id,account_id,debit,credit,journal_entries!inner(entry_date,status,source_type)",
+            )
+            .in("journal_entries.status", ["POSTED", "REVERSED"])
+            .order("id", { ascending: true })
+            .range(from, from + PAGE - 1);
+          if (asOfDate) {
+            q = q.lte("journal_entries.entry_date", asOfDate);
+          }
+          const { data, error: lErr } = await q;
+          if (lErr) throw lErr;
+          const batch = (data ?? []) as unknown as Array<{
+            id: string;
+            account_id: string;
+            debit: number | null;
+            credit: number | null;
+            journal_entries: { entry_date: string; status: string; source_type: string | null };
+          }>;
+          for (const row of batch) {
+            out.push({
+              account_id: row.account_id,
+              debit: row.debit,
+              credit: row.credit,
+              entry_date: row.journal_entries.entry_date,
+              status: row.journal_entries.status,
+              source_type: row.journal_entries.source_type,
+            });
+          }
+          if (batch.length < PAGE) break;
+        }
+        return out;
+      };
 
-    const rows = (data ?? []) as unknown as Array<{
-      code: string;
-      name_ar: string;
-      account_type: string;
-      balance: number;
-      natural_balance: number;
-    }>;
+      const [accounts, lines, { data: valData }] = await Promise.all([
+        fetchAccounts(),
+        fetchLines(),
+        /* T-18: طبقات التكلفة الفعلية لكل صنف — أساس التقييم وقيمته. */
+        supabase
+          .from("item_valuation" as never)
+          .select("product_id,sku,name_ar,on_hand_qty,valuation,actual_unit_cost,valuation_basis")
+          .gt("on_hand_qty", 0),
+      ]);
 
-    const sumBy = (fn: (r: (typeof rows)[number]) => boolean) =>
-      Math.round(rows.filter(fn).reduce((a, r) => a + Number(r.natural_balance), 0) * 100) / 100;
+      setValuation((valData ?? []) as unknown as ValuationRow[]);
 
-    /* الرصيد الطبيعي (natural_balance) موجب للأصول في الطرف المدين. */
-    const cashOnHand = sumBy(
-      (r) => r.account_type === "ASSET" && r.code >= "1101" && r.code <= "1139",
-    );
-    const receivables = sumBy((r) => r.code === "1211");
-    const inventoryValue = sumBy(
-      (r) => r.account_type === "ASSET" && r.code >= "1311" && r.code <= "1321",
-    );
-    const fixedAssets = sumBy(
-      (r) => r.account_type === "ASSET" && r.code >= "1411" && r.code <= "1512",
-    );
-    const totalAssets = cashOnHand + receivables + inventoryValue + fixedAssets;
+      const tb = computeTrialBalance(accounts, lines, {
+        toDate: asOfDate || null,
+        precisionDecimals,
+      });
 
-    const payables = sumBy((r) => r.code === "2111");
-    const accruedLiabilities = sumBy((r) => r.code >= "2211" && r.code <= "2231");
-    const vatPayable = sumBy((r) => r.code >= "2311" && r.code <= "2321");
-    const totalLiabilities = payables + accruedLiabilities + vatPayable;
+      const scale = Math.pow(10, precisionDecimals);
+      const rMoney = (v: number) => Math.round(v * scale) / scale;
 
-    /* حقوق الملكية: مجموع فعلي من حسابات EQUITY — لا مشتق. */
-    const capital = sumBy((r) => r.code === "3111" || r.code === "3211");
-    const retainedEarnings = sumBy((r) => r.code === "3911" || r.code === "3921");
-    const equity = capital + retainedEarnings;
-    const totalLiabilitiesAndEquity = totalLiabilities + equity;
-    const difference = Math.round((totalAssets - totalLiabilitiesAndEquity) * 100) / 100;
+      const leafNodes = tb.nodes.filter((n) => !n.is_summary);
+      const sumLeaf = (pred: (n: (typeof leafNodes)[number]) => boolean) =>
+        rMoney(
+          leafNodes
+            .filter(pred)
+            .reduce((acc, n) => acc + (n.direct_closing_debit - n.direct_closing_credit), 0),
+        );
+      const sumLeafCredit = (pred: (n: (typeof leafNodes)[number]) => boolean) =>
+        rMoney(
+          leafNodes
+            .filter(pred)
+            .reduce((acc, n) => acc + (n.direct_closing_credit - n.direct_closing_debit), 0),
+        );
 
-    /* T-18: قيمة الطبقات الفعلية وأساس التقييم — تُعرض صراحةً لا تُدفن. */
-    const valuationRows = (valData ?? []) as unknown as ValuationRow[];
-    const inventoryActualValue =
-      Math.round(
+      const cashOnHand = sumLeaf((n) => n.account_type === "ASSET" && n.code.startsWith("11"));
+      const receivables = sumLeaf((n) => n.account_type === "ASSET" && n.code.startsWith("12"));
+      const inventoryValue = sumLeaf((n) => n.account_type === "ASSET" && n.code.startsWith("13"));
+      const fixedAssets = sumLeaf(
+        (n) =>
+          n.account_type === "ASSET" &&
+          !n.code.startsWith("11") &&
+          !n.code.startsWith("12") &&
+          !n.code.startsWith("13"),
+      );
+      const totalAssets = rMoney(cashOnHand + receivables + inventoryValue + fixedAssets);
+
+      const payables = sumLeafCredit(
+        (n) => n.account_type === "LIABILITY" && n.code.startsWith("21"),
+      );
+      const vatPayable = sumLeafCredit(
+        (n) => n.account_type === "LIABILITY" && n.code.startsWith("23"),
+      );
+      const accruedLiabilities = sumLeafCredit(
+        (n) =>
+          n.account_type === "LIABILITY" && !n.code.startsWith("21") && !n.code.startsWith("23"),
+      );
+      const totalLiabilities = rMoney(payables + accruedLiabilities + vatPayable);
+
+      const capital = sumLeafCredit(
+        (n) => n.account_type === "EQUITY" && (n.code.startsWith("31") || n.code.startsWith("32")),
+      );
+      const retainedEarnings = sumLeafCredit(
+        (n) => n.account_type === "EQUITY" && !n.code.startsWith("31") && !n.code.startsWith("32"),
+      );
+      const revenueTotal = sumLeafCredit((n) => n.account_type === "REVENUE");
+      const expenseTotal = sumLeaf((n) => n.account_type === "EXPENSE");
+      const currentPeriodProfit = rMoney(revenueTotal - expenseTotal);
+
+      const equity = rMoney(capital + retainedEarnings + currentPeriodProfit);
+      const totalLiabilitiesAndEquity = rMoney(totalLiabilities + equity);
+      const difference = rMoney(totalAssets - totalLiabilitiesAndEquity);
+
+      /* T-18: قيمة الطبقات الفعلية وأساس التقييم — تُعرض صراحةً لا تُدفن. */
+      const valuationRows = (valData ?? []) as unknown as ValuationRow[];
+      const inventoryActualValue = rMoney(
         valuationRows
           .filter((v) => v.valuation_basis === "ACTUAL")
-          .reduce((a, v) => a + Number(v.valuation), 0) * 100,
-      ) / 100;
-    const inventoryActualCount = valuationRows.filter((v) => v.valuation_basis === "ACTUAL").length;
-    const inventoryReferenceCount = valuationRows.filter(
-      (v) => v.valuation_basis !== "ACTUAL",
-    ).length;
+          .reduce((a, v) => a + Number(v.valuation), 0),
+      );
+      const inventoryActualCount = valuationRows.filter(
+        (v) => v.valuation_basis === "ACTUAL",
+      ).length;
+      const inventoryReferenceCount = valuationRows.filter(
+        (v) => v.valuation_basis !== "ACTUAL",
+      ).length;
 
-    setBs({
-      cashOnHand,
-      receivables,
-      inventoryValue,
-      fixedAssets,
-      totalAssets,
-      payables,
-      accruedLiabilities,
-      vatPayable,
-      totalLiabilities,
-      capital,
-      retainedEarnings,
-      equity,
-      totalLiabilitiesAndEquity,
-      difference,
-      inventoryActualValue,
-      inventoryActualCount,
-      inventoryReferenceCount,
-      inventoryValuationGap: Math.round((inventoryValue - inventoryActualValue) * 100) / 100,
-    });
-    setLoading(false);
+      setBs({
+        cashOnHand,
+        receivables,
+        inventoryValue,
+        fixedAssets,
+        totalAssets,
+        payables,
+        accruedLiabilities,
+        vatPayable,
+        totalLiabilities,
+        capital,
+        retainedEarnings,
+        currentPeriodProfit,
+        equity,
+        totalLiabilitiesAndEquity,
+        difference,
+        inventoryActualValue,
+        inventoryActualCount,
+        inventoryReferenceCount,
+        inventoryValuationGap: rMoney(inventoryValue - inventoryActualValue),
+      });
+    } catch (err: any) {
+      setError(err?.message || "تعذر تحميل الميزانية العمومية");
+    } finally {
+      setLoading(false);
+    }
   }
 
   function handlePrintPDF() {
@@ -190,8 +283,8 @@ function BalanceSheetPage() {
           : "Assets, Liabilities, and Owner's Equity",
       periodLabel:
         lang === "ar"
-          ? `بتاريخ: ${formatFormalDate(new Date(), { isRtl: true })}`
-          : `As of ${formatFormalDate(new Date(), { isRtl: false })}`,
+          ? `كما في: ${formatFormalDate(asOfDate || new Date(), { isRtl: true })}`
+          : `As of ${formatFormalDate(asOfDate || new Date(), { isRtl: false })}`,
       currency: getCompanyCurrencySymbol(),
       twoColumn: true,
       columnTitles: [
@@ -252,8 +345,13 @@ function BalanceSheetPage() {
               color: "#10b981",
             },
             {
-              label: lang === "ar" ? "الأرباح المحتجزة ونتيجة النشاط" : "Retained Earnings",
+              label: lang === "ar" ? "الأرباح المحتجزة" : "Retained Earnings",
               value: bs.retainedEarnings,
+            },
+            {
+              label:
+                lang === "ar" ? "صافي ربح/خسارة الفترة غير المقفل" : "Unclosed Period Net Profit",
+              value: bs.currentPeriodProfit,
             },
           ],
           total: {
@@ -269,8 +367,8 @@ function BalanceSheetPage() {
 
   function handleExportExcel() {
     exportToCSV({
-      filename: `الميزانية_العمومية_${new Date().toISOString().slice(0, 10)}`,
-      title: "بيان الميزانية العمومية والمركز المالي",
+      filename: `الميزانية_العمومية_${asOfDate || new Date().toISOString().slice(0, 10)}`,
+      title: `بيان الميزانية العمومية والمركز المالي كما في ${asOfDate}`,
       currency: getCompanyCurrencySymbol(),
       columns: [
         { key: "category", header: "التصنيف المحاسبي" },
@@ -288,8 +386,13 @@ function BalanceSheetPage() {
         { category: "حقوق الملكية", item: "رأس المال (ومسحوباته)", amount: bs.capital },
         {
           category: "حقوق الملكية",
-          item: "الأرباح المحتجزة ونتيجة النشاط",
+          item: "الأرباح المحتجزة",
           amount: bs.retainedEarnings,
+        },
+        {
+          category: "حقوق الملكية",
+          item: "صافي ربح/خسارة الفترة (غير مقفل)",
+          amount: bs.currentPeriodProfit,
         },
       ],
       totalsRow: {
@@ -314,7 +417,8 @@ function BalanceSheetPage() {
             : "Assets, Liabilities, and Owner's Equity statement"
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <PosDatePicker value={asOfDate} onChange={(d) => d && setAsOfDate(d)} className="h-9" />
             <DisplayCurrencyToggle
               displayCurrency={displayCurrency.displayCurrency}
               baseCurrency={displayCurrency.baseCurrency}
@@ -463,10 +567,16 @@ function BalanceSheetPage() {
                 <span className="font-mono font-semibold">{fmt(bs.capital)}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-border/40 text-emerald-400">
-                <span>
-                  {lang === "ar" ? "الأرباح المحتجزة ونتيجة النشاط" : "Retained Earnings"}
-                </span>
+                <span>{lang === "ar" ? "الأرباح المحتجزة" : "Retained Earnings"}</span>
                 <span className="font-mono font-semibold">{fmt(bs.retainedEarnings)}</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-border/40 text-emerald-400">
+                <span>
+                  {lang === "ar"
+                    ? "صافي ربح / خسارة الفترة (غير مقفل)"
+                    : "Unclosed Period Net Profit"}
+                </span>
+                <span className="font-mono font-semibold">{fmt(bs.currentPeriodProfit)}</span>
               </div>
 
               <div className="pt-4">
