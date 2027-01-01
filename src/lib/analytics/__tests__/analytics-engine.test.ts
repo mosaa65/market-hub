@@ -214,3 +214,70 @@ describe("analytics helpers", () => {
     expect(metric(15, 10).change).toBeCloseTo(50);
   });
 });
+
+describe("analytics C4 accounting accuracy", () => {
+  it("excludes VAT tax from sales, returns, product margins, and net profit", () => {
+    const vatPeriod: PeriodRows = {
+      ...EMPTY_PERIOD,
+      sales: [
+        {
+          id: "inv-vat",
+          subtotal: 1000,
+          discount: 100,
+          tax: 135,
+          total: 1035,
+          paid: 535,
+          advance_applied: 200,
+          payment_method: "cash",
+          created_at: "2026-12-01T10:00:00",
+          customer_id: "c1",
+        },
+      ],
+      items: [{ product_id: "p1", quantity: 10, tax: 135, total: 1135, invoice_id: "inv-vat" }],
+      returns: [
+        {
+          id: "ret-vat",
+          subtotal: 100,
+          tax: 15,
+          total: 115,
+          created_at: "2026-12-02T10:00:00",
+          customer_id: "c1",
+        },
+      ],
+      returnItems: [{ product_id: "p1", quantity: 1, tax: 15, total: 115 }],
+      saleCosts: [
+        {
+          product_id: "p1",
+          total_cost: 500,
+          source_id: "inv-vat",
+          created_at: "2026-12-01T10:00:00",
+        },
+      ],
+      returnCosts: [
+        {
+          product_id: "p1",
+          total_cost: 50,
+          source_id: "ret-vat",
+          created_at: "2026-12-02T10:00:00",
+        },
+      ],
+      ledgerExpenses: [
+        { code: "5221", name_ar: "رواتب", amount: 120 },
+        { code: "5611", name_ar: "إهلاك", amount: 30 },
+      ],
+    };
+
+    const res = computeAnalytics({ range, current: vatPeriod, snapshot, isAr: true });
+    expect(res.kpis.grossSales.value).toBe(900); // 1035 - 135 VAT
+    expect(res.kpis.returns.value).toBe(100); // 115 - 15 VAT
+    expect(res.kpis.netSales.value).toBe(800);
+    expect(res.kpis.cogs.value).toBe(450); // 500 - 50
+    expect(res.kpis.grossProfit.value).toBe(350);
+    expect(res.kpis.expenses.value).toBe(150); // includes ledger payroll + depreciation
+    expect(res.kpis.netProfit.value).toBe(200);
+    expect(res.kpis.collected.value).toBe(335); // 535 paid - 200 advance_applied
+    const prod = res.products.find((p) => p.id === "p1")!;
+    // (1135 - 135) * (1 - 100/1000) - (115 - 15) = 900 - 100 = 800
+    expect(prod.revenue).toBe(800);
+  });
+});
