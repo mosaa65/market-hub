@@ -9,8 +9,6 @@ import {
   Phone,
   Plus,
   Receipt,
-  UserRound,
-  UserRoundX,
   Users,
   Wallet,
 } from "lucide-react";
@@ -26,11 +24,8 @@ import {
   PersonalLedgerVoucherDialog,
   type PersonalVoucherDialogType,
 } from "./personal-ledger-voucher-dialog";
+import { PersonalPartyFormDialog } from "./personal-party-form-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { CurrencySelect } from "@/components/currency/currency-select";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
-import { AmountInput } from "@/components/ui/amount-input";
 import { RecordsView } from "@/components/ui/records-view";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
@@ -49,7 +44,6 @@ import {
 } from "@/components/ui/sheet";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import {
-  usePersonalLedgerMutations,
   usePersonalLedgerParties,
   usePersonalLedgerVouchers,
 } from "@/hooks/use-personal-ledger";
@@ -65,11 +59,7 @@ import {
 } from "./personal-ledger-utils";
 import type { PersonalLedgerParty } from "@/lib/personal-ledger/types";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
-import { toast } from "@/components/ui/sonner";
-import { todayKey } from "@/lib/time/business-date";
 import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
-
-const inputClass = "h-10 rounded-xl";
 
 type FilterType = "all" | "debt" | "credit" | "active";
 
@@ -97,17 +87,6 @@ export function PersonalLedgerPartiesPage() {
   const openVoucher = (type: PersonalVoucherDialogType, party: PersonalLedgerParty) =>
     setVoucher({ type, partyId: party.id });
 
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [notes, setNotes] = useState("");
-  const [isActive, setIsActive] = useState(true);
-  const [openingEnabled, setOpeningEnabled] = useState(false);
-  const [openingAmount, setOpeningAmount] = useState<number | null>(null);
-  const [openingSide, setOpeningSide] = useState<"RECEIVABLE" | "PAYABLE">("RECEIVABLE");
-  const [openingCurrency, setOpeningCurrency] = useState(baseCurrency);
-  const [openingDate, setOpeningDate] = useState(todayKey());
-
-  const { createParty, updateParty } = usePersonalLedgerMutations();
   const statementQuery = usePersonalLedgerVouchers(
     selected ? { partyId: selected.id, limit: 5000 } : { limit: 1 },
   );
@@ -457,84 +436,14 @@ export function PersonalLedgerPartiesPage() {
     [ar, currencyCode],
   );
 
-  function resetForm() {
-    setEditing(null);
-    setName("");
-    setPhone("");
-    setNotes("");
-    setIsActive(true);
-    setOpeningEnabled(false);
-    setOpeningAmount(null);
-    setOpeningSide("RECEIVABLE");
-    setOpeningCurrency(baseCurrency);
-    setOpeningDate(todayKey());
-  }
-
   function openCreate() {
-    resetForm();
+    setEditing(null);
     setFormOpen(true);
   }
 
   function openEdit(party: PersonalLedgerParty) {
     setEditing(party);
-    setName(party.name);
-    setPhone(party.phone ?? "");
-    setNotes(party.notes ?? "");
-    setIsActive(party.is_active);
     setFormOpen(true);
-  }
-
-  async function saveParty() {
-    if (!name.trim()) {
-      toast.error(ar ? "اكتب اسم الشخص" : "Enter a name");
-      return;
-    }
-    if (!editing && openingEnabled && !(openingAmount && openingAmount > 0)) {
-      toast.error(
-        ar
-          ? "أدخل رصيدًا افتتاحيًا أو أوقف خيار الرصيد الافتتاحي"
-          : "Enter an opening amount or turn off the opening balance option",
-      );
-      return;
-    }
-    try {
-      if (editing) {
-        await updateParty.mutateAsync({
-          partyId: editing.id,
-          name: name.trim(),
-          phone: phone.trim() || null,
-          notes: notes.trim() || null,
-          isActive,
-        });
-        toast.success(ar ? "تم تحديث بيانات الشخص" : "Person updated");
-      } else {
-        const opening =
-          openingEnabled && (openingAmount ?? 0) > 0
-            ? {
-                amount: openingAmount!,
-                currencyCode: openingCurrency,
-                side: openingSide,
-                date: openingDate,
-              }
-            : null;
-        await createParty.mutateAsync({
-          name: name.trim(),
-          phone: phone.trim() || null,
-          notes: notes.trim() || null,
-          requestKey: crypto.randomUUID(),
-          openingBalance: opening,
-        });
-        toast.success(
-          ar ? "تمت إضافة الطرف إلى الدفتر الشخصي" : "Party added to the personal ledger",
-        );
-      }
-      setFormOpen(false);
-      resetForm();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : ar ? "تعذر حفظ الشخص" : "Could not save person",
-      );
-    }
   }
 
   return (
@@ -955,36 +864,13 @@ export function PersonalLedgerPartiesPage() {
         }}
       />
 
-      <PartyFormSheet
+      <PersonalPartyFormDialog
         open={formOpen}
-        onOpenChange={(open) => {
-          setFormOpen(open);
-          if (!open) resetForm();
+        initial={editing}
+        onClose={() => {
+          setFormOpen(false);
+          setEditing(null);
         }}
-        editing={editing}
-        ar={ar}
-        currencies={activeCurrencies}
-        baseCurrency={baseCurrency}
-        name={name}
-        setName={setName}
-        phone={phone}
-        setPhone={setPhone}
-        notes={notes}
-        setNotes={setNotes}
-        isActive={isActive}
-        setIsActive={setIsActive}
-        openingEnabled={openingEnabled}
-        setOpeningEnabled={setOpeningEnabled}
-        openingAmount={openingAmount}
-        setOpeningAmount={setOpeningAmount}
-        openingSide={openingSide}
-        setOpeningSide={setOpeningSide}
-        openingCurrency={openingCurrency}
-        setOpeningCurrency={setOpeningCurrency}
-        openingDate={openingDate}
-        setOpeningDate={setOpeningDate}
-        saving={createParty.isPending || updateParty.isPending}
-        onSave={() => void saveParty()}
       />
 
       <PartyStatementSheet
@@ -1070,207 +956,6 @@ function PartyActions({
         onClick={onEdit}
       />
     </>
-  );
-}
-
-function PartyFormSheet(props: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  editing: PersonalLedgerParty | null;
-  ar: boolean;
-  currencies: Array<{ code: string; name_ar: string; name_en: string; symbol: string }>;
-  baseCurrency: string;
-  name: string;
-  setName: (value: string) => void;
-  phone: string;
-  setPhone: (value: string) => void;
-  notes: string;
-  setNotes: (value: string) => void;
-  isActive: boolean;
-  setIsActive: (value: boolean) => void;
-  openingEnabled: boolean;
-  setOpeningEnabled: (value: boolean) => void;
-  openingAmount: number | null;
-  setOpeningAmount: (value: number | null) => void;
-  openingSide: "RECEIVABLE" | "PAYABLE";
-  setOpeningSide: (value: "RECEIVABLE" | "PAYABLE") => void;
-  openingCurrency: string;
-  setOpeningCurrency: (value: string) => void;
-  openingDate: string;
-  setOpeningDate: (value: string) => void;
-  saving: boolean;
-  onSave: () => void;
-}) {
-  const p = props;
-  const inputLabel = "mb-1.5 block text-xs font-semibold text-foreground";
-  return (
-    <Sheet open={p.open} onOpenChange={p.onOpenChange}>
-      <SheetContent side={p.ar ? "left" : "right"} className="w-full overflow-y-auto sm:max-w-xl">
-        <SheetHeader>
-          <SheetTitle>
-            {p.editing
-              ? p.ar
-                ? "تعديل بيانات الشخص"
-                : "Edit person"
-              : p.ar
-                ? "إضافة شخص"
-                : "Add person"}
-          </SheetTitle>
-          <SheetDescription className="sr-only">
-            {p.ar ? "بيانات الشخص" : "Person details"}
-          </SheetDescription>
-        </SheetHeader>
-        <div className="mt-6 space-y-4">
-          <label className="block">
-            <span className={inputLabel}>{p.ar ? "الاسم *" : "Name *"}</span>
-            <Input
-              autoFocus
-              className={inputClass}
-              value={p.name}
-              onChange={(event) => p.setName(event.target.value)}
-              maxLength={200}
-            />
-          </label>
-          <label className="block">
-            <span className={inputLabel}>{p.ar ? "رقم الهاتف" : "Phone"}</span>
-            <Input
-              className={inputClass}
-              dir="ltr"
-              value={p.phone}
-              onChange={(event) => p.setPhone(event.target.value)}
-              maxLength={80}
-            />
-          </label>
-          <label className="block">
-            <span className={inputLabel}>{p.ar ? "ملاحظات" : "Notes"}</span>
-            <textarea
-              className="min-h-20 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              value={p.notes}
-              onChange={(event) => p.setNotes(event.target.value)}
-              maxLength={2000}
-            />
-          </label>
-          {p.editing ? (
-            <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2.5 text-sm">
-              <span className="flex items-center gap-2">
-                {p.isActive ? (
-                  <UserRound className="size-4 text-emerald-600" />
-                ) : (
-                  <UserRoundX className="size-4 text-muted-foreground" />
-                )}
-                {p.ar ? "نشط" : "Active"}
-              </span>
-              <input
-                type="checkbox"
-                checked={p.isActive}
-                onChange={(event) => p.setIsActive(event.target.checked)}
-                className="size-4 accent-primary"
-              />
-            </label>
-          ) : (
-            <>
-              <label className="flex items-center justify-between rounded-xl border border-border px-3 py-2.5 text-sm">
-                <span>{p.ar ? "رصيد افتتاحي" : "Opening balance"}</span>
-                <input
-                  type="checkbox"
-                  checked={p.openingEnabled}
-                  onChange={(event) => p.setOpeningEnabled(event.target.checked)}
-                  className="size-4 accent-primary"
-                />
-              </label>
-              {p.openingEnabled ? (
-                <div className="grid gap-3 rounded-2xl border border-primary/15 bg-primary/[0.035] p-3 sm:grid-cols-2">
-                  <label className="sm:col-span-2">
-                    <span className={inputLabel}>
-                      {p.ar ? "اتجاه الرصيد" : "Balance direction"}
-                    </span>
-                    <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-background p-1">
-                      {(["RECEIVABLE", "PAYABLE"] as const).map((side) => (
-                        <button
-                          key={side}
-                          type="button"
-                          aria-pressed={p.openingSide === side}
-                          onClick={() => p.setOpeningSide(side)}
-                          className={cn(
-                            "h-8 rounded-lg text-xs font-bold transition",
-                            p.openingSide === side
-                              ? side === "RECEIVABLE"
-                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : "text-muted-foreground hover:bg-muted",
-                          )}
-                        >
-                          {side === "RECEIVABLE"
-                            ? p.ar
-                              ? "لي عنده"
-                              : "Owes me"
-                            : p.ar
-                              ? "له عندي"
-                              : "I owe"}
-                        </button>
-                      ))}
-                    </div>
-                  </label>
-                  <label>
-                    <span className={inputLabel}>{p.ar ? "المبلغ" : "Amount"}</span>
-                    <AmountInput
-                      value={p.openingAmount}
-                      onValueChange={p.setOpeningAmount}
-                      currency={p.openingCurrency}
-                      showInWords={false}
-                      className="h-10 rounded-xl"
-                    />
-                  </label>
-                  <div>
-                    <span className={inputLabel}>{p.ar ? "العملة" : "Currency"}</span>
-                    <CurrencySelect
-                      value={p.openingCurrency}
-                      onChange={(code) => {
-                        if (code) p.setOpeningCurrency(code);
-                      }}
-                      showRate={false}
-                      label={p.ar ? "العملة" : "Currency"}
-                      className="w-full"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <span className={inputLabel}>
-                      {p.ar ? "تاريخ الرصيد الافتتاحي" : "Opening balance date"}
-                    </span>
-                    <PosDatePicker
-                      value={p.openingDate}
-                      onChange={p.setOpeningDate}
-                      lang={p.ar ? "ar" : "en"}
-                      label={p.ar ? "تاريخ الرصيد الافتتاحي" : "Opening balance date"}
-                      compactMobile={false}
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-              ) : null}
-            </>
-          )}
-          <div className="flex gap-2 border-t border-border/60 pt-4">
-            <Button className="flex-1" disabled={p.saving} onClick={p.onSave}>
-              {p.saving
-                ? p.ar
-                  ? "جارٍ الحفظ…"
-                  : "Saving…"
-                : p.editing
-                  ? p.ar
-                    ? "حفظ التعديلات"
-                    : "Save changes"
-                  : p.ar
-                    ? "إضافة"
-                    : "Add"}
-            </Button>
-            <Button variant="outline" onClick={() => p.onOpenChange(false)}>
-              {p.ar ? "إلغاء" : "Cancel"}
-            </Button>
-          </div>
-        </div>
-      </SheetContent>
-    </Sheet>
   );
 }
 
