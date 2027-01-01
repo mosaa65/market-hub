@@ -58,14 +58,19 @@ export function lineAmount(line: Pick<ExpenseGridLine, "quantity" | "unit_price"
 export interface ExpenseLinesGridProps {
   lines: ExpenseGridLine[];
   categoriesById: Map<string, ExpenseLookupCategory>;
+  /** اختصارات سريعة بأيقونات تظهر عند فراغ القائمة. */
+  quickCategories?: ExpenseLookupCategory[];
+  onQuickPick?: (category: ExpenseLookupCategory) => void;
   isRtl: boolean;
   currencyCode?: string;
   showErrors?: boolean;
   focusRequest?: ExpenseFocusRequest | null;
   onUpdate: (key: string, patch: Partial<ExpenseGridLine>) => void;
   onRemove: (key: string) => void;
-  /** Enter بعد بيان آخر بند / زر «بند آخر». */
+  /** زر «بند آخر» / الرجوع للبحث. */
   onAppend: () => void;
+  /** Enter بعد بيان آخر بند → الانتقال لمصدر الصرف في السلة. */
+  onExitForward?: () => void;
   onRequestAdd: () => void;
   loading?: boolean;
 }
@@ -73,6 +78,8 @@ export interface ExpenseLinesGridProps {
 export function ExpenseLinesGrid({
   lines,
   categoriesById,
+  quickCategories = [],
+  onQuickPick,
   isRtl,
   currencyCode,
   showErrors,
@@ -80,6 +87,7 @@ export function ExpenseLinesGrid({
   onUpdate,
   onRemove,
   onAppend,
+  onExitForward,
   onRequestAdd,
   loading,
 }: ExpenseLinesGridProps) {
@@ -127,6 +135,7 @@ export function ExpenseLinesGrid({
       }
       const nextLine = lines[index + 1];
       if (nextLine) focusCell(nextLine.key, "price");
+      else if (onExitForward) onExitForward();
       else onAppend();
       return;
     }
@@ -159,11 +168,37 @@ export function ExpenseLinesGrid({
               ? "جارٍ تجهيز بنود المصروفات…"
               : "Preparing expense items…"
             : isRtl
-              ? "ابحث عن البند (كهرباء، إيجار، وقود…) واضغط Enter"
-              : "Search an item (electricity, rent, fuel…) and press Enter"
+              ? "ابحث عن البند أو اختر من الاختصارات السريعة بالأسفل"
+              : "Search an item or tap a quick shortcut below"
         }
         actionLabel={isRtl ? "أضف بندًا" : "Add item"}
         shortcut="F2"
+        extra={
+          quickCategories.length > 0 && onQuickPick ? (
+            <div className="mt-2 flex w-full max-w-2xl flex-wrap items-center justify-center gap-1.5">
+              {quickCategories.map((category) => {
+                const label =
+                  (isRtl ? category.name_ar || category.name : category.name || category.name_ar) ??
+                  "";
+                return (
+                  <button
+                    key={category.id}
+                    type="button"
+                    onClick={() => onQuickPick(category)}
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border border-border/75 bg-surface px-2.5 text-[11px] font-bold text-foreground shadow-2xs transition-all",
+                      "hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card hover:shadow-sm active:translate-y-0 active:scale-[0.98]",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                    )}
+                  >
+                    <CategoryAvatar name={label} category={category} className="size-5" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : undefined
+        }
       />
     );
   }
@@ -181,8 +216,8 @@ export function ExpenseLinesGrid({
             <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">م</th>
               <th className="w-[34%] px-3 py-2.5 text-start">{isRtl ? "البند" : "Item"}</th>
-              <th className="px-3 py-2.5 text-start">{isRtl ? "البيان" : "Description"}</th>
               <th className="w-36 px-3 py-2.5 text-center">{isRtl ? "المبلغ" : "Amount"}</th>
+              <th className="px-3 py-2.5 text-start">{isRtl ? "البيان" : "Description"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
           </thead>
@@ -234,26 +269,6 @@ export function ExpenseLinesGrid({
                     </div>
                   </td>
                   <td className="px-3 py-2 align-middle">
-                    <input
-                      data-expense-cell="description"
-                      data-line-description
-                      value={line.description}
-                      onChange={(e) => onUpdate(line.key, { description: e.target.value })}
-                      onKeyDown={(e) => handleKeyDown(e, index, "description")}
-                      placeholder={
-                        category
-                          ? expenseDescriptionHint(category, isRtl)
-                          : isRtl
-                            ? "البيان (اختياري)"
-                            : "Description (optional)"
-                      }
-                      aria-label={
-                        isRtl ? `بيان البند ${index + 1}` : `Description of line ${index + 1}`
-                      }
-                      className="h-8 w-full min-w-0 rounded-lg border border-border/60 bg-surface px-2.5 text-xs text-foreground outline-none transition placeholder:text-muted-foreground/55 hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
-                    />
-                  </td>
-                  <td className="px-3 py-2 align-middle">
                     <AmountInput
                       data-expense-cell="price"
                       data-line-amount
@@ -272,6 +287,26 @@ export function ExpenseLinesGrid({
                       containerClassName="[&_input]:h-8 [&_input]:text-center"
                       aria-label={isRtl ? `مبلغ البند ${index + 1}` : `Amount of line ${index + 1}`}
                       aria-invalid={missingAmount || undefined}
+                    />
+                  </td>
+                  <td className="px-3 py-2 align-middle">
+                    <input
+                      data-expense-cell="description"
+                      data-line-description
+                      value={line.description}
+                      onChange={(e) => onUpdate(line.key, { description: e.target.value })}
+                      onKeyDown={(e) => handleKeyDown(e, index, "description")}
+                      placeholder={
+                        category
+                          ? expenseDescriptionHint(category, isRtl)
+                          : isRtl
+                            ? "البيان (اختياري)"
+                            : "Description (optional)"
+                      }
+                      aria-label={
+                        isRtl ? `بيان البند ${index + 1}` : `Description of line ${index + 1}`
+                      }
+                      className="h-8 w-full min-w-0 rounded-lg border border-border/60 bg-surface px-2.5 text-xs text-foreground outline-none transition placeholder:text-muted-foreground/55 hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
                     />
                   </td>
                   <td className="px-2 py-2 text-center align-middle">
@@ -298,10 +333,10 @@ export function ExpenseLinesGrid({
                   ? `${toSystemDigits(lines.length)} بند`
                   : `${toSystemDigits(lines.length)} lines`}
               </td>
-              <td />
               <td className="px-3 py-2 text-center font-mono text-sm font-black text-foreground [unicode-bidi:isolate]">
                 {fmt(totals.amount)}
               </td>
+              <td />
               <td>
                 <button
                   type="button"

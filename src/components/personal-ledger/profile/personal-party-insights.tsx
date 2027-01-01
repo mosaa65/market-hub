@@ -31,6 +31,7 @@ export function PersonalPartyKpiStrip({
     const totalPayments = payments.reduce((sum, v) => sum + (Number(v.amount) || 0), 0);
     const totalReceipts = receipts.reduce((sum, v) => sum + (Number(v.amount) || 0), 0);
     const totalVolume = totalPayments + totalReceipts;
+    const movementCount = payments.length + receipts.length;
     const lastDate = posted.length
       ? [...posted].sort((a, b) => b.voucher_date.localeCompare(a.voucher_date))[0].voucher_date
       : null;
@@ -41,7 +42,7 @@ export function PersonalPartyKpiStrip({
       totalReceipts,
       receiptCount: receipts.length,
       totalCount: posted.length,
-      avgVoucher: posted.length ? totalVolume / posted.length : 0,
+      avgVoucher: movementCount > 0 ? totalVolume / movementCount : 0,
       lastDate,
     };
   }, [vouchers, currencyCode]);

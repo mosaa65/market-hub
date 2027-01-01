@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPersonalOpeningPreview,
   computePersonalPartyMetrics,
   computePersonalVoucherMetrics,
   parsePersonalPhone,
@@ -219,5 +220,54 @@ describe("personal ledger labels", () => {
         true,
       ),
     ).toBe("—");
+  });
+});
+
+describe("buildPersonalOpeningPreview", () => {
+  it("builds balanced Dr/Cr legs with exact base currency equivalent for foreign currency", () => {
+    const preview = buildPersonalOpeningPreview({
+      amount: 500,
+      side: "RECEIVABLE",
+      currencyCode: "SAR",
+      baseCurrency: "YER",
+      exchangeRate: 140,
+      rateReady: true,
+    });
+    expect(preview).not.toBeNull();
+    expect(preview!.balanced).toBe(true);
+    expect(preview!.difference).toBe(0);
+    expect(preview!.partyLeg.side).toBe("DEBIT");
+    expect(preview!.capitalLeg.side).toBe("CREDIT");
+    expect(preview!.isForeign).toBe(true);
+    expect(preview!.baseEquivalent).toBe(70000);
+  });
+
+  it("reverses legs for PAYABLE and hides base equivalent when rate is unavailable", () => {
+    const preview = buildPersonalOpeningPreview({
+      amount: 200,
+      side: "PAYABLE",
+      currencyCode: "USD",
+      baseCurrency: "YER",
+      exchangeRate: 0,
+      rateReady: false,
+    });
+    expect(preview).not.toBeNull();
+    expect(preview!.balanced).toBe(true);
+    expect(preview!.partyLeg.side).toBe("CREDIT");
+    expect(preview!.capitalLeg.side).toBe("DEBIT");
+    expect(preview!.baseEquivalent).toBeNull();
+  });
+
+  it("returns null for non-positive amounts", () => {
+    expect(
+      buildPersonalOpeningPreview({
+        amount: 0,
+        side: "RECEIVABLE",
+        currencyCode: "YER",
+        baseCurrency: "YER",
+        exchangeRate: 1,
+        rateReady: true,
+      }),
+    ).toBeNull();
   });
 });

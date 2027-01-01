@@ -63,7 +63,7 @@ export function OwnerDrawingCreatePage() {
 
   const [drawingDate, setDrawingDate] = useState(todayKey());
   const [amount, setAmount] = useState<number | null>(null);
-  const [purpose, setPurpose] = useState<OwnerDrawingPurpose | null>("HOUSEHOLD");
+  const [purpose, setPurpose] = useState<OwnerDrawingPurpose | null>(null);
   const [accountId, setAccountId] = useState("");
   const [description, setDescription] = useState("");
   const [beneficiary, setBeneficiary] = useState("");

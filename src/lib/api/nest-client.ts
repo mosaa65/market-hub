@@ -1403,8 +1403,21 @@ export const nestApi = {
       phone?: string | null;
       notes?: string | null;
       isActive: boolean;
+      openingBalance?: {
+        amount: number;
+        currencyCode: string;
+        side: "RECEIVABLE" | "PAYABLE";
+        date: string;
+      } | null;
+      openingRequestKey?: string | null;
     }) =>
-      request<{ ok: true; partyId: string }>("personal-ledger/parties/update", {
+      request<{
+        ok: true;
+        partyId: string;
+        openingVoucherNumber?: string | null;
+        openingUpdated?: boolean;
+        duplicate?: boolean;
+      }>("personal-ledger/parties/update", {
         method: "POST",
         body: JSON.stringify(dto),
       }),
@@ -3199,7 +3212,12 @@ export const nestApi = {
       request<{ ok: true; run: HrPayrollRun; payslips: HrPayslip[] }>(
         `hr/payroll/runs/${runId}/payslips`,
       ),
-    createPayrollRun: (dto: { period_id: string; notes?: string | null }) =>
+    createPayrollRun: (dto: {
+      period_id: string;
+      notes?: string | null;
+      /** H-6: عملة التشغيلة (اختياري) — فارغة = العملة الأساسية. */
+      currency_code?: string | null;
+    }) =>
       request<{ ok: true; id: string; runNumber: string; workingDays: number }>("hr/payroll/runs", {
         method: "POST",
         body: JSON.stringify(dto),

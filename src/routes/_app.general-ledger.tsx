@@ -222,7 +222,7 @@ function GeneralLedgerPage() {
     setLoading(true);
     setError(null);
 
-    /* سطور القيود المرحّلة داخل الفترة، تُقرأ على صفحات متتالية لتفادي حد 1000 صف (C1). */
+    /* سطور القيود المرحّلة داخل الفترة + الرصيد الافتتاحي قبلها، تُقرأ على صفحات متتالية لتفادي حد 1000 صف (C1). */
     type RawGlLine = {
       id: string;
       debit: number | null;
@@ -250,7 +250,7 @@ function GeneralLedgerPage() {
           .select(
             "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
           )
-          .neq("journal_entries.status", "DRAFT")
+          .in("journal_entries.status", ["POSTED", "REVERSED"])
           .gte("journal_entries.entry_date", fromDate)
           .lte("journal_entries.entry_date", toDate);
 
@@ -277,6 +277,38 @@ function GeneralLedgerPage() {
       );
     }
 
+    // حساب الرصيد الافتتاحي (< fromDate) للحساب/المجموعة المحددة ليبدأ الرصيد الجاري منه.
+    let openingRunning = 0;
+    if (fromDate) {
+      try {
+        const opening = await fetchAllPagedRows<{
+          debit: number | null;
+          credit: number | null;
+          accounts: { code: string } | null;
+        }>((from, to) => {
+          let oq = supabase
+            .from("journal_lines" as never)
+            .select("id,debit,credit,accounts(code),journal_entries!inner(entry_date,status)")
+            .in("journal_entries.status", ["POSTED", "REVERSED"])
+            .lt("journal_entries.entry_date", fromDate);
+
+          if (accountCode && accountScope.ids.length > 0) {
+            oq = oq.in("account_id", accountScope.ids);
+          }
+
+          return oq.order("id", { ascending: true }).range(from, to);
+        });
+        for (const l of opening.rows) {
+          if (accountCode && (!l.accounts?.code || !accountScope.codes.has(l.accounts.code))) {
+            continue;
+          }
+          openingRunning += Number(l.debit ?? 0) - Number(l.credit ?? 0);
+        }
+      } catch {
+        openingRunning = 0;
+      }
+    }
+
     // عند الفلترة على حساب تجميعي (مثل النقدية وما في حكمها) نعرض حركاته وحركات كافة الحسابات التابعة له.
     const filtered = accountCode
       ? mapped.filter((l) => Boolean(l.accounts?.code && accountScope.codes.has(l.accounts.code)))
@@ -289,7 +321,7 @@ function GeneralLedgerPage() {
       return a.journal_entries.entry_number.localeCompare(b.journal_entries.entry_number);
     });
 
-    let running = 0;
+    let running = openingRunning;
     const out: LedgerRow[] = filtered.map((l) => {
       const debit = Number(l.debit ?? 0);
       const credit = Number(l.credit ?? 0);

@@ -1,4 +1,8 @@
 import { money } from "@/lib/format";
+import {
+  convertVoucherAmountToBase,
+  resolveVoucherCurrencyContext,
+} from "@/lib/currency/voucher-currency";
 import { COUNTRIES, DEFAULT_COUNTRY, type Country } from "@/lib/country-data";
 import type {
   PersonalLedgerBalance,
@@ -255,4 +259,88 @@ export function personalVoucherPreview(
         labelAr: "بعد السند: له عندك",
         labelEn: "After voucher: due to party",
       };
+}
+
+export interface PersonalOpeningLeg {
+  role: "PARTY" | "CAPITAL";
+  side: "DEBIT" | "CREDIT";
+  amount: number;
+  baseAmount: number | null;
+}
+
+export interface PersonalOpeningPreview {
+  side: "RECEIVABLE" | "PAYABLE";
+  currencyCode: string;
+  baseCurrency: string;
+  isForeign: boolean;
+  rateReady: boolean;
+  exchangeRate: number;
+  amount: number;
+  baseEquivalent: number | null;
+  totalDebit: number;
+  totalCredit: number;
+  difference: number;
+  balanced: boolean;
+  partyLeg: PersonalOpeningLeg;
+  capitalLeg: PersonalOpeningLeg;
+}
+
+/**
+ * يحسب القيد الافتتاحي الموازن للدفتر الشخصي (الطرف مقابل رأس المال الشخصي الموازن)
+ * والمقابل بالعملة الأساسية باستخدام نفس قواعد عملات سندات القبض والصرف.
+ */
+export function buildPersonalOpeningPreview(input: {
+  amount: number;
+  side: "RECEIVABLE" | "PAYABLE";
+  currencyCode: string;
+  baseCurrency: string;
+  exchangeRate: number | null;
+  rateReady: boolean;
+}): PersonalOpeningPreview | null {
+  const amount = Math.round((Number(input.amount) || 0) * 100) / 100;
+  if (!(amount > 0)) return null;
+
+  const ctx = resolveVoucherCurrencyContext({
+    selectedCurrencyCode: input.currencyCode,
+    baseCurrency: input.baseCurrency,
+    exchangeRate: input.exchangeRate,
+    rateReady: input.rateReady,
+  });
+
+  const baseEquivalent = convertVoucherAmountToBase(amount, ctx);
+  const isReceivable = input.side === "RECEIVABLE";
+  const partyLeg: PersonalOpeningLeg = {
+    role: "PARTY",
+    side: isReceivable ? "DEBIT" : "CREDIT",
+    amount,
+    baseAmount: baseEquivalent,
+  };
+  const capitalLeg: PersonalOpeningLeg = {
+    role: "CAPITAL",
+    side: isReceivable ? "CREDIT" : "DEBIT",
+    amount,
+    baseAmount: baseEquivalent,
+  };
+  const totalDebit =
+    (partyLeg.side === "DEBIT" ? amount : 0) + (capitalLeg.side === "DEBIT" ? amount : 0);
+  const totalCredit =
+    (partyLeg.side === "CREDIT" ? amount : 0) + (capitalLeg.side === "CREDIT" ? amount : 0);
+  const difference = Math.round((totalDebit - totalCredit) * 100) / 100;
+
+  return {
+    side: input.side,
+    currencyCode: ctx.selectedCode,
+    baseCurrency: ctx.baseCode,
+    isForeign: ctx.isForeign,
+    rateReady: ctx.rateReady,
+    exchangeRate: ctx.rate,
+    amount,
+    baseEquivalent,
+    totalDebit,
+    totalCredit,
+    difference,
+    balanced: difference === 0,
+    partyLeg,
+    capitalLeg,
+  };
 }

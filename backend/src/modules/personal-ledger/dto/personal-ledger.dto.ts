@@ -8,20 +8,19 @@ const currencyCode = z
   .regex(/^[A-Za-z]{3}$/)
   .transform((value) => value.toUpperCase());
 
+export const personalOpeningBalanceSchema = z.object({
+  amount: z.number().positive(),
+  currencyCode,
+  side: z.enum(["RECEIVABLE", "PAYABLE"]),
+  date: dateKey,
+});
+
 export const createPersonalPartySchema = z.object({
   name: z.string().trim().min(1).max(200),
   phone: z.string().trim().max(80).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
   requestKey: z.string().uuid(),
-  openingBalance: z
-    .object({
-      amount: z.number().positive(),
-      currencyCode,
-      side: z.enum(["RECEIVABLE", "PAYABLE"]),
-      date: dateKey,
-    })
-    .nullable()
-    .optional(),
+  openingBalance: personalOpeningBalanceSchema.nullable().optional(),
 });
 
 export class CreatePersonalPartyDto extends createZodDto(createPersonalPartySchema) {}
@@ -32,6 +31,14 @@ export const updatePersonalPartySchema = z.object({
   phone: z.string().trim().max(80).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
   isActive: z.boolean(),
+  /**
+   * الرصيد الافتتاحي عند التعديل:
+   * - غير مُمرَّر (undefined): يُترك كما هو دون مساس.
+   * - null: يُعكس الرصيد الافتتاحي القائم إن وُجد.
+   * - كائن: يُحدَّث بعكس السابق (إن اختلف) وإنشاء سند افتتاحي متوازن جديد.
+   */
+  openingBalance: personalOpeningBalanceSchema.nullable().optional(),
+  openingRequestKey: z.string().uuid().nullable().optional(),
 });
 
 export class UpdatePersonalPartyDto extends createZodDto(updatePersonalPartySchema) {}
@@ -83,3 +90,5 @@ export type UpdatePersonalPartyInput = z.infer<typeof updatePersonalPartySchema>
 export type ListPersonalVouchersInput = z.infer<typeof listPersonalVouchersSchema>;
 export type CreatePersonalVoucherInput = z.infer<typeof createPersonalVoucherSchema>;
 export type ReversePersonalVoucherInput = z.infer<typeof reversePersonalVoucherSchema>;
+
+export type PersonalOpeningBalanceInput = z.infer<typeof personalOpeningBalanceSchema>;

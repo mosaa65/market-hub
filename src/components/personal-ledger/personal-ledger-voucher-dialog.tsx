@@ -227,7 +227,7 @@ export function PersonalLedgerVoucherDialog({
         partyId,
         voucherType,
         voucherDate: date,
-        amount: numAmount,
+        amount: Math.round(numAmount * 100) / 100,
         currencyCode,
         paymentMethodId: payment.methodId,
         referenceNo: payment.reference || null,

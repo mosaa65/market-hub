@@ -85,6 +85,8 @@
 | `20270101000017` | مفتاح اختياري `company_settings.invoice_currency_enabled`: تفعيل حقل «عملة الفاتورة» المستقل عن «عملة الدفع» في المبيعات والمشتريات (false = عملة المستند الأساسية كما هو الآن) |
 | `20270101000018` | M-2 (تكملة): إضافة FK `currency_code → currencies(code)` لجداول سطور المستندات (sales_invoice_items، purchase_invoice_items، sales_return_items، purchase_return_items) والأوعية (cashboxes، company_bank_accounts) بعد رفض القيم اليتيمة |
 | `20270101000019` | M-8: توسيع كل أعمدة المال `numeric(18,2)` إلى `numeric(18,3)` (بعد إسقاط وإعادة بناء العروض المعتمدة مثل 20261228000001) لدعم عملات بثلاث منازل (KWD/BHD/OMR) بلا قصّ؛ مع رفع `MONEY_STORAGE_SCALE` إلى 3 |
+| `20270102000001` | نشر جدولي `personal_ledger_parties` و`personal_ledger_vouchers` إلى `supabase_realtime` بعد التحقق من وجودهما وتفعيل RLS |
+| `20270102000002` | مركز الإشعارات: الدالة `get_notification_stock_signals` تحسب نواقص المخزون والرصيد السالب والنفاد والركود في قاعدة البيانات (ملكية الشركة فقط، أصناف متتبَّعة فقط) وتعيد الأعداد الحقيقية مع أهم الأصناف بحد أقصى، وفهرس `(product_id, created_at DESC)` على `stock_movements` |
 
 
 تُزرع الحسابات والتصنيفات النظامية من `supabase/seeds/01_system/` بعد الترحيلات.
