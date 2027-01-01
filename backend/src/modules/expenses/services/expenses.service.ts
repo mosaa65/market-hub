@@ -475,6 +475,8 @@ export class ExpensesService {
       debit?: number;
       credit?: number;
       memo?: string | null;
+      partner_type?: string | null;
+      partner_id?: string | null;
       currency_code?: string | null;
       exchange_rate?: number | null;
       original_debit?: number | null;
@@ -539,6 +541,9 @@ export class ExpensesService {
       account_code: creditAccount,
       credit: total,
       memo: `استحقاق مصروف ${expense.entry_number}`,
+      ...(!input.payNow && isSupplierExpense
+        ? { partner_type: "supplier", partner_id: expense.supplier_id }
+        : {}),
       currency_code: creditCurrency,
       exchange_rate: creditRate,
       original_credit: creditOriginal,
@@ -821,6 +826,8 @@ export class ExpensesService {
         debit?: number;
         credit?: number;
         memo: string;
+        partner_type?: string | null;
+        partner_id?: string | null;
         currency_code: string;
         exchange_rate: number;
         original_debit?: number;
@@ -830,6 +837,9 @@ export class ExpensesService {
           account_code: debitAccount,
           debit: settledBookBase,
           memo: `سداد ذمة مصروف ${expense.entry_number}`,
+          ...(isSupplierExpense
+            ? { partner_type: "supplier", partner_id: expense.supplier_id }
+            : {}),
           currency_code: sameForeignCurrency ? expenseCurrency : currency.baseCurrencyCode,
           exchange_rate: sameForeignCurrency ? expenseRate : 1,
           original_debit: sameForeignCurrency ? originalAmount : settledBookBase,
@@ -1056,7 +1066,7 @@ export class ExpensesService {
         await this.accountingService.reverseJournalEntryInner(tx, session, {
           entryId: postedJournal.id,
           reason: `عكس مصروف ${expense.entry_number}${input.reason ? ` — ${input.reason}` : ""}`,
-          reversalDate: businessTodayKey(),
+          reversalDate: postedJournal.entry_date,
         });
       } else {
         // احتياطي للمستندات القديمة التي لا تحمل قيدًا مرحّلًا مطابقًا.
@@ -1067,6 +1077,8 @@ export class ExpensesService {
           debit?: number;
           credit?: number;
           memo?: string;
+          partner_type?: string | null;
+          partner_id?: string | null;
         }> = [];
         const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
         if (debitBreakdown.length > 0) {
@@ -1109,6 +1121,9 @@ export class ExpensesService {
           account_code: isSupplierExpense ? "2111" : "2221",
           debit: total,
           memo: `عكس استحقاق مصروف ${expense.entry_number}`,
+          ...(isSupplierExpense
+            ? { partner_type: "supplier", partner_id: expense.supplier_id }
+            : {}),
         });
 
         await this.accountingService.createJournalEntryInner(tx, session, {

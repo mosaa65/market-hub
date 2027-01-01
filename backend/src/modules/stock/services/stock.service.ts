@@ -1370,7 +1370,7 @@ export class StockService {
             [l.supplier_id],
           );
           const vBalance = Number(balRows[0]?.bal ?? 0);
-          const delta = l.side === "DEBIT" ? -amt : amt;
+          const delta = l.side === "CREDIT" ? -amt : amt;
           await tx.query(
             `INSERT INTO public.supplier_ledger
                (supplier_id, entry_type, debit, credit, balance_after, reference_type,
@@ -1394,8 +1394,12 @@ export class StockService {
 
       // القيد الأصلي وكل قيود تسوية التعديل اللاحقة تُعكس معاً، فيصبح صافي أثر
       // المستند على الأستاذ صفراً مطابقاً لعكس أثره على المخزون والذمم أعلاه.
-      const { rows: jeRows } = await tx.query<{ id: string; source_type: string }>(
-        `SELECT id::text AS id, source_type FROM public.journal_entries
+      const { rows: jeRows } = await tx.query<{
+        id: string;
+        source_type: string;
+        entry_date: string;
+      }>(
+        `SELECT id::text AS id, source_type, entry_date::text AS entry_date FROM public.journal_entries
           WHERE source_type IN ('opening_balance', 'opening_balance_adjustment')
             AND source_id = $1::uuid AND status = 'POSTED'
           ORDER BY created_at, id
@@ -1410,6 +1414,7 @@ export class StockService {
         await this.accountingService.reverseJournalEntryInner(tx, session, {
           entryId: je.id,
           reason,
+          reversalDate: je.entry_date,
         });
       }
 
