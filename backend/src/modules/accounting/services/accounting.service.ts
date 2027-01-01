@@ -305,6 +305,8 @@ export class AccountingService {
         exchange_rate: l.exchange_rate ?? null,
         original_debit: l.original_credit ?? null,
         original_credit: l.original_debit ?? null,
+        // A5: بدون هذا الوسم يُستبعد سطر العكس من أرصدة إعادة التقييم بينما يبقى الأصلي محسوباً.
+        reval_currency_code: l.reval_currency_code ?? null,
       }));
 
       const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
@@ -362,6 +364,8 @@ export class AccountingService {
       exchange_rate: l.exchange_rate ?? null,
       original_debit: l.original_credit ?? null,
       original_credit: l.original_debit ?? null,
+      // A5: نقل وسم إعادة التقييم كي يُلغي العكس أثر التسوية في المعاينات اللاحقة.
+      reval_currency_code: l.reval_currency_code ?? null,
     }));
 
     const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
