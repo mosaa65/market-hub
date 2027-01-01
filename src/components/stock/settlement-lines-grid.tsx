@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -557,10 +557,10 @@ export function SettlementLinesGrid({
                 <td />
                 <td />
                 <td className="px-2 py-2 text-center font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                  {surplusValue > 0 ? `+${toSystemDigits(money(surplusValue))}` : ""}
+                  {surplusValue > 0 ? signedMoney(surplusValue, undefined, "+") : ""}
                 </td>
                 <td className="px-3 py-2 text-end font-mono font-bold text-rose-700 dark:text-rose-400">
-                  {shortValue > 0 ? `−${toSystemDigits(money(shortValue))}` : ""}
+                  {shortValue > 0 ? signedMoney(shortValue, undefined, "−") : ""}
                 </td>
                 <td />
               </tr>

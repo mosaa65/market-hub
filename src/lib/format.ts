@@ -93,6 +93,24 @@ export function money(n: number, currency?: string, locale?: string) {
   return withCurrencySymbol(toSystemDigits(base), symbol);
 }
 
+/** تنسيق مبلغ مع إشارة معزولة ضمن نفس اتجاه العملة والرقم. */
+export function signedMoney(
+  n: number,
+  currency?: string,
+  sign?: "+" | "-" | "−",
+  locale = "en-US",
+): string {
+  const settings = readCompanyCurrency();
+  const currencyCode =
+    currency || settings.currencyCode || settings.currency || FALLBACK_BASE_CURRENCY;
+  const value = Number.isFinite(n) ? n : 0;
+  const resolvedSign = sign ?? (value < 0 ? "−" : "");
+  const amount = toSystemDigits(
+    formatAmountNumber(Math.abs(value), { locale, currency: currencyCode }),
+  );
+  return withCurrencySymbol(amount, resolveCurrencySymbol(currency), resolvedSign);
+}
+
 export function num(n: number, locale = "en-US") {
   return toSystemDigits(new Intl.NumberFormat(locale).format(n));
 }

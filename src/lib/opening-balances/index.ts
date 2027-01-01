@@ -6,6 +6,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { money } from "@/lib/format";
 import { openingBalanceFn } from "@/functions/stock/opening-balance";
 import {
   adjustPostedOpeningBalanceFn,
@@ -456,7 +457,7 @@ export async function reverseOpeningDocument(documentId: string, reason: string)
 
 /* -------------------------------------------------------------- helpers */
 
-export const yer = (v: number | null | undefined) => `${formatAmountNumber(v ?? 0)}\u00A0ر.ي`;
+export const yer = (v: number | null | undefined) => money(v ?? 0);
 
 /** رمز العملة فقط — للاستخدام بعد رقم مكتوب يدويًا في الواجهة. */
 const YER_SYMBOL = "ر.ي";

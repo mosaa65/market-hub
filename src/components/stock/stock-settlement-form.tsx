@@ -15,7 +15,7 @@ import { CheckCircle2, Loader2, Plus, Scale, Trash2 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { postStockAdjustment } from "@/lib/items/stock-operations";
 import { fetchCompanyCostLayerTotals } from "@/domains/stock/services/cost-layer-summary";
@@ -589,7 +589,7 @@ export function StockSettlementForm({
               {isRtl ? "صافي أثر التسوية" : "Net impact"}
             </span>
             <AutoFitText className="font-mono text-base font-black tabular-nums text-foreground">
-              {`${net > 0 ? "+" : net < 0 ? "−" : ""}${toSystemDigits(money(Math.abs(net)))}`}
+              {signedMoney(net)}
             </AutoFitText>
           </div>
           <button

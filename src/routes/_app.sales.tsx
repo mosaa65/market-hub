@@ -59,7 +59,7 @@ import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { generateInvoicePDF, type InvoiceDoc } from "@/lib/pdf";
 import {
@@ -2141,7 +2141,7 @@ export function SalesPage() {
                             {isRtl ? "مبلغ المرتجعات" : "Returns"}
                           </span>
                           <span className="truncate font-mono font-medium text-orange-600 dark:text-orange-400">
-                            −{toSystemDigits(money(returnsTotal))}
+                            {signedMoney(returnsTotal, undefined, "−")}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">

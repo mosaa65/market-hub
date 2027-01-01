@@ -54,11 +54,17 @@ const DEFAULTS: Required<Omit<ThermalEscPosOptions, "company">> = {
   showDividers: true,
 };
 
-function money(value: number | undefined, currency: string | undefined, show: boolean): string {
+function money(
+  value: number | undefined,
+  currency: string | undefined,
+  show: boolean,
+  sign?: "−" | "+",
+): string {
   if (!show) return "";
-  const amount = formatAmountNumber(Number(value ?? 0), { grouping: false });
-  // الرمز قبل المبلغ منطقيًا — يطابق موضعه يسار المبلغ في القوالب الورقية.
-  return currency ? `${currency} ${amount}` : amount;
+  const amount = formatAmountNumber(Math.abs(Number(value ?? 0)), { grouping: false });
+  const prefix = sign ?? (Number(value ?? 0) < 0 ? "−" : "");
+  // Keep the sign beside the number while the currency stays on its left.
+  return currency ? `${currency} ${prefix}${amount}` : `${prefix}${amount}`;
 }
 
 /** سطر "عنوان: قيمة" مع محاذاة يمينية للقيمة في عمودين. */
@@ -182,13 +188,13 @@ export function renderThermalEscPos(
     }
     if (doc.discount) {
       blocks.push({
-        text: `${rtl ? "الخصم" : "Discount"}: -${money(doc.discount, currency, true)}`,
+        text: `${rtl ? "الخصم" : "Discount"}: ${money(doc.discount, currency, true, "−")}`,
         align: "right",
       });
     }
     if (doc.tax) {
       blocks.push({
-        text: `${rtl ? "الضريبة" : "Tax"}: +${money(doc.tax, currency, true)}`,
+        text: `${rtl ? "الضريبة" : "Tax"}: ${money(doc.tax, currency, true, "+")}`,
         align: "right",
       });
     }

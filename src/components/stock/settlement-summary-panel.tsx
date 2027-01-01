@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
@@ -403,8 +403,7 @@ export function SettlementSummaryPanel({
                       : "text-foreground",
                 )}
               >
-                {net > 0 ? "+" : net < 0 ? "−" : ""}
-                {toSystemDigits(money(Math.abs(net)))}
+                {signedMoney(net)}
               </span>
               <span className="block text-[9px] text-muted-foreground">
                 {isRtl

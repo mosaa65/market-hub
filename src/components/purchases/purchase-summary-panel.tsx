@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money as formatMoney } from "@/lib/format";
+import { money as formatMoney, signedMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
@@ -225,14 +225,17 @@ export function PurchaseSummaryPanel({
     ...(discountN > 0
       ? [
           { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
-          { label: isRtl ? "الخصم المكتسب" : "Discount", value: `−${money(discountN)}` },
+          {
+            label: isRtl ? "الخصم المكتسب" : "Discount",
+            value: signedMoney(discountN, documentCurrency || undefined, "−"),
+          },
         ]
       : []),
     ...(landedCostsTotal > 0
       ? [
           {
             label: isRtl ? "تكاليف الشراء" : "Purchase costs",
-            value: `+ ${toSystemDigits(money(landedCostsTotal))}`,
+            value: signedMoney(landedCostsTotal, documentCurrency || undefined, "+"),
             tone: "amber" as const,
           },
         ]

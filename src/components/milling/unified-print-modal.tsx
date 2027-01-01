@@ -1,4 +1,4 @@
-import { formatAmountNumber } from "@/lib/format-preferences";
+import { money, signedMoney } from "@/lib/format";
 import React, { useState, useMemo } from "react";
 import { paymentMethodLabel as arabicPaymentMethodLabel } from "@/lib/payments/payment-methods";
 import {
@@ -744,7 +744,7 @@ function UnifiedPrintModal({
                     <div className="flex justify-between text-slate-600">
                       <span>أجرة خدمة الطحن:</span>
                       <span className="font-mono font-bold text-slate-900">
-                        {formatAmountNumber(data.millingFeeTotal)} ر.ي
+                        {money(data.millingFeeTotal)}
                       </span>
                     </div>
                   )}
@@ -752,7 +752,7 @@ function UnifiedPrintModal({
                     <div className="flex justify-between text-slate-600">
                       <span>مستلزمات تعبئة وأكياس:</span>
                       <span className="font-mono font-bold text-slate-900">
-                        {formatAmountNumber(data.packagingTotal)} ر.ي
+                        {money(data.packagingTotal)}
                       </span>
                     </div>
                   )}
@@ -760,28 +760,24 @@ function UnifiedPrintModal({
                     <div className="flex justify-between text-emerald-700 font-semibold">
                       <span>الخصم الممنوح:</span>
                       <span className="font-mono">
-                        -{formatAmountNumber(data.discount ?? 0)} ر.ي
+                        {signedMoney(data.discount ?? 0, undefined, "−")}
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between pt-1.5 border-t border-slate-300 text-sm font-black text-slate-950">
                     <span>الإجمالي المستحق:</span>
-                    <span className="font-mono text-base font-black">
-                      {formatAmountNumber(data.grandTotal)} ر.ي
-                    </span>
+                    <span className="font-mono text-base font-black">{money(data.grandTotal)}</span>
                   </div>
                   <div className="flex justify-between text-slate-700 font-semibold">
                     <span>المدفوع ({data.paymentMethodLabel || "—"}):</span>
                     <span className="font-mono font-black text-emerald-700">
-                      {formatAmountNumber(data.paidAmount)} ر.ي
+                      {money(data.paidAmount)}
                     </span>
                   </div>
                   {data.remainingAmount > 0 && (
                     <div className="flex justify-between text-rose-700 font-bold bg-rose-50 px-2 py-1 rounded-lg border border-rose-200">
                       <span>المتبقي ذمة:</span>
-                      <span className="font-mono font-black">
-                        {formatAmountNumber(data.remainingAmount)} ر.ي
-                      </span>
+                      <span className="font-mono font-black">{money(data.remainingAmount)}</span>
                     </div>
                   )}
                 </div>
@@ -929,7 +925,7 @@ function UnifiedPrintModal({
                           {(data.totalWeightKg || 0).toLocaleString()} كجم
                         </td>
                         <td className="p-3 text-left font-mono font-black text-slate-950">
-                          {formatAmountNumber(data.millingFeeTotal || 0)} ر.ي
+                          {money(data.millingFeeTotal || 0)}
                         </td>
                       </tr>
                       {data.packagingTotal !== undefined && data.packagingTotal > 0 && (
@@ -938,7 +934,7 @@ function UnifiedPrintModal({
                             مستلزمات تعبئة وأكياس المطحنة
                           </td>
                           <td className="p-3 text-left font-mono font-black">
-                            {formatAmountNumber(data.packagingTotal)} ر.ي
+                            {money(data.packagingTotal)}
                           </td>
                         </tr>
                       )}
@@ -970,28 +966,24 @@ function UnifiedPrintModal({
                       <div className="flex justify-between text-emerald-700 font-bold">
                         <span>الخصم:</span>
                         <span className="font-mono">
-                          -{formatAmountNumber(data.discount ?? 0)} ر.ي
+                          {signedMoney(data.discount ?? 0, undefined, "−")}
                         </span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-black text-slate-950 border-t-2 border-slate-900 pt-2">
                       <span>الصافي المطلوب:</span>
                       <span className="font-mono text-base font-black">
-                        {formatAmountNumber(data.grandTotal)} ر.ي
+                        {money(data.grandTotal)}
                       </span>
                     </div>
                     <div className="flex justify-between text-emerald-700 font-bold">
                       <span>المدفوع:</span>
-                      <span className="font-mono font-black">
-                        {formatAmountNumber(data.paidAmount)} ر.ي
-                      </span>
+                      <span className="font-mono font-black">{money(data.paidAmount)}</span>
                     </div>
                     {data.remainingAmount > 0 && (
                       <div className="flex justify-between text-rose-700 font-bold">
                         <span>المتبقي ذمة:</span>
-                        <span className="font-mono font-black">
-                          {formatAmountNumber(data.remainingAmount)} ر.ي
-                        </span>
+                        <span className="font-mono font-black">{money(data.remainingAmount)}</span>
                       </div>
                     )}
                   </div>
@@ -1236,13 +1228,13 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
     !isDelivery || (d.remainingAmount > 0 && isDelivery)
       ? `
   <div class="dashed"></div>
-  ${d.millingFeeTotal !== undefined ? `<div class="flex"><span>أجرة خدمة الطحن:</span><span class="bold" style="font-family: monospace;">${formatAmountNumber(d.millingFeeTotal)} ر.ي</span></div>` : ""}
-  ${d.packagingTotal !== undefined && d.packagingTotal > 0 ? `<div class="flex"><span>قيمة الأكياس:</span><span class="bold" style="font-family: monospace;">${formatAmountNumber(d.packagingTotal)} ر.ي</span></div>` : ""}
-  ${(d.discount || 0) > 0 ? `<div class="flex" style="color: #059669;"><span>الخصم:</span><span style="font-family: monospace;">-${formatAmountNumber(d.discount ?? 0)} ر.ي</span></div>` : ""}
+  ${d.millingFeeTotal !== undefined ? `<div class="flex"><span>أجرة خدمة الطحن:</span><span class="bold" style="font-family: monospace;">${money(d.millingFeeTotal)}</span></div>` : ""}
+  ${d.packagingTotal !== undefined && d.packagingTotal > 0 ? `<div class="flex"><span>قيمة الأكياس:</span><span class="bold" style="font-family: monospace;">${money(d.packagingTotal)}</span></div>` : ""}
+  ${(d.discount || 0) > 0 ? `<div class="flex" style="color: #059669;"><span>الخصم:</span><span style="font-family: monospace;">${signedMoney(d.discount ?? 0, undefined, "−")}</span></div>` : ""}
   <div class="dashed"></div>
-  <div class="flex" style="font-size: 14px; font-weight: 900;"><span>الإجمالي المستحق:</span><span style="font-family: monospace;">${formatAmountNumber(d.grandTotal)} ر.ي</span></div>
-  <div class="flex"><span>المدفوع (${d.paymentMethodLabel || "—"}):</span><span class="bold" style="color: #059669; font-family: monospace;">${formatAmountNumber(d.paidAmount)} ر.ي</span></div>
-  ${d.remainingAmount > 0 ? `<div class="flex" style="color: #dc2626; font-weight: bold;"><span>المتبقي ذمة:</span><span style="font-family: monospace;">${formatAmountNumber(d.remainingAmount)} ر.ي</span></div>` : ""}`
+  <div class="flex" style="font-size: 14px; font-weight: 900;"><span>الإجمالي المستحق:</span><span style="font-family: monospace;">${money(d.grandTotal)}</span></div>
+  <div class="flex"><span>المدفوع (${d.paymentMethodLabel || "—"}):</span><span class="bold" style="color: #059669; font-family: monospace;">${money(d.paidAmount)}</span></div>
+  ${d.remainingAmount > 0 ? `<div class="flex" style="color: #dc2626; font-weight: bold;"><span>المتبقي ذمة:</span><span style="font-family: monospace;">${money(d.remainingAmount)}</span></div>` : ""}`
       : ""
   }
 
@@ -1370,7 +1362,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
         <td><strong>${g.name}</strong></td>
         <td style="text-align: center;">${g.bags}</td>
         <td style="text-align: center;"><strong>${(g.kg || 0).toLocaleString()} كجم</strong></td>
-        <td style="text-align: left; font-weight: bold;">${formatAmountNumber(d.millingFeeTotal || 0)} ر.ي</td>
+        <td style="text-align: left; font-weight: bold;">${money(d.millingFeeTotal || 0)}</td>
       </tr>`,
         )
         .join("")}
@@ -1379,7 +1371,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
           ? `
       <tr>
         <td colspan="5">مستلزمات تعبئة وأكياس المطحنة</td>
-        <td style="text-align: left; font-weight: bold;">${formatAmountNumber(d.packagingTotal)} ر.ي</td>
+        <td style="text-align: left; font-weight: bold;">${money(d.packagingTotal)}</td>
       </tr>`
           : ""
       }
@@ -1392,13 +1384,13 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
       ? `
   <div style="display: flex; justify-content: flex-end; margin-top: 15px;">
     <div style="width: 280px;">
-      <div class="flex"><span>المجموع:</span><span>${formatAmountNumber((d.millingFeeTotal || 0) + (d.packagingTotal || 0))} ر.ي</span></div>
-      ${(d.discount || 0) > 0 ? `<div class="flex" style="color: green;"><span>الخصم:</span><span>-${formatAmountNumber(d.discount ?? 0)} ر.ي</span></div>` : ""}
+      <div class="flex"><span>المجموع:</span><span>${money((d.millingFeeTotal || 0) + (d.packagingTotal || 0))}</span></div>
+      ${(d.discount || 0) > 0 ? `<div class="flex" style="color: green;"><span>الخصم:</span><span>${signedMoney(d.discount ?? 0, undefined, "−")}</span></div>` : ""}
       <div class="flex" style="font-size: 16px; font-weight: bold; border-top: 1px solid #000; padding-top: 6px; margin-top: 6px;">
-        <span>الصافي المطلوب:</span><span>${formatAmountNumber(d.grandTotal)} ر.ي</span>
+        <span>الصافي المطلوب:</span><span>${money(d.grandTotal)}</span>
       </div>
-      <div class="flex" style="color: green;"><span>المدفوع:</span><span>${formatAmountNumber(d.paidAmount)} ر.ي</span></div>
-      ${d.remainingAmount > 0 ? `<div class="flex" style="color: red; font-weight: bold;"><span>المتبقي:</span><span>${formatAmountNumber(d.remainingAmount)} ر.ي</span></div>` : ""}
+      <div class="flex" style="color: green;"><span>المدفوع:</span><span>${money(d.paidAmount)}</span></div>
+      ${d.remainingAmount > 0 ? `<div class="flex" style="color: red; font-weight: bold;"><span>المتبقي:</span><span>${money(d.remainingAmount)}</span></div>` : ""}
     </div>
   </div>`
       : ""
