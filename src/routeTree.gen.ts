@@ -139,6 +139,7 @@ import { Route as AppHrPayrollAdjustmentsRouteImport } from './routes/_app.hr.pa
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app.hr.payroll.components'
 import { Route as AppHrPayrollLedgerRouteImport } from './routes/_app.hr.payroll.ledger'
 import { Route as AppHrPayrollPayslipsRouteImport } from './routes/_app.hr.payroll.payslips'
+import { Route as AppPersonalLedgerPartiesPartyIdRouteImport } from './routes/_app.personal-ledger.parties.$partyId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -803,6 +804,12 @@ const AppHrPayrollPayslipsRoute = AppHrPayrollPayslipsRouteImport.update({
   path: '/payslips',
   getParentRoute: () => AppHrPayrollRoute,
 } as any)
+const AppPersonalLedgerPartiesPartyIdRoute =
+  AppPersonalLedgerPartiesPartyIdRouteImport.update({
+    id: '/$partyId',
+    path: '/$partyId',
+    getParentRoute: () => AppPersonalLedgerPartiesRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -911,7 +918,7 @@ export interface FileRoutesByFullPath {
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/owner-drawings/new': typeof AppOwnerDrawingsNewRoute
-  '/personal-ledger/parties': typeof AppPersonalLedgerPartiesRoute
+  '/personal-ledger/parties': typeof AppPersonalLedgerPartiesRouteWithChildren
   '/production/orders': typeof AppProductionOrdersRoute
   '/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
   '/reports/customers': typeof AppReportsCustomersRoute
@@ -934,6 +941,7 @@ export interface FileRoutesByFullPath {
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
   '/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
+  '/personal-ledger/parties/$partyId': typeof AppPersonalLedgerPartiesPartyIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -1042,7 +1050,7 @@ export interface FileRoutesByTo {
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/owner-drawings/new': typeof AppOwnerDrawingsNewRoute
-  '/personal-ledger/parties': typeof AppPersonalLedgerPartiesRoute
+  '/personal-ledger/parties': typeof AppPersonalLedgerPartiesRouteWithChildren
   '/production/orders': typeof AppProductionOrdersRoute
   '/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
   '/reports/customers': typeof AppReportsCustomersRoute
@@ -1065,6 +1073,7 @@ export interface FileRoutesByTo {
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
   '/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
+  '/personal-ledger/parties/$partyId': typeof AppPersonalLedgerPartiesPartyIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -1175,7 +1184,7 @@ export interface FileRoutesById {
   '/_app/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/_app/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/_app/owner-drawings/new': typeof AppOwnerDrawingsNewRoute
-  '/_app/personal-ledger/parties': typeof AppPersonalLedgerPartiesRoute
+  '/_app/personal-ledger/parties': typeof AppPersonalLedgerPartiesRouteWithChildren
   '/_app/production/orders': typeof AppProductionOrdersRoute
   '/_app/purchase-returns/new': typeof AppPurchaseReturnsNewRoute
   '/_app/reports/customers': typeof AppReportsCustomersRoute
@@ -1198,6 +1207,7 @@ export interface FileRoutesById {
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/_app/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
   '/_app/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
+  '/_app/personal-ledger/parties/$partyId': typeof AppPersonalLedgerPartiesPartyIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1331,6 +1341,7 @@ export interface FileRouteTypes {
     | '/hr/payroll/components'
     | '/hr/payroll/ledger'
     | '/hr/payroll/payslips'
+    | '/personal-ledger/parties/$partyId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1462,6 +1473,7 @@ export interface FileRouteTypes {
     | '/hr/payroll/components'
     | '/hr/payroll/ledger'
     | '/hr/payroll/payslips'
+    | '/personal-ledger/parties/$partyId'
   id:
     | '__root__'
     | '/'
@@ -1594,6 +1606,7 @@ export interface FileRouteTypes {
     | '/_app/hr/payroll/components'
     | '/_app/hr/payroll/ledger'
     | '/_app/hr/payroll/payslips'
+    | '/_app/personal-ledger/parties/$partyId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -2515,6 +2528,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrPayrollPayslipsRouteImport
       parentRoute: typeof AppHrPayrollRoute
     }
+    '/_app/personal-ledger/parties/$partyId': {
+      id: '/_app/personal-ledger/parties/$partyId'
+      path: '/$partyId'
+      fullPath: '/personal-ledger/parties/$partyId'
+      preLoaderRoute: typeof AppPersonalLedgerPartiesPartyIdRouteImport
+      parentRoute: typeof AppPersonalLedgerPartiesRoute
+    }
   }
 }
 
@@ -2718,12 +2738,26 @@ const AppOwnerDrawingsRouteChildren: AppOwnerDrawingsRouteChildren = {
 const AppOwnerDrawingsRouteWithChildren =
   AppOwnerDrawingsRoute._addFileChildren(AppOwnerDrawingsRouteChildren)
 
+interface AppPersonalLedgerPartiesRouteChildren {
+  AppPersonalLedgerPartiesPartyIdRoute: typeof AppPersonalLedgerPartiesPartyIdRoute
+}
+
+const AppPersonalLedgerPartiesRouteChildren: AppPersonalLedgerPartiesRouteChildren =
+  {
+    AppPersonalLedgerPartiesPartyIdRoute: AppPersonalLedgerPartiesPartyIdRoute,
+  }
+
+const AppPersonalLedgerPartiesRouteWithChildren =
+  AppPersonalLedgerPartiesRoute._addFileChildren(
+    AppPersonalLedgerPartiesRouteChildren,
+  )
+
 interface AppPersonalLedgerRouteChildren {
-  AppPersonalLedgerPartiesRoute: typeof AppPersonalLedgerPartiesRoute
+  AppPersonalLedgerPartiesRoute: typeof AppPersonalLedgerPartiesRouteWithChildren
 }
 
 const AppPersonalLedgerRouteChildren: AppPersonalLedgerRouteChildren = {
-  AppPersonalLedgerPartiesRoute: AppPersonalLedgerPartiesRoute,
+  AppPersonalLedgerPartiesRoute: AppPersonalLedgerPartiesRouteWithChildren,
 }
 
 const AppPersonalLedgerRouteWithChildren =

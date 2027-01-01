@@ -1,24 +1,59 @@
 import { describe, expect, it } from "vitest";
 import {
+  computePersonalPartyMetrics,
+  computePersonalVoucherMetrics,
+  parsePersonalPhone,
   personalBalanceFor,
+  personalLastMovementDate,
   personalMovementLabel,
   personalNetEffect,
   personalVoucherMethodLabel,
   personalVoucherPreview,
 } from "../personal-ledger-utils";
-import type { PersonalLedgerParty } from "@/lib/personal-ledger/types";
+import type { PersonalLedgerParty, PersonalLedgerVoucher } from "@/lib/personal-ledger/types";
 
 const party: PersonalLedgerParty = {
   id: "p1",
   name: "أحمد",
-  phone: null,
+  phone: "+967771234567",
   notes: null,
   is_active: true,
-  created_at: "",
-  updated_at: "",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-02T00:00:00Z",
   balances: [
-    { currencyCode: "YER", net: 100, receivable: 100, payable: 0 },
-    { currencyCode: "SAR", net: -50, receivable: 0, payable: 50 },
+    {
+      currencyCode: "YER",
+      net: 100,
+      receivable: 100,
+      payable: 0,
+      lastMovementDate: "2026-05-01",
+    },
+    {
+      currencyCode: "SAR",
+      net: -50,
+      receivable: 0,
+      payable: 50,
+      lastMovementDate: "2026-05-10",
+    },
+  ],
+};
+
+const party2: PersonalLedgerParty = {
+  id: "p2",
+  name: "سالم",
+  phone: null,
+  notes: null,
+  is_active: false,
+  created_at: "2026-01-03T00:00:00Z",
+  updated_at: "2026-01-03T00:00:00Z",
+  balances: [
+    {
+      currencyCode: "YER",
+      net: -40,
+      receivable: 0,
+      payable: 40,
+      lastMovementDate: "2026-04-20",
+    },
   ],
 };
 
@@ -37,6 +72,104 @@ describe("personal ledger balance rules", () => {
       receivable: 0,
       payable: 0,
     });
+  });
+
+  it("computes party KPI metrics per currency", () => {
+    const metrics = computePersonalPartyMetrics([party, party2], "YER");
+    expect(metrics.total).toBe(2);
+    expect(metrics.activeCount).toBe(1);
+    expect(metrics.inactiveCount).toBe(1);
+    expect(metrics.receivable).toBe(100);
+    expect(metrics.receivableCount).toBe(1);
+    expect(metrics.payable).toBe(40);
+    expect(metrics.payableCount).toBe(1);
+    expect(metrics.net).toBe(60);
+  });
+
+  it("computes voucher KPI metrics excluding reversed rows from totals", () => {
+    const vouchers: PersonalLedgerVoucher[] = [
+      {
+        id: "v1",
+        party_id: "p1",
+        party_name: "أحمد",
+        voucher_number: "PV-1",
+        voucher_type: "PAYMENT",
+        relation_type: null,
+        voucher_date: "2026-05-01",
+        amount: 100,
+        currency_code: "YER",
+        payment_method: "CASH",
+        payment_method_id: "cash",
+        payment_method_name: "نقدًا",
+        reference_no: null,
+        description: "",
+        notes: null,
+        status: "POSTED",
+        reversal_reason: null,
+        created_at: "2026-05-01T10:00:00Z",
+      },
+      {
+        id: "v2",
+        party_id: "p1",
+        party_name: "أحمد",
+        voucher_number: "RV-1",
+        voucher_type: "RECEIPT",
+        relation_type: null,
+        voucher_date: "2026-05-02",
+        amount: 30,
+        currency_code: "YER",
+        payment_method: "CASH",
+        payment_method_id: "cash",
+        payment_method_name: "نقدًا",
+        reference_no: null,
+        description: "",
+        notes: null,
+        status: "POSTED",
+        reversal_reason: null,
+        created_at: "2026-05-02T10:00:00Z",
+      },
+      {
+        id: "v3",
+        party_id: "p2",
+        party_name: "سالم",
+        voucher_number: "PV-2",
+        voucher_type: "PAYMENT",
+        relation_type: null,
+        voucher_date: "2026-05-03",
+        amount: 500,
+        currency_code: "YER",
+        payment_method: "CASH",
+        payment_method_id: "cash",
+        payment_method_name: "نقدًا",
+        reference_no: null,
+        description: "",
+        notes: null,
+        status: "REVERSED",
+        reversal_reason: "خطأ",
+        created_at: "2026-05-03T10:00:00Z",
+      },
+    ];
+    const metrics = computePersonalVoucherMetrics(vouchers, [party, party2], "YER");
+    expect(metrics.totalAmount).toBe(130);
+    expect(metrics.totalCount).toBe(2);
+    expect(metrics.payments).toBe(100);
+    expect(metrics.paymentCount).toBe(1);
+    expect(metrics.receipts).toBe(30);
+    expect(metrics.receiptCount).toBe(1);
+    expect(metrics.reversedCount).toBe(1);
+    expect(metrics.receivable).toBe(100);
+    expect(metrics.receivableCount).toBe(1);
+  });
+
+  it("returns latest movement date across currencies or for a specific currency", () => {
+    expect(personalLastMovementDate(party, "YER")).toBe("2026-05-01");
+    expect(personalLastMovementDate(party)).toBe("2026-05-10");
+  });
+
+  it("parses phone numbers with dial code", () => {
+    const parsed = parsePersonalPhone("+967771234567");
+    expect(parsed.country.dialCode).toBe("+967");
+    expect(parsed.local).toBe("771234567");
   });
 
   it("previews the balance after the voucher", () => {

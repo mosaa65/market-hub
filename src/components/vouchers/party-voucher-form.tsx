@@ -191,8 +191,7 @@ export function useVoucherSettlement(
   // كل سند دفع يجب أن يخرج من وعاء مالي واضح. نطبّق الوعاء الافتراضي
   // بعد تحميل الكتالوج، مع احترام أي وعاء اختاره المستخدم أو مرّره النموذج.
   React.useEffect(() => {
-    if (detached || editing || !resolvedMethod || settlement.cashboxId || settlement.bankAccountId)
-      return;
+    if (editing || !resolvedMethod || settlement.cashboxId || settlement.bankAccountId) return;
     const ledgerKind = resolvedMethod.ledgerKind;
     const vessel =
       ledgerKind === "CASH"
@@ -315,6 +314,8 @@ export interface PartyVoucherFormProps {
   lockFinancial?: boolean;
   /** يخفي حقل المرجع داخل منتقي الطريقة عندما لا تحفظه الشاشة. */
   hideMethodReference?: boolean;
+  /** محتوى إضافي يظهر مباشرة أسفل حقل طريقة الدفع (مثل تبويب اختيار المحفظة). */
+  afterMethod?: React.ReactNode;
   /** محتوى إضافي بعد التاريخ والملاحظات وقبل أزرار الاعتماد. */
   extraFields?: React.ReactNode;
   /** نص الحفظ أثناء التنفيذ. */
@@ -389,6 +390,7 @@ export function PartyVoucherForm({
   autoFocusAmount = true,
   lockFinancial = false,
   hideMethodReference = false,
+  afterMethod,
   extraFields,
   submittingLabel = "جارٍ الحفظ والترحيل...",
   submitIcon,
@@ -600,12 +602,13 @@ export function PartyVoucherForm({
             )
           }
           includeCredit={false}
-          detachedFromTreasury={detached}
+          detachedFromTreasury={false}
           disabled={isSubmitting || lockFinancial}
           hideReference={hideMethodReference}
           className="w-full min-w-0"
           triggerClassName="h-10"
         />
+        {afterMethod}
         <div className="space-y-1 pt-0.5">
           <label className="block text-[11px] font-bold text-muted-foreground">
             {detached ? "العملة" : "عملة الدفع"}

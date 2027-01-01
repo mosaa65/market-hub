@@ -1,7 +1,9 @@
 /**
- * سجل السندات الشخصية للمالك — نفس تصميم سجل سندات القبض والصرف:
- * مؤشرات Vortex، شريط السجلات الموحّد، جدول/بطاقات/قائمة، لوحة التفاصيل
- * الموحّدة، ونافذة إنشاء السند المنبثقة. أرصدة كل عملة مستقلة بلا مصارفة.
+ * سجل السندات الشخصية للمالك — نفس تصميم شاشات المبيعات والمشتريات:
+ * مؤشرات Vortex الأربعة، شريط TableToolbar الموحّد مع نقل الفلاتر
+ * (نوع العملية، العملة، الفترة، الحالة، الشخص) إلى نموذج الفلترة،
+ * QuickFilterBar، جدول/بطاقات/قائمة، لوحة التفاصيل، ونافذة إنشاء السند.
+ * أرصدة كل عملة مستقلة بلا مصارفة.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -14,20 +16,22 @@ import {
   HandCoins,
   Printer,
   Receipt,
-  Scale,
   UsersRound,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CurrencySelect } from "@/components/currency/currency-select";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
-import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsView } from "@/components/ui/records-view";
+import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { VortexMetricCard } from "@/components/vortex-ui";
+import {
+  TableToolbar,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/ui/table-toolbar";
 import {
   SignedAmount,
   VoucherDateStamp,
@@ -55,8 +59,8 @@ import { useI18n } from "@/lib/i18n";
 import { toast } from "@/components/ui/sonner";
 import { getCurrencySymbol } from "@/lib/currencies";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { todayKey } from "@/lib/time/business-date";
 import {
+  computePersonalVoucherMetrics,
   personalBalanceFor,
   personalMoney,
   personalMovementLabel,
@@ -69,6 +73,7 @@ import {
 } from "./personal-ledger-voucher-dialog";
 import type { PersonalLedgerVoucher } from "@/lib/personal-ledger/types";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
+import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
 
 type QuickFilter = "all" | "receipt" | "payment" | "opening" | "reversed";
 
@@ -94,11 +99,14 @@ export function PersonalLedgerRegister({
   const currenciesQuery = useCurrencies();
   const currencies = currenciesQuery.activeCurrencies;
   const baseCurrency = currenciesQuery.baseCurrency;
-  const [currencyCode, setCurrencyCode] = useState(baseCurrency);
+
   const [search, setSearch] = useState("");
   const [quick, setQuick] = useState<QuickFilter>("all");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
+  const [filters, setFilters] = useState<FilterValues>({});
+  const [sortKey, setSortKey] = useState<string>("date_desc");
+  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const [viewMode, setViewMode] = usePersistedViewMode("personal-ledger-vouchers", "table");
+
   const [selected, setSelected] = useState<PersonalLedgerVoucher | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [printTarget, setPrintTarget] = useState<PersonalLedgerVoucher | null>(null);
@@ -108,8 +116,21 @@ export function PersonalLedgerRegister({
   const [createParty, setCreateParty] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const { reverseVoucher } = usePersonalLedgerMutations();
-  const [sort, setSort] = useState<DataTableSort | null>(null);
-  const [viewMode, setViewMode] = usePersistedViewMode("personal-ledger-vouchers", "table");
+
+  // الفلاتر من داخل نموذج الفلترة الموحّد
+  const dateFilter =
+    filters.voucher_date && typeof filters.voucher_date === "object"
+      ? filters.voucher_date
+      : undefined;
+  const fromDate = dateFilter?.from || "";
+  const toDate = dateFilter?.to || "";
+  const selectedCurrencyFilter =
+    typeof filters.currency === "string" && filters.currency ? filters.currency : "";
+  const currencyCode = currencies.some((c) => c.code === selectedCurrencyFilter)
+    ? selectedCurrencyFilter
+    : baseCurrency;
+  const symbol = getCurrencySymbol(currencyCode);
+
   const query = usePersonalLedgerVouchers({
     fromDate: fromDate || undefined,
     toDate: toDate || undefined,
@@ -121,13 +142,6 @@ export function PersonalLedgerRegister({
   const allRows = allRowsQuery.data ?? rows;
   const parties = useMemo(() => partiesQuery.data ?? [], [partiesQuery.data]);
   const partyById = useMemo(() => new Map(parties.map((party) => [party.id, party])), [parties]);
-  const symbol = getCurrencySymbol(currencyCode);
-
-  useEffect(() => {
-    if (!currencies.some((currency) => currency.code === currencyCode) && baseCurrency) {
-      setCurrencyCode(baseCurrency);
-    }
-  }, [currencies, baseCurrency, currencyCode]);
 
   useEffect(() => {
     if (!createRequest) return;
@@ -177,80 +191,155 @@ export function PersonalLedgerRegister({
     }
   }
 
-  const counts = useMemo(
-    () => ({
-      all: rows.length,
-      receipt: rows.filter((row) => row.voucher_type === "RECEIPT").length,
-      payment: rows.filter((row) => row.voucher_type === "PAYMENT").length,
-      opening: rows.filter((row) => row.voucher_type === "OPENING").length,
-      reversed: rows.filter((row) => row.status === "REVERSED").length,
-    }),
-    [rows],
+  const voucherFilterDefinitions: FilterDefinition[] = useMemo(() => {
+    const defs: FilterDefinition[] = [
+      {
+        key: "voucher_date",
+        label: ar ? "الفترة الزمنية" : "Date Range",
+        type: "date-range",
+      },
+      {
+        key: "voucher_type",
+        label: ar ? "نوع العملية" : "Operation Type",
+        type: "select",
+        options: [
+          { value: "RECEIPT", label: ar ? "سند قبض شخصي" : "Personal receipt" },
+          { value: "PAYMENT", label: ar ? "سند صرف شخصي" : "Personal payment" },
+          { value: "OPENING", label: ar ? "رصيد افتتاحي" : "Opening balance" },
+        ],
+      },
+      {
+        key: "status",
+        label: ar ? "حالة السند" : "Status",
+        type: "select",
+        options: [
+          { value: "POSTED", label: ar ? "ساري (مُرحّل)" : "Posted" },
+          { value: "REVERSED", label: ar ? "معكوس" : "Reversed" },
+        ],
+      },
+      {
+        key: "party_id",
+        label: ar ? "الشخص" : "Person",
+        type: "select",
+        options: parties.map((party) => ({
+          value: party.id,
+          label: party.name,
+        })),
+      },
+    ];
+    if (currencies.length > 1) {
+      defs.unshift({
+        key: "currency",
+        label: ar ? "العملة" : "Currency",
+        type: "select",
+        options: currencies.map((c) => ({
+          value: c.code,
+          label: `${ar ? c.name_ar : c.name_en} (${c.symbol || c.code})`,
+        })),
+      });
+    }
+    return defs;
+  }, [ar, currencies, parties]);
+
+  const voucherSortOptions: SortOption[] = useMemo(
+    () => [
+      { value: "date_desc", label: ar ? "الأحدث تاريخاً" : "Newest Date" },
+      { value: "date_asc", label: ar ? "الأقدم تاريخاً" : "Oldest Date" },
+      { value: "amount_desc", label: ar ? "الأعلى مبلغاً" : "Highest Amount" },
+      { value: "amount_asc", label: ar ? "الأقل مبلغاً" : "Lowest Amount" },
+      { value: "party_asc", label: ar ? "الشخص (أ - ي)" : "Person (A - Z)" },
+      { value: "party_desc", label: ar ? "الشخص (ي - أ)" : "Person (Z - A)" },
+    ],
+    [ar],
   );
 
-  const visibleRows = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase();
-    const result = rows.filter((row) => {
-      if (quick === "receipt" && row.voucher_type !== "RECEIPT") return false;
-      if (quick === "payment" && row.voucher_type !== "PAYMENT") return false;
-      if (quick === "opening" && row.voucher_type !== "OPENING") return false;
-      if (quick === "reversed" && row.status !== "REVERSED") return false;
-      if (!q) return true;
-      return [
+  // عند تحديد عملة في نموذج الفلترة نرشّح صفوف الجدول بتلك العملة أيضاً.
+  const baseRows = useMemo(() => {
+    return rows.filter((row) => {
+      if (selectedCurrencyFilter && row.currency_code !== selectedCurrencyFilter) return false;
+      if (filters.voucher_type && row.voucher_type !== filters.voucher_type) return false;
+      if (filters.status && row.status !== filters.status) return false;
+      if (filters.party_id && row.party_id !== filters.party_id) return false;
+      return true;
+    });
+  }, [rows, selectedCurrencyFilter, filters.voucher_type, filters.status, filters.party_id]);
+
+  const counts = useMemo(
+    () => ({
+      all: baseRows.length,
+      receipt: baseRows.filter((row) => row.voucher_type === "RECEIPT").length,
+      payment: baseRows.filter((row) => row.voucher_type === "PAYMENT").length,
+      opening: baseRows.filter((row) => row.voucher_type === "OPENING").length,
+      reversed: baseRows.filter((row) => row.status === "REVERSED").length,
+    }),
+    [baseRows],
+  );
+
+  const searchIndex = useMemo(
+    () =>
+      buildSearchIndex(baseRows, (row) => [
         row.voucher_number,
         row.party_name,
         partyById.get(row.party_id)?.phone,
         row.description,
         row.reference_no,
         row.notes,
-      ]
-        .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase().includes(q));
-    });
-    if (!sort) return result;
-    const direction = sort.direction === "asc" ? 1 : -1;
-    return [...result].sort((a, b) => {
-      if (sort.key === "amount") return (a.amount - b.amount) * direction;
-      if (sort.key === "party") return a.party_name.localeCompare(b.party_name, "ar") * direction;
-      return (
-        (a.voucher_date.localeCompare(b.voucher_date) || a.created_at.localeCompare(b.created_at)) *
-        direction
-      );
-    });
-  }, [rows, search, quick, sort, partyById]);
+        row.payment_method_name,
+      ]),
+    [baseRows, partyById],
+  );
 
-  const currentMonth = todayKey().slice(0, 7);
-  const metrics = useMemo(() => {
-    const posted = allRows.filter(
-      (row) =>
-        row.status === "POSTED" &&
-        row.currency_code === currencyCode &&
-        row.voucher_date.startsWith(currentMonth),
-    );
-    const receipts = posted.filter((row) => row.voucher_type === "RECEIPT");
-    const payments = posted.filter((row) => row.voucher_type === "PAYMENT");
-    let receivable = 0;
-    let payable = 0;
-    let receivableCount = 0;
-    let payableCount = 0;
-    for (const party of parties) {
-      const balance = personalBalanceFor(party, currencyCode);
-      receivable += balance.receivable;
-      payable += balance.payable;
-      if (balance.receivable > 0.005) receivableCount += 1;
-      if (balance.payable > 0.005) payableCount += 1;
-    }
-    return {
-      receipts: receipts.reduce((sum, row) => sum + row.amount, 0),
-      receiptCount: receipts.length,
-      payments: payments.reduce((sum, row) => sum + row.amount, 0),
-      paymentCount: payments.length,
-      receivable,
-      receivableCount,
-      payable,
-      payableCount,
-    };
-  }, [allRows, parties, currencyCode, currentMonth]);
+  const searchedRows = useMemo(() => {
+    const q = search.trim();
+    if (!q) return baseRows;
+    return fuzzySearch(searchIndex, q, { threshold: 0.5, requireAll: true }).map((m) => m.item);
+  }, [baseRows, search, searchIndex]);
+
+  const visibleRows = useMemo(() => {
+    const result = searchedRows.filter((row) => {
+      if (quick === "receipt" && row.voucher_type !== "RECEIPT") return false;
+      if (quick === "payment" && row.voucher_type !== "PAYMENT") return false;
+      if (quick === "opening" && row.voucher_type !== "OPENING") return false;
+      if (quick === "reversed" && row.status !== "REVERSED") return false;
+      return true;
+    });
+
+    return [...result].sort((a, b) => {
+      if (sort) {
+        const direction = sort.direction === "asc" ? 1 : -1;
+        if (sort.key === "amount") return (a.amount - b.amount) * direction;
+        if (sort.key === "party") return a.party_name.localeCompare(b.party_name, "ar") * direction;
+        return (
+          (a.voucher_date.localeCompare(b.voucher_date) ||
+            a.created_at.localeCompare(b.created_at)) * direction
+        );
+      }
+      switch (sortKey) {
+        case "date_asc":
+          return (
+            a.voucher_date.localeCompare(b.voucher_date) || a.created_at.localeCompare(b.created_at)
+          );
+        case "amount_desc":
+          return b.amount - a.amount;
+        case "amount_asc":
+          return a.amount - b.amount;
+        case "party_asc":
+          return a.party_name.localeCompare(b.party_name, "ar");
+        case "party_desc":
+          return b.party_name.localeCompare(a.party_name, "ar");
+        default:
+          return (
+            b.voucher_date.localeCompare(a.voucher_date) || b.created_at.localeCompare(a.created_at)
+          );
+      }
+    });
+  }, [searchedRows, quick, sort, sortKey]);
+
+  // مؤشرات البطاقات الأربع من البيانات المفلترة زمنياً وبعملة العرض المختارة
+  const metrics = useMemo(
+    () => computePersonalVoucherMetrics(fromDate || toDate ? rows : allRows, parties, currencyCode),
+    [rows, allRows, parties, currencyCode, fromDate, toDate],
+  );
 
   const NumberCell = useCallback(
     ({ row, size = "sm" }: { row: PersonalLedgerVoucher; size?: "sm" | "md" }) => (
@@ -488,138 +577,121 @@ export function PersonalLedgerRegister({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* ─── البطاقات الأربع بنفس تصميم المبيعات والمشتريات ─── */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         <VortexMetricCard
-          title={ar ? "قبض هذا الشهر" : "Received this month"}
-          value={metrics.receipts}
+          title={ar ? "إجمالي السندات" : "Total Vouchers"}
+          value={metrics.totalAmount}
           type="currency"
           currency={symbol}
-          subtitle={`${toSystemDigits(metrics.receiptCount.toString())} ${ar ? "سند قبض" : "receipts"}`}
-          icon={<ArrowDownLeft className="size-4 text-emerald-500" />}
-          gradient="emerald"
+          subtitle={`${toSystemDigits(metrics.totalCount.toString())} ${ar ? "سند مسجل" : "vouchers"}`}
+          icon={<Receipt className="size-4 text-primary" />}
+          tone="default"
         />
         <VortexMetricCard
-          title={ar ? "صرف هذا الشهر" : "Paid this month"}
+          title={ar ? "إجمالي الصرف" : "Total Paid Out"}
           value={metrics.payments}
           type="currency"
           currency={symbol}
           subtitle={`${toSystemDigits(metrics.paymentCount.toString())} ${ar ? "سند صرف" : "payments"}`}
           icon={<ArrowUpRight className="size-4 text-rose-500" />}
-          gradient="rose"
+          tone="danger"
         />
         <VortexMetricCard
-          title={ar ? "لك عند الآخرين" : "Owed to you"}
+          title={ar ? "إجمالي الذي عندهم" : "Total Owed to You"}
           value={metrics.receivable}
           type="currency"
           currency={symbol}
-          subtitle={`${toSystemDigits(metrics.receivableCount.toString())} ${ar ? "شخص" : "people"}`}
+          subtitle={`${toSystemDigits(metrics.receivableCount.toString())} ${ar ? "شخص عليه مبالغ" : "people owe"}`}
           icon={<UsersRound className="size-4 text-amber-500" />}
-          gradient="amber"
+          tone="warning"
         />
         <VortexMetricCard
-          title={ar ? "للآخرين عندك" : "You owe"}
-          value={metrics.payable}
+          title={ar ? "إجمالي القبض" : "Total Received"}
+          value={metrics.receipts}
           type="currency"
           currency={symbol}
-          subtitle={`${toSystemDigits(metrics.payableCount.toString())} ${ar ? "شخص" : "people"}`}
-          icon={<Scale className="size-4 text-purple-500" />}
-          gradient="purple"
+          subtitle={`${toSystemDigits(metrics.receiptCount.toString())} ${ar ? "سند قبض" : "receipts"}`}
+          icon={<ArrowDownLeft className="size-4 text-emerald-500" />}
+          tone="success"
         />
       </div>
 
+      {/* ─── Standard VORTEX TableToolbar (same as Sales & Purchases) ─── */}
       <RecordsView<PersonalLedgerVoucher>
         toolbar={
-          <RecordsToolbar
+          <TableToolbar
             sticky={false}
-            searchValue={search}
-            onSearchChange={setSearch}
-            searchPlaceholder={
-              ar
-                ? "البحث برقم السند، الاسم، الهاتف أو البيان..."
-                : "Search voucher #, name, notes..."
-            }
-            resultCount={visibleRows.length}
-            compactSearch={false}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            viewModes={["table", "cards", "list"]}
-            hideFilter
-            activeFilterCount={(quick === "all" ? 0 : 1) + (fromDate || toDate ? 1 : 0)}
-            onClearFilters={() => {
-              setQuick("all");
-              setFromDate("");
-              setToDate("");
+            lang={ar ? "ar" : "en"}
+            search={{
+              value: search,
+              onValueChange: setSearch,
+              placeholder: ar
+                ? "ابحث برقم السند، الاسم، الهاتف أو البيان..."
+                : "Search voucher #, name, phone or notes...",
+              resultCount: visibleRows.length,
             }}
-            filterChips={
-              <QuickFilterBar
-                ariaLabel={ar ? "فلترة سريعة بنوع السند" : "Quick voucher filter"}
-                items={[
-                  { id: "all", label: ar ? "كافة السندات" : "All", count: counts.all },
-                  { id: "receipt", label: ar ? "سندات قبض" : "Receipts", count: counts.receipt },
-                  { id: "payment", label: ar ? "سندات صرف" : "Payments", count: counts.payment },
-                  ...(counts.opening
-                    ? [{ id: "opening", label: ar ? "افتتاحي" : "Opening", count: counts.opening }]
-                    : []),
-                  ...(counts.reversed
-                    ? [
-                        {
-                          id: "reversed",
-                          label: ar ? "معكوسة" : "Reversed",
-                          count: counts.reversed,
-                        },
-                      ]
-                    : []),
-                ]}
-                value={quick}
-                onChange={(value) => setQuick(value as QuickFilter)}
-              />
-            }
+            filters={{
+              definitions: voucherFilterDefinitions,
+              values: filters,
+              onValueChange: setFilters,
+            }}
+            sort={{
+              options: voucherSortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                setSort(null);
+              },
+              label: ar ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
           >
-            <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2">
-              <PosDatePicker
-                value={fromDate}
-                onChange={setFromDate}
-                lang={lang}
-                label={ar ? "من" : "From"}
-                allowEmpty
-                className="w-[150px]"
-              />
-              <PosDatePicker
-                value={toDate}
-                onChange={setToDate}
-                lang={lang}
-                label={ar ? "إلى" : "To"}
-                allowEmpty
-                className="w-[150px]"
-              />
-              {currencies.length > 1 ? (
-                <CurrencySelect
-                  value={currencyCode}
-                  onChange={(code) => setCurrencyCode(code || baseCurrency)}
-                  baseCurrency={baseCurrency}
-                  showRate={false}
-                  size="sm"
-                  label={ar ? "عملة المؤشرات" : "Metric currency"}
-                  aria-label={ar ? "عملة المؤشرات" : "Metric currency"}
-                  className="w-[170px]"
-                />
-              ) : null}
-              {fromDate || toDate ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 gap-1 px-2 text-xs"
-                  onClick={() => {
-                    setFromDate("");
-                    setToDate("");
-                  }}
-                >
-                  <X className="size-3" />
-                  {ar ? "مسح الفترة" : "Clear dates"}
-                </Button>
-              ) : null}
-            </div>
-          </RecordsToolbar>
+            <QuickFilterBar
+              value={quick}
+              onChange={(value) => setQuick(value as QuickFilter)}
+              items={[
+                {
+                  id: "all",
+                  label: ar ? "كافة السندات" : "All",
+                  count: counts.all,
+                  tone: "primary",
+                },
+                {
+                  id: "receipt",
+                  label: ar ? "سندات قبض" : "Receipts",
+                  count: counts.receipt,
+                  tone: "success",
+                },
+                {
+                  id: "payment",
+                  label: ar ? "سندات صرف" : "Payments",
+                  count: counts.payment,
+                  tone: "danger",
+                },
+                ...(counts.opening
+                  ? [
+                      {
+                        id: "opening",
+                        label: ar ? "افتتاحي" : "Opening",
+                        count: counts.opening,
+                        tone: "info" as const,
+                      },
+                    ]
+                  : []),
+                ...(counts.reversed
+                  ? [
+                      {
+                        id: "reversed",
+                        label: ar ? "معكوسة" : "Reversed",
+                        count: counts.reversed,
+                        tone: "warning" as const,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </TableToolbar>
         }
         rows={visibleRows}
         getRowId={(row) => row.id}
