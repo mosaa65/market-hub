@@ -11,6 +11,7 @@ import { CatalogSection } from "./sections/catalog-section";
 import { StockSettingsSection } from "./sections/stock-settings-section";
 import { SubscriptionSection } from "./sections/subscription-section";
 import { AppearanceSection } from "./sections/appearance-section";
+import { TableAppearanceSection } from "./sections/table-appearance-section";
 import { NumberFormatSection } from "./sections/number-format-section";
 import { BackupSection } from "@/components/settings/sections/backup-section";
 import { SidebarNavigationSection } from "./sections/sidebar-navigation-section";
@@ -118,6 +119,11 @@ registerSettingsSection({
   id: "appearance",
   routeId: "appearance-settings",
   component: AppearanceSection,
+});
+registerSettingsSection({
+  id: "table-appearance",
+  routeId: "table-appearance-settings",
+  component: TableAppearanceSection,
 });
 registerSettingsSection({
   id: "sidebar-navigation",
