@@ -63,6 +63,9 @@ import {
   ArrowUpRight,
   CheckCircle2,
   XCircle,
+  Users,
+  Boxes,
+  Landmark,
 } from "lucide-react";
 import { nestApi } from "@/lib/api/nest-client";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -1471,21 +1474,46 @@ function TrialBalancePage() {
 
         {/* 5. Financial Integrity & Subledger Reconciliation Report */}
         {canViewReconciliation && (
-          <div className="panel-elevated p-4 space-y-4">
+          <div className="panel-elevated p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
               <div className="flex items-center gap-3">
-                {recon?.overallStatus === "matched" ? (
-                  <ShieldCheck className="h-5 w-5 text-emerald-500" />
-                ) : (
-                  <AlertTriangle className="h-5 w-5 text-amber-500" />
-                )}
+                <div
+                  className={cn(
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+                    recon?.overallStatus === "matched"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+                  )}
+                >
+                  {recon?.overallStatus === "matched" ? (
+                    <ShieldCheck className="h-5 w-5" />
+                  ) : (
+                    <AlertTriangle className="h-5 w-5" />
+                  )}
+                </div>
                 <div>
-                  <h3 className="font-bold text-sm">
-                    {isAr
-                      ? "تقرير مطابقة السجلات التشغيلية مع دفتر الأستاذ العام"
-                      : "Operational Subledgers vs General Ledger Reconciliation"}
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-sm text-foreground">
+                      {isAr
+                        ? "تقرير مطابقة السجلات التشغيلية مع دفتر الأستاذ العام"
+                        : "Operational Subledgers vs General Ledger Reconciliation"}
+                    </h3>
+                    {recon && (
+                      <StatusBadge
+                        tone={recon.overallStatus === "matched" ? "success" : "warning"}
+                        dot
+                      >
+                        {recon.overallStatus === "matched"
+                          ? isAr
+                            ? "جميع الدفاتر متطابقة"
+                            : "All Matched"
+                          : isAr
+                            ? `${toSystemDigits(String(recon.mismatchCount))} تنبيه مطابقة`
+                            : `${recon.mismatchCount} issue(s)`}
+                      </StatusBadge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     {isAr
                       ? "مطابقة العملاء (1211)، الموردين (2111)، طبقات المخزون (1311–1315)، وسلامة ربط الصناديق والبنوك"
                       : "Reconciles Receivables (1211), Payables (2111), Inventory Layers (1311–1315), and Treasury Vessels"}
@@ -1505,13 +1533,88 @@ function TrialBalancePage() {
             </div>
 
             {reconError ? (
-              <div className="text-xs text-rose-500 py-2">{reconError}</div>
+              <ReportErrorState error={reconError} onRetry={() => void loadReconciliation()} />
             ) : !recon ? (
-              <div className="text-xs text-muted-foreground py-4 text-center">
-                {reconLoading ? t("common.loading") : "—"}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div key={idx} className="h-24 animate-pulse rounded-xl bg-muted/50" />
+                ))}
               </div>
             ) : (
               <div className="space-y-4">
+                {/* Summary KPI Strip using DashboardStatCard */}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <DashboardStatCard
+                    title={isAr ? "بنود تحتاج مطابقة" : "Reconciliation Issues"}
+                    value={toSystemDigits(String(recon.mismatchCount))}
+                    subtitle={
+                      recon.overallStatus === "matched"
+                        ? isAr
+                          ? "جميع الدفاتر متطابقة"
+                          : "All ledgers matched"
+                        : isAr
+                          ? "يوجد انحراف يتطلب المراجعة"
+                          : "Mismatch detected"
+                    }
+                    icon={<ShieldCheck />}
+                    tone={recon.overallStatus === "matched" ? "emerald" : "amber"}
+                    loading={reconLoading}
+                  />
+                  <DashboardStatCard
+                    title={isAr ? "فارق الذمم (1211 / 2111)" : "Parties Delta (1211 / 2111)"}
+                    value={fmt(
+                      Math.abs(recon.parties.receivables.deltaSubledgerVsGl) +
+                        Math.abs(recon.parties.payables.deltaSubledgerVsGl),
+                    )}
+                    subtitle={
+                      isAr
+                        ? `عملاء: ${recon.parties.receivables.status === "matched" ? "متطابق" : "فارق"} | موردون: ${recon.parties.payables.status === "matched" ? "متطابق" : "فارق"}`
+                        : `AR: ${recon.parties.receivables.status} | AP: ${recon.parties.payables.status}`
+                    }
+                    icon={<Users />}
+                    tone={
+                      recon.parties.receivables.status === "matched" &&
+                      recon.parties.payables.status === "matched"
+                        ? "emerald"
+                        : "rose"
+                    }
+                    loading={reconLoading}
+                  />
+                  <DashboardStatCard
+                    title={isAr ? "فارق المخزون (1311–1315)" : "Inventory Delta"}
+                    value={fmt(recon.inventory.totalDelta)}
+                    subtitle={
+                      recon.inventory.status === "matched"
+                        ? isAr
+                          ? "طبقات التكلفة مطابقة للأستاذ"
+                          : "Cost layers match GL"
+                        : isAr
+                          ? "انحراف بين الطبقات والأستاذ"
+                          : "Layers vs GL mismatch"
+                    }
+                    icon={<Boxes />}
+                    tone={recon.inventory.status === "matched" ? "emerald" : "rose"}
+                    loading={reconLoading}
+                  />
+                  <DashboardStatCard
+                    title={isAr ? "الأوعية المالية النشطة" : "Treasury Vessels"}
+                    value={toSystemDigits(String(recon.treasury.vessels.length))}
+                    subtitle={
+                      recon.treasury.status === "healthy"
+                        ? isAr
+                          ? "جميع الأوعية مربوطة بشكل سليم"
+                          : "All vessels linked cleanly"
+                        : isAr
+                          ? "توجد أوعية تحتاج مراجعة الربط"
+                          : "Some vessels need attention"
+                    }
+                    icon={<Landmark />}
+                    tone={recon.treasury.status === "healthy" ? "sky" : "amber"}
+                    loading={reconLoading}
+                  />
+                </div>
+
+                {/* Parties Cards */}
                 <div className="grid gap-3 md:grid-cols-2">
                   {[
                     {
@@ -1525,15 +1628,31 @@ function TrialBalancePage() {
                   ].map((party) => (
                     <div
                       key={party.data.accountCode}
-                      className={`rounded-lg border p-3 text-xs space-y-1.5 ${
+                      className={cn(
+                        "rounded-xl border p-3.5 text-xs space-y-2.5",
                         party.data.status === "matched"
-                          ? "border-emerald-500/30 bg-emerald-500/5"
-                          : "border-rose-500/40 bg-rose-500/5"
-                      }`}
+                          ? "border-emerald-500/25 bg-emerald-500/[0.03]"
+                          : "border-rose-500/35 bg-rose-500/[0.05]",
+                      )}
                     >
-                      <div className="flex items-center justify-between font-bold">
-                        <span>{party.title}</span>
-                        <StatusBadge tone={party.data.status === "matched" ? "success" : "danger"}>
+                      <div className="flex items-center justify-between gap-2 border-b border-border/40 pb-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void navigate({
+                              to: "/general-ledger",
+                              search: { accountCode: party.data.accountCode },
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 font-bold text-foreground hover:text-primary transition-colors"
+                        >
+                          <span>{party.title}</span>
+                          <ExternalLink className="h-3 w-3 opacity-60" />
+                        </button>
+                        <StatusBadge
+                          tone={party.data.status === "matched" ? "success" : "danger"}
+                          dot
+                        >
                           {party.data.status === "matched"
                             ? isAr
                               ? "متطابق"
@@ -1543,114 +1662,189 @@ function TrialBalancePage() {
                               : "Mismatch"}
                         </StatusBadge>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 pt-1 font-mono">
-                        <div>
-                          <div className="text-[11px] text-muted-foreground">
+                      <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+                        <div className="rounded-lg bg-background/60 p-2 border border-border/40">
+                          <div className="text-[10.5px] font-sans text-muted-foreground">
                             {isAr ? "بطاقات الأطراف" : "Subledger Table"}
                           </div>
-                          <div>{money(party.data.subledgerTableBalance)}</div>
+                          <div className="mt-0.5 font-semibold">
+                            {fmt(party.data.subledgerTableBalance)}
+                          </div>
                         </div>
-                        <div>
-                          <div className="text-[11px] text-muted-foreground">
+                        <div className="rounded-lg bg-background/60 p-2 border border-border/40">
+                          <div className="text-[10.5px] font-sans text-muted-foreground">
                             {isAr ? "كشوف الدفتر" : "Ledger Entries"}
                           </div>
-                          <div>{money(party.data.ledgerEntriesBalance)}</div>
+                          <div className="mt-0.5 font-semibold">
+                            {fmt(party.data.ledgerEntriesBalance)}
+                          </div>
                         </div>
-                        <div>
-                          <div className="text-[11px] text-muted-foreground">
+                        <div className="rounded-lg bg-background/60 p-2 border border-border/40">
+                          <div className="text-[10.5px] font-sans text-muted-foreground">
                             {isAr ? "دفتر الأستاذ" : "GL Balance"}
                           </div>
-                          <div>{money(party.data.glBalance)}</div>
+                          <div className="mt-0.5 font-semibold">{fmt(party.data.glBalance)}</div>
                         </div>
                       </div>
                       {party.data.status !== "matched" && (
-                        <div className="text-[11px] font-mono text-rose-500 pt-1">
-                          Δ Subledger-GL: {money(party.data.deltaSubledgerVsGl)} | Δ Ledger-GL:{" "}
-                          {money(party.data.deltaLedgerVsGl)}
+                        <div className="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-mono text-rose-600 dark:text-rose-400">
+                          Δ Subledger–GL: {fmt(party.data.deltaSubledgerVsGl)} | Δ Ledger–GL:{" "}
+                          {fmt(party.data.deltaLedgerVsGl)}
                         </div>
                       )}
                     </div>
                   ))}
                 </div>
 
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{isAr ? "حساب المخزون" : "Inventory GL"}</TableHead>
-                        <TableHead className="text-end">
-                          {isAr ? "قيمة طبقات التكلفة" : "Cost Layers"}
-                        </TableHead>
-                        <TableHead className="text-end">
-                          {isAr ? "رصيد الأستاذ" : "GL Balance"}
-                        </TableHead>
-                        <TableHead className="text-end">{isAr ? "الفارق" : "Delta"}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {recon.inventory.accounts.map((row) => (
-                        <TableRow key={row.accountCode}>
-                          <TableCell className="text-xs font-medium">
-                            <span className="font-mono text-primary me-2">{row.accountCode}</span>
-                            {row.accountNameAr}
-                          </TableCell>
-                          <TableCell className="text-end font-mono text-xs">
-                            {money(row.layersValue)}
-                          </TableCell>
-                          <TableCell className="text-end font-mono text-xs">
-                            {money(row.glBalance)}
-                          </TableCell>
-                          <TableCell
-                            className={`text-end font-mono text-xs font-bold ${
-                              row.status === "matched" ? "text-emerald-500" : "text-rose-500"
-                            }`}
-                          >
-                            {money(row.delta)}
-                          </TableCell>
+                {/* Inventory & Treasury Tables side by side on wide screens */}
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <div className="overflow-x-auto rounded-xl border border-border/60">
+                    <div className="flex items-center justify-between bg-muted/30 px-3 py-2 border-b border-border/60">
+                      <span className="text-xs font-bold text-foreground">
+                        {isAr ? "مطابقة حسابات المخزون" : "Inventory Accounts Reconciliation"}
+                      </span>
+                      <StatusBadge
+                        tone={recon.inventory.status === "matched" ? "success" : "danger"}
+                      >
+                        {recon.inventory.status === "matched"
+                          ? isAr
+                            ? "متطابق"
+                            : "Matched"
+                          : isAr
+                            ? "يوجد فارق"
+                            : "Mismatch"}
+                      </StatusBadge>
+                    </div>
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/15 text-[11px]">
+                          <TableHead>{isAr ? "حساب المخزون" : "Inventory GL"}</TableHead>
+                          <TableHead className="text-end">
+                            {isAr ? "طبقات التكلفة" : "Cost Layers"}
+                          </TableHead>
+                          <TableHead className="text-end">
+                            {isAr ? "رصيد الأستاذ" : "GL Balance"}
+                          </TableHead>
+                          <TableHead className="text-end">{isAr ? "الفارق" : "Delta"}</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                      </TableHeader>
+                      <TableBody>
+                        {recon.inventory.accounts.map((row) => (
+                          <TableRow key={row.accountCode} className="hover:bg-surface-2/50">
+                            <TableCell className="text-xs font-medium">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void navigate({
+                                    to: "/general-ledger",
+                                    search: { accountCode: row.accountCode },
+                                  })
+                                }
+                                className="inline-flex items-center gap-1.5 hover:text-primary transition-colors"
+                              >
+                                <span className="font-mono text-primary font-bold">
+                                  {row.accountCode}
+                                </span>
+                                <span>{row.accountNameAr}</span>
+                              </button>
+                            </TableCell>
+                            <TableCell className="text-end font-mono text-xs tabular-nums">
+                              {fmt(row.layersValue)}
+                            </TableCell>
+                            <TableCell className="text-end font-mono text-xs tabular-nums">
+                              {fmt(row.glBalance)}
+                            </TableCell>
+                            <TableCell className="text-end font-mono text-xs font-bold tabular-nums">
+                              <StatusBadge tone={row.status === "matched" ? "success" : "danger"}>
+                                {fmt(row.delta)}
+                              </StatusBadge>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
 
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{isAr ? "الوعاء (صندوق / بنك)" : "Vessel"}</TableHead>
-                        <TableHead>{isAr ? "الحساب المرتبط" : "Linked GL"}</TableHead>
-                        <TableHead className="text-end">
-                          {isAr ? "رصيد الأستاذ" : "GL Balance"}
-                        </TableHead>
-                        <TableHead>{isAr ? "حالة الربط" : "Integrity"}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {recon.treasury.vessels.map((v) => (
-                        <TableRow key={`${v.kind}-${v.id}`}>
-                          <TableCell className="text-xs font-medium">
-                            {v.nameAr}{" "}
-                            <span className="text-[11px] text-muted-foreground">
-                              ({v.kind === "cashbox" ? "صندوق" : "بنك"})
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-xs font-mono">
-                            {v.accountCode ? `${v.accountCode} — ${v.accountNameAr}` : "—"}
-                          </TableCell>
-                          <TableCell className="text-end font-mono text-xs">
-                            {money(v.glBalance)}
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            {v.status === "healthy" ? (
-                              <StatusBadge tone="success">{isAr ? "سليم" : "Healthy"}</StatusBadge>
-                            ) : (
-                              <StatusBadge tone="warning">{v.issueFlags.join(", ")}</StatusBadge>
-                            )}
-                          </TableCell>
+                  <div className="overflow-x-auto rounded-xl border border-border/60">
+                    <div className="flex items-center justify-between bg-muted/30 px-3 py-2 border-b border-border/60">
+                      <span className="text-xs font-bold text-foreground">
+                        {isAr ? "سلامة ربط الصناديق والبنوك" : "Treasury Vessels Integrity"}
+                      </span>
+                      <StatusBadge
+                        tone={recon.treasury.status === "healthy" ? "success" : "warning"}
+                      >
+                        {recon.treasury.status === "healthy"
+                          ? isAr
+                            ? "سليم"
+                            : "Healthy"
+                          : isAr
+                            ? "يحتاج مراجعة"
+                            : "Warning"}
+                      </StatusBadge>
+                    </div>
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/15 text-[11px]">
+                          <TableHead>{isAr ? "الوعاء (صندوق / بنك)" : "Vessel"}</TableHead>
+                          <TableHead>{isAr ? "الحساب المرتبط" : "Linked GL"}</TableHead>
+                          <TableHead className="text-end">
+                            {isAr ? "رصيد الأستاذ" : "GL Balance"}
+                          </TableHead>
+                          <TableHead>{isAr ? "الحالة" : "Status"}</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                      </TableHeader>
+                      <TableBody>
+                        {recon.treasury.vessels.map((v) => (
+                          <TableRow key={`${v.kind}-${v.id}`} className="hover:bg-surface-2/50">
+                            <TableCell className="text-xs font-medium">
+                              {v.nameAr}{" "}
+                              <span className="text-[11px] text-muted-foreground">
+                                (
+                                {v.kind === "cashbox"
+                                  ? isAr
+                                    ? "صندوق"
+                                    : "Cash"
+                                  : isAr
+                                    ? "بنك"
+                                    : "Bank"}
+                                )
+                              </span>
+                            </TableCell>
+                            <TableCell className="text-xs font-mono">
+                              {v.accountCode ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void navigate({
+                                      to: "/general-ledger",
+                                      search: { accountCode: v.accountCode! },
+                                    })
+                                  }
+                                  className="hover:text-primary transition-colors text-start"
+                                >
+                                  {v.accountCode} — {v.accountNameAr}
+                                </button>
+                              ) : (
+                                "—"
+                              )}
+                            </TableCell>
+                            <TableCell className="text-end font-mono text-xs tabular-nums">
+                              {fmt(v.glBalance)}
+                            </TableCell>
+                            <TableCell className="text-xs">
+                              {v.status === "healthy" ? (
+                                <StatusBadge tone="success">
+                                  {isAr ? "سليم" : "Healthy"}
+                                </StatusBadge>
+                              ) : (
+                                <StatusBadge tone="warning">{v.issueFlags.join(", ")}</StatusBadge>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
                 </div>
               </div>
             )}
