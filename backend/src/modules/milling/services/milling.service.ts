@@ -2446,7 +2446,12 @@ export class MillingService {
         const { milledQty, prepaidApplied } = await this.consumePrepaidForMilling(tx, session, {
           customerId: input.customerId,
           warehouseId: input.warehouseId,
-          grains: input.grains,
+          // يثبت التحويل نوع أسطر DTO الاختيارية قبل تمريرها إلى خدمة الاستهلاك.
+          grains: input.grains.map((grain) => ({
+            itemId: grain.itemId!,
+            bags: Number(grain.bags ?? 0),
+            kg: Number(grain.kg ?? 0),
+          })),
           basis,
           operationId,
           reference: referenceNumber,
@@ -3472,7 +3477,25 @@ export class MillingService {
         if (!input.serviceItemId) {
           throw new BusinessRuleError("معرف صنف خدمة الطحن مطلوب");
         }
-        const feeInput: MillingFeeInvoiceInput = { ...input, serviceItemId: input.serviceItemId };
+        // يثبت الحقول المطلوبة للفوترة بعد تحقق مسار الخدمة، لأن DTO يسمح بها
+        // اختيارياً في مرحلة الاستلام العيني.
+        const feeInput: MillingFeeInvoiceInput = {
+          customerId: input.customerId!,
+          warehouseId: input.warehouseId!,
+          serviceItemId: input.serviceItemId,
+          serviceTotal: Number(input.serviceTotal ?? 0),
+          discount: Number(input.discount ?? 0),
+          paymentMethod: input.paymentMethod!,
+          cashboxId: input.cashboxId ?? null,
+          bankAccountId: input.bankAccountId ?? null,
+          paymentMethodId: input.paymentMethodId ?? null,
+          paymentReference: input.paymentReference ?? null,
+          paid: Number(input.paid ?? 0),
+          paymentSplits: input.paymentSplits ?? null,
+          notes: input.notes ?? null,
+          feeQuantity: Number(input.feeQuantity ?? 0),
+          documentDate: input.documentDate ?? null,
+        };
 
         const settlement = await this.prepareFeeSettlement(tx, feeInput);
         const { gross, total, advanceApplied, effectivePaid, finalRemaining } = settlement;

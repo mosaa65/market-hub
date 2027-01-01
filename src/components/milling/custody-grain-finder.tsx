@@ -195,24 +195,28 @@ export function CustodyGrainFinder({
         );
       }}
       renderTrailing={(product, active) => {
-        const pack = Number(byId.get(product.id)?.package_weight_kg ?? 0);
+        // الطرف الأيمن يعرض رصيد العميل الفعلي بالأكياس، لا سعة الكيس
+        // المسجلة على الصنف؛ فالمستخدم يحتاج معرفة «50 كيس» لا «50 كجم للكيس».
+        const balance = balances?.get(product.id);
+        const bags = Number(balance?.bags ?? 0);
+        const kg = Number(balance?.kg ?? 0);
         return (
           <div className="shrink-0 text-end">
             <div
               className={cn(
                 "font-mono text-sm font-bold tabular-nums",
-                active
-                  ? output
-                    ? "text-emerald-700 dark:text-emerald-300"
-                    : "text-amber-700 dark:text-amber-300"
-                  : "text-foreground",
+                bags < -0.0005 || kg < -0.0005
+                  ? "text-rose-600 dark:text-rose-400"
+                  : active
+                    ? output
+                      ? "text-emerald-700 dark:text-emerald-300"
+                      : "text-amber-700 dark:text-amber-300"
+                    : "text-foreground",
               )}
             >
-              {pack > 0 ? `${fmtGrainQty(pack)} كجم` : "وزن حر"}
+              {fmtGrainQty(bags)} كيس
             </div>
-            <div className="text-[10px] text-muted-foreground">
-              {pack > 0 ? "سعة الكيس" : "بالميزان"}
-            </div>
+            <div className="text-[10px] text-muted-foreground">{fmtGrainQty(kg)} كجم</div>
           </div>
         );
       }}
