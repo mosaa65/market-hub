@@ -89,6 +89,14 @@ import {
   buildSensitiveInvoiceAuditAlerts,
   buildStagnantProductAlerts,
 } from "@/lib/notifications/smart-alerts";
+import { AlertPreferencesSheet } from "@/components/notifications/alert-preferences-sheet";
+import {
+  type AlertPreferences,
+  defaultPreferencesForRoles,
+  loadAlertPreferences,
+  matchesAlertPreferences,
+  saveAlertPreferences,
+} from "@/lib/notifications/alert-preferences";
 import {
   type AlertVisibilityView,
   type SnoozePreset,
@@ -201,7 +209,7 @@ function formatSnoozeUntil(iso: string, isAr: boolean): string {
 function NotificationsPage() {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
   const { tab: initialTab } = Route.useSearch();
   const [activeTab, setActiveTab] = useState<NotificationsTab>(initialTab ?? "all");
   // الانتقال من تلميح الجرس أثناء فتح الصفحة يغيّر التبويب مباشرة.
@@ -239,11 +247,50 @@ function NotificationsPage() {
 
   const backupHealth = useBackupHealth();
   const { settings: batchSettings } = useBatchSettings();
-  const batchWarningDays = batchSettings.warning_days || 30;
+  const defaultBatchDays = batchSettings.warning_days || 30;
+  const rolesKey = roles.join(",");
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>(() =>
+    typeof window !== "undefined"
+      ? loadAlertPreferences(window.localStorage, user?.id, roles, defaultBatchDays)
+      : defaultPreferencesForRoles(roles, defaultBatchDays),
+  );
+
+  // تحميل تفضيلات الإشعارات الخاصة بالمستخدم ودوره عند تغيّر الحساب أو الدور.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setAlertPrefs(loadAlertPreferences(window.localStorage, user?.id, roles, defaultBatchDays));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, rolesKey, defaultBatchDays]);
+
+  const handleUpdatePrefs = (next: AlertPreferences) => {
+    setAlertPrefs(next);
+    if (typeof window !== "undefined") {
+      saveAlertPreferences(window.localStorage, user?.id, next);
+    }
+  };
+
+  const handleResetPrefs = () => {
+    const next = defaultPreferencesForRoles(roles, defaultBatchDays);
+    handleUpdatePrefs(next);
+    toast.success(
+      isAr ? "تمت استعادة الإعدادات الافتراضية لدورك" : "Restored default settings for your role",
+    );
+  };
+
+  const batchWarningDays = alertPrefs.batchWarningDays;
+  const stagnantDays = alertPrefs.stagnantDays;
+  const cashLowThreshold = alertPrefs.cashLowThreshold;
 
   // Ultra-fast cached React Query with 60s stale time
   const { data: queryAlerts = [], isLoading } = useQuery({
-    queryKey: ["vortex-system-notifications", lang, batchWarningDays],
+    queryKey: [
+      "vortex-system-notifications",
+      lang,
+      batchWarningDays,
+      stagnantDays,
+      cashLowThreshold,
+    ],
     staleTime: 60_000,
     gcTime: 300_000,
     queryFn: async (): Promise<AlertItem[]> => {
@@ -445,7 +492,7 @@ function NotificationsPage() {
       items.push(
         ...buildStagnantProductAlerts(productsList, stock, latestMovementDay, {
           today: todayDay,
-          stagnantDays: 60,
+          stagnantDays,
           isAr,
           formatNum: num,
         }),
@@ -463,7 +510,7 @@ function NotificationsPage() {
           !cashboxesRes.error && cashboxesRes.data ? (cashboxesRes.data as any[]) : [],
           accountBalances,
           {
-            lowBalanceThreshold: 500,
+            lowBalanceThreshold: cashLowThreshold,
             isAr,
             formatMoney: money,
             today: todayDay,
@@ -491,15 +538,16 @@ function NotificationsPage() {
     return backupAlert ? [backupAlert, ...queryAlerts] : queryAlerts;
   }, [backupHealth, queryAlerts, isAr]);
 
-  // تطبيق الفترة والحدود والبحث أولًا لحساب عدّادات القراءة والتأجيل.
+  // تطبيق تفضيلات المستخدم/الدور والفترة والحدود والبحث أولًا لحساب عدّادات القراءة والتأجيل.
   const baseScopedAlerts = useMemo(() => {
     return alerts.filter(
       (alert) =>
+        matchesAlertPreferences(alert, alertPrefs) &&
         matchesAlertPeriod(alert, period) &&
         matchesAlertLimit(alert, limitFilter) &&
         matchesAlertSearch(alert, searchQuery),
     );
-  }, [alerts, period, limitFilter, searchQuery]);
+  }, [alerts, alertPrefs, period, limitFilter, searchQuery]);
 
   const stateCounts = useMemo(
     () =>
@@ -630,6 +678,17 @@ function NotificationsPage() {
           isAr
             ? "مركز التنبيهات الذكي لرصد المخزون والصلاحية والركود، الذمم والصناديق، تدقيق الفواتير، والنسخ الاحتياطي"
             : "Smart alert hub for stock, expiry, stagnant items, debts, cashboxes, invoice audits, and backups"
+        }
+        actions={
+          <AlertPreferencesSheet
+            open={prefsOpen}
+            onOpenChange={setPrefsOpen}
+            preferences={alertPrefs}
+            roles={roles}
+            isAr={isAr}
+            onChange={handleUpdatePrefs}
+            onResetDefaults={handleResetPrefs}
+          />
         }
       />
 
