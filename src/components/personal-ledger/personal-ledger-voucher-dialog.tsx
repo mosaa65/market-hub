@@ -1,23 +1,28 @@
 /**
  * سند قبض/صرف شخصي في نافذة منبثقة — نفس نافذة سندات القبض والصرف الموحّدة
- * (VortexDrawerDialog + PartyPicker + PartyVoucherForm) مع فارقين مقصودين:
- *   • طريقة الدفع من الكتالوج فقط: لا صندوق ولا حساب بنكي للمنشأة ولا قيد.
+ * (VortexDrawerDialog + PartyPicker + PartyVoucherForm):
+ *   • منتقي طريقة الدفع يعرض الصندوق الرئيسي والأوعية والمحافظ كما في نقطة البيع.
+ *   • عند اختيار محفظة إلكترونية يظهر تبويب لاختيار أي محفظة متاحة حالياً.
  *   • المبلغ والرصيد بعملة السند نفسها: كل عملة لها رصيد مستقل بلا مصارفة.
+ *   • السند محفوظ في الدفتر الشخصي للمالك ولا ينشئ قيدًا على خزينة المنشأة.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Wallet } from "lucide-react";
+import { Check, Smartphone, Wallet } from "lucide-react";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import { PaymentMethodAvatar } from "@/components/ui/payment-method/payment-method-select";
 import {
   PartyVoucherForm,
   toNumberOrNull,
   useVoucherSettlement,
 } from "@/components/vouchers/party-voucher-form";
 import { toast } from "@/components/ui/sonner";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { usePersonalLedgerMutations, usePersonalLedgerParties } from "@/hooks/use-personal-ledger";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { FALLBACK_BASE_CURRENCY } from "@/lib/currency/base-currency";
 import { useI18n } from "@/lib/i18n";
+import { ledgerKindLabel } from "@/lib/payments/payment-methods";
 import { cn } from "@/lib/utils";
 import { todayKey } from "@/lib/time/business-date";
 import type { PersonalLedgerVoucher } from "@/lib/personal-ledger/types";
@@ -50,6 +55,7 @@ export function PersonalLedgerVoucherDialog({
   const { baseCurrency } = useCurrencies();
   const { createVoucher } = usePersonalLedgerMutations();
   const payment = useVoucherSettlement(kind);
+  const { wallets, defaultWallet } = useCompanyBankAccounts();
 
   const [partyId, setPartyId] = useState("");
   const [amount, setAmount] = useState("");
@@ -83,6 +89,16 @@ export function PersonalLedgerVoucherDialog({
   const numAmount = toNumberOrNull(amount) ?? 0;
   const preview = personalVoucherPreview(balance.net, voucherType, numAmount);
 
+  const selectedMethod = useMemo(
+    () =>
+      payment.methods.find((m) => m.id === payment.methodId) ??
+      payment.methods.find((m) => m.legacyValue === payment.legacyMethod) ??
+      null,
+    [payment.methods, payment.methodId, payment.legacyMethod],
+  );
+  const isWalletSelected = selectedMethod?.ledgerKind === "WALLET";
+  const activeWalletId = payment.settlement.bankAccountId || defaultWallet?.id || null;
+
   const options = useMemo(
     () =>
       parties.map((party) => ({
@@ -110,6 +126,85 @@ export function PersonalLedgerVoucherDialog({
       : null;
 
   const saving = createVoucher.isPending;
+
+  const walletSelectorTabs =
+    isWalletSelected && wallets.length > 0 ? (
+      <div className="space-y-1.5 rounded-2xl border border-cyan-500/20 bg-cyan-500/[0.04] p-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-foreground">
+            <Smartphone className="size-3.5 text-cyan-600 dark:text-cyan-400" />
+            {ar
+              ? `اختر ${ledgerKindLabel("WALLET", "ar")}`
+              : `Choose ${ledgerKindLabel("WALLET", "en")}`}
+          </span>
+          <span className="text-[10px] font-semibold text-muted-foreground">
+            {wallets.length} {ar ? "متاحة" : "available"}
+          </span>
+        </div>
+        <div
+          role="tablist"
+          aria-label={ledgerKindLabel("WALLET", ar ? "ar" : "en")}
+          className="flex gap-1.5 overflow-x-auto pb-0.5 scrollbar-x-none"
+        >
+          {wallets.map((wallet) => {
+            const matchedMethod = wallet.account_id
+              ? payment.methods.find(
+                  (m) => m.ledgerKind === "WALLET" && m.defaultAccount?.id === wallet.account_id,
+                )
+              : undefined;
+            const active =
+              activeWalletId === wallet.id ||
+              (matchedMethod ? payment.methodId === matchedMethod.id : false);
+            const walletName = ar ? wallet.name_ar : wallet.name_en || wallet.name_ar;
+            return (
+              <button
+                key={wallet.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                disabled={saving}
+                onClick={() => {
+                  payment.setSettlement((current) => ({
+                    ...current,
+                    method: matchedMethod?.legacyValue ?? current.method,
+                    paymentMethodId: matchedMethod?.id ?? current.paymentMethodId,
+                    cashboxId: null,
+                    cashboxName: null,
+                    bankAccountId: wallet.id,
+                    bankAccountName: wallet.name_ar,
+                    chartAccountId: wallet.account_id ?? current.chartAccountId ?? null,
+                  }));
+                }}
+                className={cn(
+                  "flex shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-start transition active:scale-[0.98] disabled:opacity-50",
+                  active
+                    ? "border-primary bg-primary/10 text-primary shadow-xs"
+                    : "border-border/70 bg-background/80 text-foreground hover:border-primary/40 hover:bg-primary/[0.04]",
+                )}
+              >
+                <PaymentMethodAvatar
+                  methodId={matchedMethod?.id ?? wallet.brand_key ?? undefined}
+                  iconKey={matchedMethod?.iconKey ?? "mobile_money"}
+                  ledgerKind="WALLET"
+                  className="size-6"
+                />
+                <div className="min-w-0">
+                  <span className="block max-w-[140px] truncate text-xs font-bold leading-tight">
+                    {walletName}
+                  </span>
+                  {wallet.currency_code ? (
+                    <span className="block font-mono text-[9.5px] font-semibold text-muted-foreground">
+                      {wallet.currency_code}
+                    </span>
+                  ) : null}
+                </div>
+                {active ? <Check className="size-3.5 shrink-0 text-primary" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -228,6 +323,7 @@ export function PersonalLedgerVoucherDialog({
             : null
         }
         payment={payment}
+        afterMethod={walletSelectorTabs}
         date={date}
         onDateChange={setDate}
         notes={notes}
