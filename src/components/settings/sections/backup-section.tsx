@@ -1500,15 +1500,15 @@ function StoragePolicyPanel({
           ) : (
             <div className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2.5 text-[10.5px] leading-5 text-muted-foreground">
               {t(
-                "لا يوجد قرص إضافي مربوط حاليًا. أضف المسار الكامل إلى BACKUP_ADDITIONAL_PATH_1 أو 2 أو 3 في إعداد Docker ثم أعد إنشاء حاوية backup-worker؛ سيظهر هنا المسار الفعلي بعدها.",
-                "No additional drive is mounted. Set its full path in BACKUP_ADDITIONAL_PATH_1, 2 or 3 in Docker settings and recreate backup-worker. The actual mounted path will appear here.",
+                "لا توجد وجهة قرص إضافية مربوطة بالعامل. هذا الربط للنسخ المجدول من داخل Docker فقط؛ للنسخ اليدوي اختر «مجلد أو فلاشة» أعلى الصفحة ولا تحتاج لمتغير بيئة.",
+                "No extra drive is mounted to the worker. Docker mounts are only for scheduled server backups; for manual backups, choose a folder or USB above without environment variables.",
               )}
             </div>
           )}
           <p className="text-[10px] text-muted-foreground">
             {t(
-              "المسار الذي يختاره متصفحك لا يكشف موقعه الكامل ولا يصل إليه العامل داخل Docker؛ لذلك تعرض الشاشة المسارات الفعلية المربوطة فقط. تعذّر قرص إضافي يترك النسخة الأساسية مستمرة.",
-              "A browser does not reveal a selected folder's absolute path to the Docker worker. This list shows only real Docker mounts. An unavailable optional drive will be skipped while the primary backup continues.",
+              "هذه القائمة لمسارات العامل المربوطة داخل Docker فقط. اختيارك للنسخ اليدوي محفوظ في المتصفح وتُنسخ إليه الحزمة بعد اكتمالها؛ إذا غابت الفلاشة تستمر النسخة الأساسية.",
+              "This list shows only paths mounted inside Docker for the worker. Your manual backup folder is remembered by the browser and receives the package after completion; the primary backup continues if the USB is absent.",
             )}
           </p>
         </div>

@@ -289,7 +289,7 @@ export async function chooseBackupDirectory(): Promise<string> {
   ).showDirectoryPicker;
   if (!picker) {
     throw new Error(
-      "\u0645\u062a\u0635\u0641\u062d\u0643 \u0644\u0627 \u064a\u062f\u0639\u0645 \u0627\u0644\u062d\u0641\u0638 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0625\u0644\u0649 \u0645\u062c\u0644\u062f\u061b \u0627\u0633\u062a\u062e\u062f\u0645 \u0627\u0644\u062a\u0646\u0632\u064a\u0644 \u0627\u0644\u0639\u0627\u062f\u064a",
+      "اختيار المجلد يحتاج Chrome أو Edge. يمكنك استخدام تنزيل النسخة العادي في هذا المتصفح.",
     );
   }
   const directory = await picker.call(window, { mode: "readwrite" });
@@ -339,8 +339,10 @@ async function writeBackupPackageToDirectory(
     await manifestWriter.write(manifestBlob);
     await manifestWriter.close();
   } catch (error) {
-    await directory.removeEntry?.(fileName).catch(() => undefined);
-    await directory.removeEntry?.(manifestName).catch(() => undefined);
+    if (directory.removeEntry) {
+      await directory.removeEntry(fileName).catch(() => undefined);
+      await directory.removeEntry(manifestName).catch(() => undefined);
+    }
     throw error;
   }
 }
