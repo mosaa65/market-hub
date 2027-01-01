@@ -52,6 +52,7 @@ import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import {
   usePersonalLedgerMutations,
   usePersonalLedgerParties,
+  usePersonalLedgerRealtime,
   usePersonalLedgerVouchers,
 } from "@/hooks/use-personal-ledger";
 import { useCurrencies } from "@/hooks/use-currencies";
@@ -107,7 +108,8 @@ export function PersonalLedgerRegister({
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [viewMode, setViewMode] = usePersistedViewMode("personal-ledger-vouchers", "table");
 
-  const [selected, setSelected] = useState<PersonalLedgerVoucher | null>(null);
+  usePersonalLedgerRealtime();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [printTarget, setPrintTarget] = useState<PersonalLedgerVoucher | null>(null);
   const [reverseTarget, setReverseTarget] = useState<PersonalLedgerVoucher | null>(null);
@@ -139,7 +141,16 @@ export function PersonalLedgerRegister({
   const allRowsQuery = usePersonalLedgerVouchers({ limit: 5000 });
   const partiesQuery = usePersonalLedgerParties();
   const rows = useMemo(() => query.data ?? [], [query.data]);
-  const allRows = allRowsQuery.data ?? rows;
+  const allRows = useMemo(() => allRowsQuery.data ?? rows, [allRowsQuery.data, rows]);
+  const selected = useMemo(
+    () =>
+      selectedId
+        ? (allRows.find((item) => item.id === selectedId) ??
+            rows.find((item) => item.id === selectedId) ??
+            null)
+        : null,
+    [allRows, rows, selectedId],
+  );
   const parties = useMemo(() => partiesQuery.data ?? [], [partiesQuery.data]);
   const partyById = useMemo(() => new Map(parties.map((party) => [party.id, party])), [parties]);
 
@@ -156,7 +167,7 @@ export function PersonalLedgerRegister({
   };
 
   const openDetails = useCallback((voucher: PersonalLedgerVoucher) => {
-    setSelected(voucher);
+    setSelectedId(voucher.id);
     setDetailsOpen(true);
   }, []);
 
@@ -769,7 +780,20 @@ export function PersonalLedgerRegister({
           </div>
         )}
         renderListRow={(row) => (
-          <VoucherListRow
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => openDetails(row)}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                openDetails(row);
+              }
+            }}
+            className="cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            <VoucherListRow
             number={toSystemDigits(row.voucher_number)}
             businessDate={row.voucher_date}
             createdAt={row.created_at}
@@ -788,6 +812,7 @@ export function PersonalLedgerRegister({
             }
             actions={actions(row)}
           />
+          </div>
         )}
       />
 
