@@ -152,15 +152,53 @@ export class PayrollAccountingRepository {
 
   /** سطور التشغيلة كلقطة للترحيل (كل مبالغها محسوبة سلفاً في المرحلة 5). */
   async accrualLines(tx: PoolClient, runId: string): Promise<AccrualLine[]> {
-    const { rows } = await tx.query(
-      `SELECT l.employee_id, l.employee_name, l.employee_code, l.cost_center_id,
-              l.department_name, l.earnings, l.deductions, l.net_pay, l.loans_recovered,
-              l.tax_amount, l.social_employee, l.social_employer
-         FROM public.hr_payroll_lines l
-        WHERE l.run_id = $1::uuid
-        ORDER BY l.employee_name`,
-      [runId],
-    );
+    const [{ rows }, compRes] = await Promise.all([
+      tx.query(
+        `SELECT l.id, l.employee_id, l.employee_name, l.employee_code, l.cost_center_id,
+                l.department_name, l.earnings, l.deductions, l.net_pay, l.loans_recovered,
+                l.tax_amount, l.social_employee, l.social_employer
+           FROM public.hr_payroll_lines l
+          WHERE l.run_id = $1::uuid
+          ORDER BY l.employee_name`,
+        [runId],
+      ),
+      tx.query<{
+        line_id: string;
+        component_code: string;
+        amount: string;
+        source: string | null;
+        account_code: string | null;
+      }>(
+        `SELECT c.line_id, c.component_code, c.amount::text, c.source, c.account_code
+           FROM public.hr_payroll_line_components c
+           JOIN public.hr_payroll_lines l ON l.id = c.line_id
+          WHERE l.run_id = $1::uuid
+            AND c.component_type = 'DEDUCTION'
+          ORDER BY c.id`,
+        [runId],
+      ),
+    ]);
+
+    const compsByLine = new Map<
+      string,
+      Array<{
+        componentCode: string;
+        amount: number;
+        source: string | null;
+        accountCode: string | null;
+      }>
+    >();
+    for (const c of compRes.rows) {
+      const list = compsByLine.get(c.line_id) ?? [];
+      list.push({
+        componentCode: c.component_code,
+        amount: num(c.amount),
+        source: c.source,
+        accountCode: c.account_code,
+      });
+      compsByLine.set(c.line_id, list);
+    }
+
     return rows.map((r) => ({
       employeeId: r.employee_id as string,
       employeeName: r.employee_name as string,
@@ -174,6 +212,7 @@ export class PayrollAccountingRepository {
       taxAmount: num(r.tax_amount),
       socialEmployee: num(r.social_employee),
       socialEmployer: num(r.social_employer),
+      deductionComponents: compsByLine.get(r.id as string),
     }));
   }
 
@@ -241,6 +280,15 @@ export class PayrollAccountingRepository {
     // مصروف مكافأة نهاية الخدمة: إن لم يُربط صراحةً يسقط إلى مصروف الرواتب (5241 يُربط لاحقاً).
     if (!roles.EOS_EXPENSE) roles.EOS_EXPENSE = roles.SALARY_EXPENSE;
 
+    const finesRow = byRole.get("FINES_INCOME");
+    const finesIncome =
+      finesRow &&
+      finesRow.account_name_ar &&
+      finesRow.is_active !== false &&
+      finesRow.is_postable !== false
+        ? finesRow.account_code
+        : undefined;
+
     return {
       roles,
       mapping: {
@@ -252,6 +300,7 @@ export class PayrollAccountingRepository {
         incomeTax: roles.INCOME_TAX,
         otherDeduction: roles.OTHER_DEDUCTION,
         employeeLoan: roles.EMPLOYEE_LOAN,
+        finesIncome,
       },
     };
   }

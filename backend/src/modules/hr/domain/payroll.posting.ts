@@ -1,4 +1,4 @@
-﻿/**
+/**
  * بناء قيد استحقاق الرواتب (P-01) — منطق نقي قابل للاختبار بلا قاعدة بيانات.
  *
  * القاعدة الوحيدة: Σ مدين = Σ دائن، بحكم البناء لا بحكم الفحص.
@@ -8,6 +8,13 @@
  * لا يُنشئ هذا الملف قيداً ولا يكتب شيئاً — يُرجع سطوراً فقط، ثم يكتبها
  * AccountingService داخل معاملة واحدة (ADR-002/008).
  */
+
+export interface DeductionComponentDetail {
+  componentCode: string;
+  amount: number;
+  source?: string | null;
+  accountCode?: string | null;
+}
 
 export interface AccrualLine {
   employeeId: string;
@@ -22,6 +29,8 @@ export interface AccrualLine {
   taxAmount: number;
   socialEmployee: number;
   socialEmployer: number;
+  /** تفاصيل مكوّنات الاستقطاع الاختيارية لتمييز الجزاءات (4912) عن الجهات الأخرى (2226). */
+  deductionComponents?: DeductionComponentDetail[];
 }
 
 export interface AccountMapping {
@@ -33,6 +42,8 @@ export interface AccountMapping {
   incomeTax: string;
   otherDeduction: string;
   employeeLoan: string;
+  /** إيرادات الجزاءات والخصومات التأديبية (4912) — اختياري، يسقط إلى otherDeduction عند الغياب. */
+  finesIncome?: string;
 }
 
 export interface JournalLineDraft {
@@ -47,6 +58,58 @@ export interface JournalLineDraft {
   employee_id?: string | null;
 }
 
+const PENALTY_COMPONENT_CODES = new Set([
+  "DEDUCTION",
+  "PENALTY",
+  "FINE",
+  "FINES",
+  "DISCIPLINARY",
+  "ABSENCE",
+]);
+
+/** يوزع استقطاعات الموظف غير القانونية بين إيرادات الجزاءات (4912) والحسابات الصريحة والجهات الأخرى (2226). */
+function allocateOtherDeductionAccounts(
+  components: readonly DeductionComponentDetail[] | undefined,
+  otherAmount: number,
+  finesAccount: string | undefined,
+  defaultOtherAccount: string,
+): Map<string, number> {
+  const byAccount = new Map<string, number>();
+  if (otherAmount <= 0) return byAccount;
+  if (!components || components.length === 0) {
+    byAccount.set(defaultOtherAccount, otherAmount);
+    return byAccount;
+  }
+
+  let remaining = otherAmount;
+  for (const comp of components) {
+    if (remaining <= 0) break;
+    if (comp.source === "LEAVE") continue;
+    const code = String(comp.componentCode ?? "")
+      .trim()
+      .toUpperCase();
+    if (code === "SI_EMP" || code === "TAX") continue;
+    const amt = round2(Math.min(remaining, Math.max(0, Number(comp.amount) || 0)));
+    if (amt <= 0) continue;
+
+    const explicit = comp.accountCode?.trim();
+    const targetAccount = explicit
+      ? explicit
+      : finesAccount && PENALTY_COMPONENT_CODES.has(code)
+        ? finesAccount
+        : defaultOtherAccount;
+    byAccount.set(targetAccount, round2((byAccount.get(targetAccount) ?? 0) + amt));
+    remaining = round2(remaining - amt);
+  }
+
+  if (remaining > 0) {
+    byAccount.set(
+      defaultOtherAccount,
+      round2((byAccount.get(defaultOtherAccount) ?? 0) + remaining),
+    );
+  }
+  return byAccount;
+}
 /** تقريب نصف-أعلى لمنزلتين — مطابق لـ round2 في محرك الحساب. */
 export function round2(value: number): number {
   const sign = value < 0 ? -1 : 1;
@@ -150,12 +213,25 @@ export function buildAccrualJournalLines(
   // 4) استقطاعات قانونية لكل موظف — طرفها = الموظف، فيبقى دفتر أستاذه
   //    حاملاً صافي أجره وتأميناته وضريبته وقسطه في قيد واحد (الخطة §11.1).
   let otherTotal = 0;
+  const creditedByAccount = new Map<string, number>();
   for (const row of rows) {
     const siEmployee = round2(row.socialEmployee);
     const tax = round2(row.taxAmount);
     const loan = round2(row.loansRecovered);
     const other = round2(Math.max(0, round2(row.deductions - siEmployee - tax - loan)));
-    otherTotal = round2(otherTotal + other);
+    const splitMap = allocateOtherDeductionAccounts(
+      row.deductionComponents,
+      other,
+      mapping.finesIncome,
+      mapping.otherDeduction,
+    );
+    for (const [accountCode, amt] of splitMap.entries()) {
+      if (accountCode === mapping.otherDeduction) {
+        otherTotal = round2(otherTotal + amt);
+      } else {
+        creditedByAccount.set(accountCode, round2((creditedByAccount.get(accountCode) ?? 0) + amt));
+      }
+    }
 
     if (siEmployee > 0) {
       lines.push({
@@ -214,7 +290,24 @@ export function buildAccrualJournalLines(
     });
   }
 
-  // 6) استقطاعات الجهات الثالثة مجمّعة (لا طرف موظف — الطرف هو الجهة).
+  // 6) إيرادات الجزاءات والخصومات التأديبية (4912) وأي حساب صريح مخصص.
+  for (const [accountCode, amount] of creditedByAccount.entries()) {
+    if (amount <= 0) continue;
+    lines.push({
+      account_code: accountCode,
+      debit: 0,
+      credit: amount,
+      memo:
+        accountCode === mapping.finesIncome
+          ? `${memoPrefix} — جزاءات وخصومات تأديبية`
+          : `${memoPrefix} — استقطاعات مخصصة`,
+      partner_type: null,
+      partner_id: null,
+      cost_center_id: null,
+    });
+  }
+
+  // 7) استقطاعات الجهات الثالثة مجمّعة (لا طرف موظف — الطرف هو الجهة).
   if (totals.other > 0) {
     lines.push({
       account_code: mapping.otherDeduction,

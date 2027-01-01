@@ -144,6 +144,18 @@ export class PayrollPostingService {
         throw new BusinessRuleError("التشغيلة بلا سطور موظفين — أعد حسابها أولاً");
       }
 
+      // H6: منع ترحيل أي تشغيلة تحتوي على موظف استقطاعاته أكبر من استحقاقه (صافي سالب مصفّر).
+      const negativeLines = lines.filter((l) => round2(l.earnings - l.deductions) < -0.005);
+      if (negativeLines.length > 0) {
+        const names = negativeLines
+          .map((l) => l.employeeName)
+          .slice(0, 3)
+          .join("، ");
+        throw new BusinessRuleError(
+          `لا يمكن ترحيل تشغيلة رواتب تحتوي على صافي سالب (الاستقطاعات تتجاوز الاستحقاق) للموظفين: ${names} — يجب تخفيض الاستقطاعات أو تحويل الفائض إلى سلفة موظف (1232).`,
+        );
+      }
+
       const { mapping } = await this.repo.resolveMapping(tx);
 
       const entryDate = input.entry_date ?? (await this.repo.postingDate(tx, run.id));
