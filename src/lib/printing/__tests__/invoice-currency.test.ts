@@ -19,6 +19,9 @@ check("symbol renders before the number", m.indexOf("ر.ي") < m.indexOf("1,500"
 check("money is an LTR isolate", m.includes('dir="ltr"'));
 check("negative sign sits inside the number", text(formatMoney(3, "$", "-")).includes("−3"));
 check("plain-text money puts the symbol first", formatMoneyText(25, "US$").startsWith("US$"));
+const mEn = formatMoney(1500, "USD", undefined, "ltr");
+check("English money renders number before symbol", mEn.indexOf("1,500") < mEn.indexOf("USD"));
+check("English plain-text money puts amount first", formatMoneyText(25, "US$", "ltr") === "25 US$");
 
 const normalized = normalizePrintDocument({
   docType: "customer_invoice",
