@@ -573,7 +573,7 @@ export class MillingService {
         signedQty: qty,
         unitCost,
         exactUnitCost: unitCost,
-        movementKind: "ISSUE",
+        movementKind: "RECEIPT",
         sourceType: "milling_fuel_reversal",
         sourceId: op.operation_id,
         note: `إعادة وقود عملية الطحن ${op.operation_number}: ${reason}`,
@@ -584,7 +584,7 @@ export class MillingService {
     }
 
     const { rows: entries } = await tx.query(
-      `SELECT e.id::text AS id
+      `SELECT e.id::text AS id, e.entry_date::text AS entry_date
          FROM public.journal_entries e
         WHERE e.source_type IN ('milling_fuel_cost', 'milling_direct_labor')
           AND e.source_id = $1::uuid
@@ -597,10 +597,11 @@ export class MillingService {
       [op.operation_id],
     );
     const reversedEntryIds: string[] = [];
-    for (const e of entries as Array<{ id: string }>) {
+    for (const e of entries as Array<{ id: string; entry_date?: string | null }>) {
       await this.accountingService.reverseJournalEntryInner(tx, session, {
         entryId: e.id,
         reason: `عملية الطحن ${op.operation_number}: ${reason}`,
+        ...(e.entry_date ? { reversalDate: String(e.entry_date).slice(0, 10) } : {}),
       });
       reversedEntryIds.push(e.id);
     }
@@ -809,6 +810,9 @@ export class MillingService {
 
         const op = await this.lockOperationRow(tx, input.operationNumber);
         this.assertOperationDirectlyEditable(op, "عكس");
+        if (op.created_at && typeof this.accountingService.assertPeriodOpen === "function") {
+          await this.accountingService.assertPeriodOpen(tx, String(op.created_at).slice(0, 10));
+        }
         const customerId = op.customer_id as string;
         const lines = await this.loadOperationLines(tx, op.operation_number, true);
         const reversalRef = `${op.operation_number}-R`;
@@ -929,6 +933,9 @@ export class MillingService {
 
       const op = await this.lockOperationRow(tx, operationNumber);
       this.assertOperationDirectlyEditable(op, "تعديل");
+      if (op.created_at && typeof this.accountingService.assertPeriodOpen === "function") {
+        await this.accountingService.assertPeriodOpen(tx, String(op.created_at).slice(0, 10));
+      }
       const currentRevision = Number(op.revision_count ?? 1);
       if (input.expectedRevision && input.expectedRevision !== currentRevision) {
         throw new BusinessRuleError(
@@ -2250,7 +2257,7 @@ export class MillingService {
         );
       }
       const { rows: entries } = await tx.query(
-        `SELECT e.id::text AS id
+        `SELECT e.id::text AS id, e.entry_date::text AS entry_date
            FROM public.journal_entries e
           WHERE e.source_type = 'sales_invoice'
             AND e.source_id = $1::uuid
@@ -2262,10 +2269,11 @@ export class MillingService {
             )`,
         [row.sales_invoice_id],
       );
-      for (const e of entries as Array<{ id: string }>) {
+      for (const e of entries as Array<{ id: string; entry_date?: string | null }>) {
         await this.accountingService.reverseJournalEntryInner(tx, session, {
           entryId: e.id,
           reason: `عكس فاتورة أجور الطحنة ${op.operation_number}: ${reason}`,
+          ...(e.entry_date ? { reversalDate: String(e.entry_date).slice(0, 10) } : {}),
         });
         reversedEntryIds.push(e.id);
       }
