@@ -347,7 +347,7 @@ export function PersonalPartyFormDialog({
                   {isAr ? "رقم الهاتف" : "Phone Number"}
                 </label>
                 <div className="flex items-stretch gap-2" dir="ltr">
-                  <CountrySelector selected={country} onSelect={setCountry} disabled={saving} />
+                  <CountrySelector value={country} onChange={setCountry} disabled={saving} />
                   <div className="relative flex-1">
                     <Phone className="pointer-events-none absolute start-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input

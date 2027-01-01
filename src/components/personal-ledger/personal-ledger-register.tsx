@@ -146,8 +146,8 @@ export function PersonalLedgerRegister({
     () =>
       selectedId
         ? (allRows.find((item) => item.id === selectedId) ??
-            rows.find((item) => item.id === selectedId) ??
-            null)
+          rows.find((item) => item.id === selectedId) ??
+          null)
         : null,
     [allRows, rows, selectedId],
   );
@@ -794,24 +794,24 @@ export function PersonalLedgerRegister({
             className="cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <VoucherListRow
-            number={toSystemDigits(row.voucher_number)}
-            businessDate={row.voucher_date}
-            createdAt={row.created_at}
-            partyName={row.party_name}
-            partyHint={<span dir="auto">{partyHint(row)}</span>}
-            tone={row.status === "REVERSED" ? "neutral" : personalDirection(row)}
-            amount={`${row.status === "REVERSED" ? "" : personalDirection(row) === "in" ? "+" : "−"}${toSystemDigits(personalMoney(row.amount, row.currency_code))}`}
-            amountLabel={ar ? "المبلغ" : "Amount"}
-            meta={methodChip(row)}
-            numberAddon={
-              row.status === "REVERSED" ? (
-                <StatusBadge tone="danger" className="px-1.5 py-0 text-[10px]">
-                  {ar ? "معكوس" : "Reversed"}
-                </StatusBadge>
-              ) : null
-            }
-            actions={actions(row)}
-          />
+              number={toSystemDigits(row.voucher_number)}
+              businessDate={row.voucher_date}
+              createdAt={row.created_at}
+              partyName={row.party_name}
+              partyHint={<span dir="auto">{partyHint(row)}</span>}
+              tone={row.status === "REVERSED" ? "neutral" : personalDirection(row)}
+              amount={`${row.status === "REVERSED" ? "" : personalDirection(row) === "in" ? "+" : "−"}${toSystemDigits(personalMoney(row.amount, row.currency_code))}`}
+              amountLabel={ar ? "المبلغ" : "Amount"}
+              meta={methodChip(row)}
+              numberAddon={
+                row.status === "REVERSED" ? (
+                  <StatusBadge tone="danger" className="px-1.5 py-0 text-[10px]">
+                    {ar ? "معكوس" : "Reversed"}
+                  </StatusBadge>
+                ) : null
+              }
+              actions={actions(row)}
+            />
           </div>
         )}
       />
