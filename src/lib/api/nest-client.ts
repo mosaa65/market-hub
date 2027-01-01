@@ -3212,7 +3212,12 @@ export const nestApi = {
       request<{ ok: true; run: HrPayrollRun; payslips: HrPayslip[] }>(
         `hr/payroll/runs/${runId}/payslips`,
       ),
-    createPayrollRun: (dto: { period_id: string; notes?: string | null }) =>
+    createPayrollRun: (dto: {
+      period_id: string;
+      notes?: string | null;
+      /** H-6: عملة التشغيلة (اختياري) — فارغة = العملة الأساسية. */
+      currency_code?: string | null;
+    }) =>
       request<{ ok: true; id: string; runNumber: string; workingDays: number }>("hr/payroll/runs", {
         method: "POST",
         body: JSON.stringify(dto),

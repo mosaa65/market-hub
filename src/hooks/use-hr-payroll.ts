@@ -116,8 +116,11 @@ function useHrPayrollRunActions() {
   };
 
   const create = useMutation({
-    mutationFn: (dto: { period_id: string; notes?: string | null }) =>
-      nestApi.hr.createPayrollRun(dto),
+    mutationFn: (dto: {
+      period_id: string;
+      notes?: string | null;
+      currency_code?: string | null;
+    }) => nestApi.hr.createPayrollRun(dto),
     onSuccess: () => {
       invalidate();
       toast.success("تم إنشاء التشغيلة");
