@@ -54,6 +54,8 @@ export default defineConfig({
       "src/lib/analytics/__tests__/*.test.ts",
       "src/components/personal-ledger/__tests__/*.test.ts",
       "src/lib/table-theme/__tests__/*.test.ts",
+      "src/lib/notifications/__tests__/notification-model.test.ts",
+      "src/lib/notifications/__tests__/stock-signals.test.ts",
     ],
     exclude: ["node_modules", "dist", "backend/**"],
   },
