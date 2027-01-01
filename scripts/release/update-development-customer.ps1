@@ -1,4 +1,7 @@
 param(
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$')]
+    [string]$Version,
     [string]$BackupRoot = (Join-Path $env:USERPROFILE "MarketHubBackups")
 )
 
@@ -162,8 +165,11 @@ if ($worktree.Count -gt 0) {
 Write-Host "Updating from $upstream using fast-forward only..." -ForegroundColor Cyan
 Invoke-Git @("pull", "--ff-only") | ForEach-Object { Write-Host $_ }
 $releaseCommit = (Invoke-Git @("rev-parse", "HEAD") | Select-Object -First 1).Trim()
-$releaseTag = "local-$($releaseCommit.Substring(0, 12))"
+$releaseTag = $Version
 $previousRelease = Read-EnvValue $AppEnvPath "VORTEX_RELEASE" "local-production"
+if ($previousRelease -eq $releaseTag) {
+    throw "VORTEX_RELEASE is already $releaseTag. Choose a new SemVer version before updating."
+}
 $previousProcessRelease = $env:VORTEX_RELEASE
 $previousProcessAppEnv = $env:VORTEX_APP_ENV_FILE
 $migrationApplied = $false
@@ -179,18 +185,12 @@ try {
 
     $env:VORTEX_RELEASE = $releaseTag
     $env:VORTEX_APP_ENV_FILE = $AppEnvPath.Replace('\', '/')
-    Write-Host "Building backend image for $releaseTag..." -ForegroundColor Cyan
-    Invoke-DockerCompose @("build", "backend") | ForEach-Object { Write-Host $_ }
-    Write-Host "Building frontend image for $releaseTag..." -ForegroundColor Cyan
-    Invoke-DockerCompose @("build", "app") | ForEach-Object { Write-Host $_ }
-
     $workerRunning = @(@(Invoke-DockerCompose @("--profile", "backup", "ps", "--status", "running", "-q", "backup-worker")) |
         ForEach-Object { "$_" } |
         Where-Object { $_.Trim() })
-    if ($workerRunning.Count -gt 0) {
-        Write-Host "Backup worker is active; building its image too..." -ForegroundColor Cyan
-        Invoke-DockerCompose @("--profile", "backup", "build", "--pull=false", "backup-worker") | ForEach-Object { Write-Host $_ }
-    }
+    Write-Host "Building frontend, backend, and backup worker for $releaseTag without forcing base-image pulls..." -ForegroundColor Cyan
+    Invoke-DockerCompose @("--profile", "backup", "build", "--pull=false", "app", "backend", "backup-worker") |
+        ForEach-Object { Write-Host $_ }
 
     Write-Host "Checking pending database migrations..." -ForegroundColor Cyan
     $migrationPreview = Invoke-PowerShellScript $MigrationRunner @("-DryRun")
@@ -207,18 +207,40 @@ try {
         Write-Host "No migrations are pending." -ForegroundColor Green
     }
 
-    Write-Host "Starting backend and frontend and waiting for health checks..." -ForegroundColor Cyan
-    Invoke-DockerCompose @("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "backend", "app") |
+    $servicesToStart = @("backend", "app")
+    if ($workerRunning.Count -gt 0) {
+        $servicesToStart += "backup-worker"
+    }
+    Write-Host "Starting the updated services and waiting for health checks..." -ForegroundColor Cyan
+    Invoke-DockerCompose (@("--profile", "backup", "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait") + $servicesToStart) |
         ForEach-Object { Write-Host $_ }
 
-    if ($workerRunning.Count -gt 0) {
-        Invoke-DockerCompose @("--profile", "backup", "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "backup-worker") |
-            ForEach-Object { Write-Host $_ }
-    }
-
     Set-EnvValue $AppEnvPath "VORTEX_RELEASE" $releaseTag
-    Write-Host "Update complete. Commit: $releaseCommit; image tag: $releaseTag" -ForegroundColor Green
+    Write-Host "Update complete. Commit: $releaseCommit; SemVer: $releaseTag" -ForegroundColor Green
     Write-Host "The Supabase stack and its images were not changed."
+    if ($previousRelease -and $previousRelease -ne $releaseTag -and $previousRelease -ne "local-production") {
+        $previousImages = @(
+            "vortex-erp-frontend:$previousRelease",
+            "vortex-erp-backend:$previousRelease",
+            "vortex-erp-backup-worker:$previousRelease"
+        )
+        $previousPreference = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            foreach ($previousImage in $previousImages) {
+                $imageRemovalOutput = @(& docker image rm $previousImage 2>&1)
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "Removed $previousImage" -ForegroundColor DarkGray
+                }
+                else {
+                    Write-Warning "Kept $previousImage because Docker still references it or it is already absent."
+                }
+            }
+        }
+        finally {
+            $ErrorActionPreference = $previousPreference
+        }
+    }
 }
 catch {
     Write-Error $_ -ErrorAction Continue
@@ -226,7 +248,9 @@ catch {
         Write-Warning "No migration was applied. Attempting to restore application images tagged $previousRelease..."
         try {
             $env:VORTEX_RELEASE = $previousRelease
-            Invoke-DockerCompose @("up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "backend", "app") |
+            $rollbackServices = @("backend", "app")
+            if ($workerRunning.Count -gt 0) { $rollbackServices += "backup-worker" }
+            Invoke-DockerCompose (@("--profile", "backup", "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait") + $rollbackServices) |
                 ForEach-Object { Write-Host $_ }
             Write-Warning "Previous application images are healthy again."
         }

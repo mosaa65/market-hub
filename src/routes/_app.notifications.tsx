@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 import { Badge } from "@/components/ui/badge";
 import { money, num } from "@/lib/format";
 import {
@@ -299,10 +300,11 @@ function NotificationsPage() {
           )
           .order("opened_at", { ascending: false })
           .limit(30),
-        db
-          .from("cashboxes")
-          .select("id,name_ar,name_en,account_id,is_active")
-          .eq("is_active", true),
+        // E4: قراءة الأوعية من الخادم (عقد treasury/vessels) لا من Supabase مباشرةً.
+        nestApi.treasuryVessels
+          .listCashboxes({ includeInactive: false })
+          .then((r) => ({ data: (r.cashboxes ?? []) as any[], error: null }))
+          .catch(() => ({ data: [], error: null })),
         chartOfAccountsFn().catch(() => []),
         supabase
           .from("audit_logs")

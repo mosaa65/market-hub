@@ -84,6 +84,7 @@
 | `20270101000016` | سندات شخصية بلا تصنيف طبيعة الحركة (`relation_type` اختياري للقبض/الصرف، إلزامي للافتتاحي) ولقطة طريقة الدفع (`payment_method_id`/`payment_method_name`) دون ربط بصناديق المنشأة |
 | `20270101000017` | مفتاح اختياري `company_settings.invoice_currency_enabled`: تفعيل حقل «عملة الفاتورة» المستقل عن «عملة الدفع» في المبيعات والمشتريات (false = عملة المستند الأساسية كما هو الآن) |
 | `20270101000018` | M-2 (تكملة): إضافة FK `currency_code → currencies(code)` لجداول سطور المستندات (sales_invoice_items، purchase_invoice_items، sales_return_items، purchase_return_items) والأوعية (cashboxes، company_bank_accounts) بعد رفض القيم اليتيمة |
+| `20270101000019` | M-8: توسيع كل أعمدة المال `numeric(18,2)` إلى `numeric(18,3)` (بعد إسقاط وإعادة بناء العروض المعتمدة مثل 20261228000001) لدعم عملات بثلاث منازل (KWD/BHD/OMR) بلا قصّ؛ مع رفع `MONEY_STORAGE_SCALE` إلى 3 |
 
 
 تُزرع الحسابات والتصنيفات النظامية من `supabase/seeds/01_system/` بعد الترحيلات.

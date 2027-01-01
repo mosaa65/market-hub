@@ -3,7 +3,7 @@
 > هذا هو المرجع الحي لقواعد كتابة الترحيلات. خريطة الملفات النشطة في
 > `migrations/README.md`، وأوامر تطبيقها في
 > [دليل ترحيل قواعد البيانات](../deployment/database-migrations.md)، مع نقطة الدخول في
-> [فهرس التشغيل](../deployment/database-and-docker-commands.md). أما
+> [README وأوامر التشغيل](../README.md#operations). أما
 > `docs/archive/database/MIGRATIONS_REBUILD_PLAN.md` فيحفظ سياقًا تاريخيًا ولا يصف الحالة التشغيلية الحالية.
 
 ## 1. مبدأ البناء

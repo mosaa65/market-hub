@@ -1,15 +1,15 @@
 # إصدارات العملاء والتثبيت والتحديث
 
-ابنِ حزمة الإصدار من جذر المستودع في PowerShell. أوامر التثبيت والتحديث تُشغّل من جذر حزمة العميل. [العودة إلى فهرس التشغيل](database-and-docker-commands.md).
+ابنِ حزمة الإصدار من جذر المستودع في PowerShell. أوامر التثبيت والتحديث تُشغّل من جذر حزمة العميل. [العودة إلى README وأوامر التشغيل](../README.md#operations).
 
 ## إنشاء حزمة إصدار للعميل
 
-يجب أن يكون التغيير مدموجًا في الفرع المقصود ومثبتًا في commit، وأن يكون مجلد المصدر نظيفًا؛ سكربت التصدير يرفض التصدير من شجرة غير نظيفة. اختر وسمًا جديدًا بصيغة `YYYY.MM.DD.N` لكل محتوى صور جديد؛ لا تعِد استخدام وسم موجود.
+يجب أن يكون التغيير مدموجًا في الفرع المقصود ومثبتًا في commit، وأن يكون مجلد المصدر نظيفًا؛ سكربت التصدير يرفض التصدير من شجرة غير نظيفة. تستخدم حزم العملاء المستقرة SemVer بصيغة `MAJOR.MINOR.PATCH`. استخدم لاحقة مثل `-dev.1` في صور تجربة Docker المحلية، واحذفها عند تصدير الحزمة المستقرة. ارفع رقم الإصدار في كل محتوى صور جديد ولا تعِد استخدام وسم حزمة موجود. يقبل مدقق الحزم القديمة أيضًا حتى تظل قابلة للتثبيت والتحديث.
 
 ### حزمة تحديث للتطبيق والترحيلات
 
 ```powershell
-$releaseTag = '2026.12.24.1'
+$releaseTag = '1.0.1'
 .\scripts\release\export-customer-release.ps1 `
   -ReleaseTag $releaseTag `
   -OutputDirectory 'D:\VortexERP-Releases'
@@ -20,7 +20,7 @@ $releaseTag = '2026.12.24.1'
 ### حزمة تثبيت أول مرة
 
 ```powershell
-$releaseTag = '2026.12.24.2'
+$releaseTag = '1.1.0'
 .\scripts\release\export-customer-release.ps1 `
   -ReleaseTag $releaseTag `
   -OutputDirectory 'D:\VortexERP-Releases' `
@@ -49,7 +49,7 @@ $releaseTag = '2026.12.24.2'
 
 ```powershell
 .\deploy\update-customer-images.ps1 `
-  -ReleaseTag '2026.12.24.1' `
+  -ReleaseTag '1.0.1' `
   -ApplyMigrations
 ```
 

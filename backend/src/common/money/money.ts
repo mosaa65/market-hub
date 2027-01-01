@@ -4,15 +4,15 @@
  * - التقريب حسب منازل العملة (currencies.decimal_places) بدل round2 الثابت.
  * - قراءة العملة الأساسية للمنشأة بلا افتراض صامت لـ YER.
  *
- * ملاحظة دقة التخزين: أعمدة المبالغ في القاعدة (journal_lines.debit/credit،
- * original_debit/credit، المدفوعات...) من النوع numeric(18,2)، لذا لا نقرّب
- * إلى أكثر من منزلتين حتى لا تُقصّ القيم بصمت عند الحفظ فينكسر توازن القيد.
- * عملة بثلاث منازل (KWD/BHD/OMR) تحتاج توسيع الأعمدة أولاً (طلب عقد لموسى).
+ * ملاحظة دقة التخزين: رُفعت أعمدة المبالغ في القاعدة (journal_lines.debit/credit،
+ * original_debit/credit، المدفوعات...) إلى numeric(18,3) في الترحيل
+ * 20270101000019_money_precision_three_decimals — فصار MONEY_STORAGE_SCALE = 3
+ * يسمح لعملات ذات ثلاث منازل (KWD/BHD/OMR) بلا قصّ.
  */
 import { BusinessRuleError } from "../../core/errors/domain-error";
 
-/** أقصى منازل عشرية تحفظها أعمدة المبالغ الحالية numeric(18,2). */
-export const MONEY_STORAGE_SCALE = 2;
+/** أقصى منازل عشرية تحفظها أعمدة المبالغ الحالية numeric(18,3). */
+export const MONEY_STORAGE_SCALE = 3;
 
 /** المنازل الافتراضية حين لا يتوفر صف في كتالوج العملات (ISO 4217). */
 const ISO_DEFAULT_DECIMALS: Record<string, number> = {

@@ -95,7 +95,7 @@ Offline ERP الحالي هو طبقة أخرى داخل `src/lib/offline` (أُ
 - لا يمسح في خطة Offline.
 - ممنوع تشغيل `docker builder prune -a` أو `docker system prune -a`.
 - ممنوع تشغيل `docker compose down -v`.
-- راجع سياسة كاش Docker الحالية في [دليل التشغيل](../../../../deployment/database-and-docker-commands.md) قبل حذف أي طبقات أو كاش.
+- راجع سياسة كاش Docker الحالية في [دليل Docker المحلي](../../../../deployment/development-and-local-docker.md) قبل حذف أي طبقات أو كاش.
 
 ### 2. كاش الباك اند NestJS
 

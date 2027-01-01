@@ -1,6 +1,6 @@
 # سكربتات المشروع
 
-فهرس أوامر التشغيل هو [دليل النشر وقواعد البيانات](../deployment/database-and-docker-commands.md). انتقل مباشرة إلى [migrations](../deployment/database-migrations.md)، أو [النسخ والاستعادة](../deployment/backup-and-restore.md)، أو [إصدارات العملاء وتحديثهم](../deployment/customer-release-install-update.md) حسب المهمة.
+ابدأ من [README المشروع وأوامر التشغيل](../README.md#operations). انتقل إلى [ترحيل قواعد البيانات](../deployment/database-migrations.md)، أو [النسخ والاستعادة](../deployment/backup-and-restore.md)، أو [إصدارات العملاء وتحديثهم](../deployment/customer-release-install-update.md) حسب المهمة.
 
 ## نقاط الدخول الحالية
 
@@ -13,7 +13,7 @@
 | نشر الترحيلات عبر مساعد السحابة          | `npm run db:cloud:push`؛ يخضع لفحوص المشروع وسجل الترحيلات |
 | تأسيس Supabase المحلي لأول مرة           | `npm run db:selfhosted:bootstrap:local`                    |
 | تطبيق خط الأساس على قاعدة Docker فارغة   | `npm run db:selfhosted:push:local`                         |
-| تحديث جهاز عميل تطوير من Git وبناء Docker | `npm run update:customer:local`                             |
+| تحديث Docker المحلي ببناء الواجهة والباكند والعامل | `npm run update:local:docker -- -Version 1.0.1-dev.1` |
 
 القائمة الكاملة والأوامر الخاصة بالبذور والمالك والحماية موجودة في `package.json` وأدلة التشغيل المرتبطة أعلاه. `scripts/dev/dev-menu.bat` يوفر اختصارات للتطوير والنسخ الاحتياطي وفتح الدليل فقط؛ لا ينفذ كل عمليات قواعد البيانات.
 

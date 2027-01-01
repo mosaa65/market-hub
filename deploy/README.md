@@ -10,7 +10,7 @@
 | `supabase-stack/docker-compose.yml` | تعريف خدمات وصور Supabase المثبتة للمشروع. |
 | `supabase-stack/docker-compose.local-production.override.yaml` | تقييد منافذ Supabase المحلية وحفظ بيانات جهاز التطوير. |
 
-أوامر تثبيت العميل وتحديثه في [دليل إصدارات العملاء](../deployment/customer-release-install-update.md)، وصيانة الصور والبيانات في [دليل صيانة Docker](../deployment/docker-maintenance-and-diagnostics.md). بقية الإجراءات في [فهرس التشغيل](../deployment/database-and-docker-commands.md). ملفات `.env.example` قوالب فقط، ولا تحذف مجلدات البيانات أو Docker volumes ضمن صيانة الصور.
+ابدأ من [README المشروع وأوامر التشغيل](../README.md#operations). تثبيت العملاء وتحديثهم في [دليل إصدارات العملاء](../deployment/customer-release-install-update.md)، وصيانة الصور والبيانات في [دليل صيانة Docker](../deployment/docker-maintenance-and-diagnostics.md). ملفات `.env.example` قوالب فقط، ولا تحذف مجلدات البيانات أو Docker volumes ضمن صيانة الصور.
 
 ## النسخ الاحتياطي إلى قرص أو USB
 

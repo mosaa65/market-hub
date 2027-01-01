@@ -17,6 +17,7 @@ import { round2 } from "../engine";
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 import { documentPartyName, normalizeWalkInName } from "@/lib/parties/walk-in-names";
 import type { LedgerEntry, StatementEntity } from "../types";
 
@@ -946,11 +947,28 @@ export async function loadCashStatement(
     paymentMethodsRes,
   ] = await Promise.all([
     // تشمل الأوعية غير النشطة حتى تظهر أسماؤها الصحيحة للحركات التاريخية
-    (supabase as any).from("cashboxes").select("id,name_ar,code,is_active,is_default"),
+    // E4: قراءة الأوعية من الخادم (نفس عقد treasury/vessels) لا من Supabase مباشرةً.
+    nestApi.treasuryVessels.listCashboxes({ includeInactive: true }).then((r) => ({
+      data: (r.cashboxes ?? []) as unknown as Array<{
+        id: string;
+        name_ar: string;
+        code: string;
+        is_active: boolean;
+        is_default: boolean;
+      }>,
+    })),
     (supabase as any).from("accounts").select("id,code,name_ar,is_active"),
-    (supabase as any)
-      .from("company_bank_accounts")
-      .select("id,name_ar,name_en,kind,account_id,is_active,is_default"),
+    nestApi.treasuryVessels.listBankAccounts({ includeInactive: true }).then((r) => ({
+      data: (r.accounts ?? []) as unknown as Array<{
+        id: string;
+        name_ar: string;
+        name_en: string | null;
+        kind: string;
+        account_id: string;
+        is_active: boolean;
+        is_default: boolean;
+      }>,
+    })),
     applySingleVessel(
       (supabase as any)
         .from("customer_payments")

@@ -21,6 +21,10 @@ import {
   ReverseJournalEntryDto,
   SetPeriodStatusDto,
 } from "../dto/journal-entry.dto";
+import { MONEY_STORAGE_SCALE } from "../../../common/money";
+
+/** M-8: عدد المنازل العشرية لتخزين مبالغ القيود (= 3 بعد توسيع الأعمدة). */
+const MONEY_SCALE = MONEY_STORAGE_SCALE;
 
 @Injectable()
 export class AccountingService {
@@ -95,8 +99,9 @@ export class AccountingService {
 
     for (const l of input.lines) {
       const accountCode = l.account_code?.trim();
-      const d = roundN(Number(l.debit ?? 0), 2);
-      const c = roundN(Number(l.credit ?? 0), 2);
+      // M-8: دقة أعمدة المال صارت 3 منازل (numeric(18,3)) — نقرّب بها لا بـ2.
+      const d = roundN(Number(l.debit ?? 0), MONEY_SCALE);
+      const c = roundN(Number(l.credit ?? 0), MONEY_SCALE);
       if (!Number.isFinite(d) || !Number.isFinite(c) || d < 0 || c < 0) {
         throw new ValidationError("Debit and credit amounts must be non-negative finite numbers");
       }
@@ -119,12 +124,16 @@ export class AccountingService {
       }
 
       // المبلغ الأصلي: من السطر إن أرسله المستخدم، وإلا يُشتق من الأساسي/السعر.
-      const derivedOriginalDebit = lineRate === 1 ? d : roundN(d / lineRate, 2);
-      const derivedOriginalCredit = lineRate === 1 ? c : roundN(c / lineRate, 2);
+      const derivedOriginalDebit = lineRate === 1 ? d : roundN(d / lineRate, MONEY_SCALE);
+      const derivedOriginalCredit = lineRate === 1 ? c : roundN(c / lineRate, MONEY_SCALE);
       const originalDebit =
-        l.original_debit != null ? roundN(Number(l.original_debit), 2) : derivedOriginalDebit;
+        l.original_debit != null
+          ? roundN(Number(l.original_debit), MONEY_SCALE)
+          : derivedOriginalDebit;
       const originalCredit =
-        l.original_credit != null ? roundN(Number(l.original_credit), 2) : derivedOriginalCredit;
+        l.original_credit != null
+          ? roundN(Number(l.original_credit), MONEY_SCALE)
+          : derivedOriginalCredit;
       if (
         originalDebit < 0 ||
         originalCredit < 0 ||
@@ -152,8 +161,8 @@ export class AccountingService {
         );
       }
 
-      totalDebit = roundN(totalDebit + d, 2);
-      totalCredit = roundN(totalCredit + c, 2);
+      totalDebit = roundN(totalDebit + d, MONEY_SCALE);
+      totalCredit = roundN(totalCredit + c, MONEY_SCALE);
       cleanLines.push({
         account_code: l.account_code,
         debit: d,
@@ -609,7 +618,7 @@ export function checkLineCurrencyConsistency(l: {
       if (Math.abs(expected - base) > tolerance) {
         push(
           "original_amount_mismatch",
-          `الأصلي ${providedOriginal} × السعر ${l.lineRate} = ${roundN(expected, 2)} ≠ الأساسي ${base}`,
+          `الأصلي ${providedOriginal} × السعر ${l.lineRate} = ${roundN(expected, MONEY_SCALE)} ≠ الأساسي ${base}`,
         );
       }
     }

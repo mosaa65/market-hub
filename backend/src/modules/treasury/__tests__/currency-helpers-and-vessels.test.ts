@@ -31,9 +31,13 @@ test("Y8: requireExplicitCurrency rejects missing or malformed codes", () => {
 });
 
 test("Y6: rounding honours currency decimals (0 for JPY/YER catalogue, 2 for USD) and half-away-from-zero", async () => {
-  assert.equal(roundMoney(1.005), 1.01);
-  assert.equal(roundMoney(-1.005), -1.01);
+  // M-8: السعة التخزينية صارت 3 منازل بعد توسيع الأعمدة — لذا نمرّر المنازل صراحةً.
+  assert.equal(roundMoney(1.005, 2), 1.01);
+  assert.equal(roundMoney(-1.005, 2), -1.01);
   assert.equal(roundMoney(2.5, 0), 3);
+  // افتراضي (سعة التخزين 3 منازل) لا يقتصر عند 2.
+  assert.equal(roundMoney(1.005), 1.005);
+  assert.equal(roundMoney(10.5555, 3), 10.556);
   const prec = new CurrencyPrecision({
     query: async (_sql: string, params?: unknown[]) => ({
       rows:
@@ -41,11 +45,15 @@ test("Y6: rounding honours currency decimals (0 for JPY/YER catalogue, 2 for USD
           ? [{ decimal_places: 0 }]
           : params?.[0] === "USD"
             ? [{ decimal_places: 2 }]
-            : [],
+            : params?.[0] === "KWD"
+              ? [{ decimal_places: 3 }]
+              : [],
     }),
   });
   assert.equal(await prec.round(1234.56, "YER"), 1235);
   assert.equal(await prec.round(10.555, "USD"), 10.56);
+  // KWD بثلاث منازل — كانت تُقصّ إلى 2 قبل M-8.
+  assert.equal(await prec.round(10.5555, "KWD"), 10.556);
   // كتالوج غير معروف ⇒ منازل ISO (JPY = 0).
   assert.equal(await prec.round(99.6, "JPY"), 100);
 });

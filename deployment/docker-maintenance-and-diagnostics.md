@@ -1,6 +1,6 @@
 # صيانة Docker والتشخيص
 
-شغّل الأوامر من جذر المستودع في PowerShell. [العودة إلى فهرس التشغيل](database-and-docker-commands.md).
+شغّل الأوامر من جذر المستودع في PowerShell. [العودة إلى README وأوامر التشغيل](../README.md#operations).
 
 ## كاش Docker والبيانات الدائمة
 

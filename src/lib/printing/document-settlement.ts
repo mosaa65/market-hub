@@ -10,6 +10,7 @@
  * مستند الطباعة بتحويل صحيح.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import type { PrintPaymentLine, UnifiedDocumentData } from "@/lib/templates/types";
 
@@ -41,24 +42,32 @@ async function loadVesselNames(
   bankIds: string[],
   lang: "ar" | "en",
 ): Promise<Map<string, string>> {
-  const db = supabase as any;
   const names = new Map<string, string>();
+  // E4: أسماء الأوعية تُقرأ من الخادم (نفس عقد treasury/vessels) لا من Supabase مباشرةً.
+  // includeInactive = true لأن مستندات قديمة قد تشير إلى وعاء أصبح معطّلاً.
   const [boxes, banks] = await Promise.all([
-    cashboxIds.length
-      ? db.from("cashboxes").select("id,name_ar,name_en").in("id", cashboxIds)
-      : Promise.resolve({ data: [] }),
-    bankIds.length
-      ? db
-          .from("company_bank_accounts")
-          .select("id,name_ar,name_en,bank_name,account_number")
-          .in("id", bankIds)
-      : Promise.resolve({ data: [] }),
+    cashboxIds.length ? nestApi.treasuryVessels.listCashboxes({ includeInactive: true }) : null,
+    bankIds.length ? nestApi.treasuryVessels.listBankAccounts({ includeInactive: true }) : null,
   ]);
-  for (const box of (boxes?.data ?? []) as any[]) {
-    names.set(box.id, lang === "ar" ? box.name_ar : box.name_en || box.name_ar);
+  const cashboxSet = new Set(cashboxIds);
+  const bankSet = new Set(bankIds);
+  for (const box of (boxes?.cashboxes ?? []) as unknown as Array<{
+    id: string;
+    name_ar: string | null;
+    name_en: string | null;
+  }>) {
+    if (!cashboxSet.has(box.id)) continue;
+    names.set(box.id, lang === "ar" ? (box.name_ar ?? "") : box.name_en || box.name_ar || "");
   }
-  for (const bank of (banks?.data ?? []) as any[]) {
-    const label = lang === "ar" ? bank.name_ar : bank.name_en || bank.name_ar;
+  for (const bank of (banks?.accounts ?? []) as unknown as Array<{
+    id: string;
+    name_ar: string | null;
+    name_en: string | null;
+    bank_name: string | null;
+    account_number: string | null;
+  }>) {
+    if (!bankSet.has(bank.id)) continue;
+    const label = lang === "ar" ? (bank.name_ar ?? "") : bank.name_en || bank.name_ar || "";
     const bankName = bank.bank_name && bank.bank_name !== label ? ` (${bank.bank_name})` : "";
     const number = bank.account_number ? ` · ${bank.account_number}` : "";
     names.set(bank.id, `${label || bank.bank_name || ""}${bankName}${number}`.trim());

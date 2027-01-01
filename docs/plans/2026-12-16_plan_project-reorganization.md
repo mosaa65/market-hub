@@ -3,7 +3,7 @@
 > **نوع المستند:** خطة هندسية · **التاريخ:** 2026-12-16
 > **النطاق:** هيكلة المجلدات، التوثيق، السكربتات، الأرشيف، الملفات المؤقتة والسجلات.
 > **القيد الحاكم:** لا تغيير في المنطق البرمجي أو سلوك النظام؛ التعديلات على الكود محصورة في تحديث المسارات والمراجع.
-> **حالة توثيق النشر:** خطة تاريخية. فهرس تعليمات Docker وقواعد البيانات والحزم والتثبيت والتحديث الحالية في [`deployment/database-and-docker-commands.md`](../../deployment/database-and-docker-commands.md)، وتفاصيلها موزعة على الأدلة المرتبطة به.
+> **حالة توثيق النشر:** خطة تاريخية. جُمعت نقطة الدخول الحالية في [`README.md`](../../README.md#operations)، وتفاصيل Docker وقواعد البيانات والحزم في أدلة `deployment/` المتخصصة.
 
 ---
 
@@ -250,7 +250,7 @@ docs/
 │   └── company-production-schema-reference.md
 ├── deployment/
 │   ├── README.md
-│   ├── database-and-docker-commands.md
+│   ├── focused Docker and database guides (current entry point: root README)
 │   ├── local-production-docker-runbook.md
 │   ├── backup-worker.md
 │   ├── docker-cache-policy.md
