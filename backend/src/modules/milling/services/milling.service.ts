@@ -1888,7 +1888,7 @@ export class MillingService {
           AND NOT EXISTS (
             SELECT 1 FROM public.journal_entries r
              WHERE r.reverses_id = e.id::uuid
-               OR (r.source_type = 'journal_entry' AND r.source_id = e.id::text)
+               OR (r.source_type = 'journal_entry' AND r.source_id = e.id::uuid)
           )`,
       [invoiceId],
     );

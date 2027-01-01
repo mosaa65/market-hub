@@ -18,6 +18,7 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { resolveAtomicVesselPair } from "./adapters/invoice-cash-reconciliation";
 import type { LedgerEntry, StatementEntityType } from "./types";
 
 /** حالة سداد المستند */
@@ -53,6 +54,14 @@ export interface StatementRowDetails {
   ageDays: number | null;
   /** العملة الأصلية وسعر الصرف */
   currency: string | null;
+  /** الفاتورة المرتبطة (للمرتجعات وسندات القبض والصرف المرتبطة بفاتورة) */
+  linkedInvoiceId?: string | null;
+  linkedInvoiceNumber?: string | null;
+  linkedInvoiceType?: "sales" | "purchase" | null;
+  /** حالة المستند الخام من قاعدة البيانات */
+  documentStatus?: string | null;
+  /** طريقة الدفع الخام من رأس المستند إن لم تكن مرفقة بالحركة */
+  paymentMethod?: string | null;
 }
 
 export interface StatementDetailsResult {
@@ -155,6 +164,11 @@ function emptyDetails(): StatementRowDetails {
     dueDate: null,
     ageDays: null,
     currency: null,
+    linkedInvoiceId: null,
+    linkedInvoiceNumber: null,
+    linkedInvoiceType: null,
+    documentStatus: null,
+    paymentMethod: null,
   };
 }
 
@@ -246,6 +260,8 @@ export async function loadStatementRowDetails(
     treasuryVouchers,
     treasuryTransfers,
     expensePayments,
+    legacyExpenses,
+    ownerDrawings,
   ] = await Promise.all([
     fetchByIds("sales_returns", "id", uniq(ids.sales_return ?? []), "*", warnings),
     fetchByIds("purchase_returns", "id", uniq(ids.purchase_return ?? []), "*", warnings),
@@ -254,13 +270,9 @@ export async function loadStatementRowDetails(
     fetchByIds("supplier_refunds", "id", uniq(ids.supplier_refund ?? []), "*", warnings),
     fetchByIds("treasury_vouchers", "id", uniq(ids.treasury_voucher ?? []), "*", warnings),
     fetchByIds("treasury_transfers", "id", uniq(ids.treasury_transfer ?? []), "*", warnings),
-    fetchByIds(
-      "expense_payments",
-      "id",
-      uniq([...(ids.expense_payment ?? []), ...(ids.expense ?? [])]),
-      "*",
-      warnings,
-    ),
+    fetchByIds("expense_payments", "id", uniq(ids.expense_payment ?? []), "*", warnings),
+    fetchByIds("expenses", "id", uniq(ids.expense ?? []), "*", warnings),
+    fetchByIds("owner_drawings", "id", uniq(ids.owner_drawing ?? []), "*", warnings),
   ]);
 
   // الفواتير المرتبطة بالسندات والمرتجعات تُجلب أيضاً لعرض رقمها
@@ -324,6 +336,8 @@ export async function loadStatementRowDetails(
     ...treasuryVouchers,
     ...treasuryTransfers,
     ...expensePayments,
+    ...legacyExpenses,
+    ...ownerDrawings,
   ];
 
   // 2) القواميس: المخازن، الصناديق، الحسابات البنكية/المحافظ، المستخدمون
@@ -386,7 +400,8 @@ export async function loadStatementRowDetails(
     treasury_voucher: byId(treasuryVouchers),
     treasury_transfer: byId(treasuryTransfers),
     expense_payment: byId(expensePayments),
-    expense: byId(expensePayments),
+    expense: byId(legacyExpenses),
+    owner_drawing: byId(ownerDrawings),
   };
   const salesItemsAgg = aggregateItems(salesItems, "invoice_id", lang);
   const purchaseItemsAgg = aggregateItems(purchaseItems, "invoice_id", lang);
@@ -489,8 +504,8 @@ export async function loadStatementRowDetails(
       }
     }
 
-    const cashboxId = entry.cashboxId ?? str(header?.cashbox_id);
-    const bankId = entry.bankAccountId ?? entry.walletId ?? str(header?.bank_account_id);
+    // إسناد ذرّي للوعاء: لا نخلط أبداً بنك سطر التقسيم بصندوق رأس الفاتورة
+    const { cashboxId, bankAccountId: bankId } = resolveAtomicVesselPair(entry, header);
     d.treasury = treasuryName(cashboxId, bankId);
     d.warehouse = nameOf(warehouseById.get(str(header?.warehouse_id) ?? ""));
     d.paymentReference =
@@ -504,6 +519,28 @@ export async function loadStatementRowDetails(
     d.createdBy = str(profileById.get(str(header?.created_by) ?? "")?.full_name);
     d.counterparty =
       d.counterparty ?? (entityType === "cash" ? str(entry.meta?.counterparty) : null);
+    d.documentStatus = str(header?.status) ?? str(entry.status) ?? str(entry.meta?.status);
+    d.paymentMethod =
+      str(entry.meta?.paymentMethod) ??
+      str(header?.payment_method) ??
+      str(header?.refund_method);
+    if (key && header && !INVOICE_TYPES[key.type]) {
+      if (key.type === "sales_return" || key.type === "customer_payment") {
+        const lid = str(header.invoice_id) ?? str(header.sales_invoice_id);
+        if (lid) {
+          d.linkedInvoiceId = lid;
+          d.linkedInvoiceType = "sales";
+          d.linkedInvoiceNumber = str(salesById.get(lid)?.invoice_number);
+        }
+      } else if (key.type === "purchase_return" || key.type === "supplier_payment") {
+        const lid = str(header.invoice_id) ?? str(header.purchase_invoice_id);
+        if (lid) {
+          d.linkedInvoiceId = lid;
+          d.linkedInvoiceType = "purchase";
+          d.linkedInvoiceNumber = str(purchasesById.get(lid)?.invoice_number);
+        }
+      }
+    }
     const currency = str(entry.currencyCode);
     const rate = Number(entry.exchangeRate ?? 0);
     d.currency = currency ? (rate && rate !== 1 ? `${currency} @ ${rate}` : currency) : null;

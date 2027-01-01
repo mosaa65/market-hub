@@ -61,6 +61,34 @@ export function assertSalePricesPositive(
   });
 }
 
+function ensureLineOriginalAmounts<
+  T extends {
+    debit?: number;
+    credit?: number;
+    currency_code?: string | null;
+    exchange_rate?: number | null;
+    original_debit?: number | null;
+    original_credit?: number | null;
+  },
+>(line: T, baseCode: string): T {
+  const ccy = (line.currency_code ?? baseCode).trim().toUpperCase();
+  const rawRate = Number(line.exchange_rate ?? 1);
+  if (ccy === baseCode) {
+    return { ...line, currency_code: baseCode, exchange_rate: 1 };
+  }
+  const out: T = { ...line, currency_code: ccy, exchange_rate: rawRate };
+  if (!(rawRate > 0) || Math.abs(rawRate - 1) <= 1e-9) {
+    return out;
+  }
+  if ((out.debit ?? 0) > 0 && out.original_debit == null) {
+    out.original_debit = round2(Number(out.debit) / rawRate);
+  }
+  if ((out.credit ?? 0) > 0 && out.original_credit == null) {
+    out.original_credit = round2(Number(out.credit) / rawRate);
+  }
+  return out;
+}
+
 @Injectable()
 export class SalesService {
   constructor(
@@ -376,8 +404,8 @@ export class SalesService {
         customerId: input.customerId ?? null,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -512,7 +540,11 @@ export class SalesService {
             amount: split.amount,
             currencyCode: split.currencyCode ?? null,
             exchangeRate: split.exchangeRate ?? 1,
-            originalAmount: split.originalAmount ?? split.amount,
+            originalAmount:
+              split.originalAmount ??
+              (split.exchangeRate && split.exchangeRate > 0 && split.exchangeRate !== 1
+                ? round2(split.amount / split.exchangeRate)
+                : split.amount),
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
@@ -562,15 +594,28 @@ export class SalesService {
             // عملة الفاتورة)، وإلا يُوسم بعملة الفاتورة في الخطوة التالية.
             currency_code: input.paymentCurrencyCode ?? undefined,
             exchange_rate: input.paymentExchangeRate ?? undefined,
-            original_debit: input.paymentOriginalAmount ?? undefined,
+            original_debit:
+              input.paymentOriginalAmount ??
+              (input.paymentExchangeRate && input.paymentExchangeRate > 0
+                ? round2(cashPaid / input.paymentExchangeRate)
+                : undefined),
             memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
           });
         }
       }
-      if (remainingBeforeCredit > 0) {
+      if (advanceApplied > 0) {
+        journalLines.push({
+          account_code: "2121",
+          debit: advanceApplied,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
+          memo: `استخدام رصيد دائن / دفعة مقدمة عميل — فاتورة ${invoiceNumber}`,
+        });
+      }
+      if (finalRemaining > 0) {
         journalLines.push({
           account_code: "1211",
-          debit: remainingBeforeCredit,
+          debit: finalRemaining,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
           memo: `ذمم عملاء — فاتورة ${invoiceNumber}`,
         });
       }
@@ -646,15 +691,18 @@ export class SalesService {
         const baseCode = effective.baseCurrencyCode;
         const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
         const taggedLines = journalLines.map((l) => {
-          if (l.currency_code != null) return l; // سطر دفع موسوم صراحةً — يُحترم كما هو
+          if (l.currency_code != null) return ensureLineOriginalAmounts(l, baseCode); // سطر دفع موسوم صراحةً — يُحترم كما هو
           if (cogsMarkers.test(l.memo ?? "")) {
             return { ...l, currency_code: baseCode, exchange_rate: 1 };
           }
-          return {
-            ...l,
-            currency_code: effective.currencyCode,
-            exchange_rate: effective.exchangeRate,
-          };
+          return ensureLineOriginalAmounts(
+            {
+              ...l,
+              currency_code: effective.currencyCode,
+              exchange_rate: effective.exchangeRate,
+            },
+            baseCode,
+          );
         });
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة بيع ${invoiceNumber}`,
@@ -1022,6 +1070,29 @@ export class SalesService {
         }
       }
 
+      const returnBaseCode =
+        typeof this.salesRepo.getBaseCurrency === "function"
+          ? await this.salesRepo.getBaseCurrency(tx)
+          : returnExchangeRate === 1 && returnCurrencyCode
+            ? returnCurrencyCode
+            : "YER";
+      const returnStockMarkers =
+        /^(مخزون مرتجع|عكس تكلفة المبيعات|تسوية تكلفة المبيعات لمرتجع|تسوية مخزون مرتجع)/;
+      const taggedReturnLines = journalLines.map((l) => {
+        if (l.currency_code != null) return ensureLineOriginalAmounts(l, returnBaseCode);
+        if (returnStockMarkers.test(l.memo ?? "")) {
+          return { ...l, currency_code: returnBaseCode, exchange_rate: 1 };
+        }
+        return ensureLineOriginalAmounts(
+          {
+            ...l,
+            currency_code: returnCurrencyCode ?? returnBaseCode,
+            exchange_rate: returnCurrencyCode ? returnExchangeRate : 1,
+          },
+          returnBaseCode,
+        );
+      });
+
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `مرتجع مبيعات ${returnNumber}`,
         entryDate: input.returnDate ?? null,
@@ -1030,7 +1101,7 @@ export class SalesService {
         isSystem: true,
         currencyCode: returnCurrencyCode,
         exchangeRate: returnExchangeRate,
-        lines: journalLines,
+        lines: taggedReturnLines,
       });
 
       // 3) الفاتورة: المتبقي ينخفض بالجزء المسوّى عليها فقط، والحالة `returned`
@@ -1508,8 +1579,8 @@ export class SalesService {
         customerId: input.customerId ?? null,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -1562,7 +1633,7 @@ export class SalesService {
           enteredQuantity: factor !== 1 ? line.quantity : null,
           baseQuantity: factor !== 1 ? baseQuantity : null,
           uomConversionFactor: factor !== 1 ? factor : null,
-          enteredUnitPrice: factor !== 1 ? (line.originalUnitPrice ?? line.unitPrice) : null,
+          enteredUnitPrice: factor !== 1 ? line.unitPrice : null,
           uomQuantityIncrement: factor !== 1 ? increment : null,
           lineType,
           stockEffect,
@@ -1633,7 +1704,11 @@ export class SalesService {
             amount: split.amount,
             currencyCode: split.currencyCode ?? null,
             exchangeRate: split.exchangeRate ?? 1,
-            originalAmount: split.originalAmount ?? split.amount,
+            originalAmount:
+              split.originalAmount ??
+              (split.exchangeRate && split.exchangeRate > 0 && split.exchangeRate !== 1
+                ? round2(split.amount / split.exchangeRate)
+                : split.amount),
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
@@ -1680,10 +1755,19 @@ export class SalesService {
           });
         }
       }
-      if (remainingBeforeCredit > 0) {
+      if (advanceApplied > 0) {
+        journalLines.push({
+          account_code: "2121",
+          debit: advanceApplied,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
+          memo: `استخدام رصيد دائن / دفعة مقدمة عميل — فاتورة معدّلة ${header.invoice_number} (v${nextRevision})`,
+        });
+      }
+      if (finalRemaining > 0) {
         journalLines.push({
           account_code: "1211",
-          debit: remainingBeforeCredit,
+          debit: finalRemaining,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
           memo: `ذمم عملاء — فاتورة معدّلة ${header.invoice_number} (v${nextRevision})`,
         });
       }
@@ -1749,15 +1833,18 @@ export class SalesService {
         }
         const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
         const taggedLines = journalLines.map((l) => {
-          if (l.currency_code != null) return l;
+          if (l.currency_code != null) return ensureLineOriginalAmounts(l, baseCode);
           if (cogsMarkers.test(l.memo ?? "")) {
             return { ...l, currency_code: baseCode, exchange_rate: 1 };
           }
-          return {
-            ...l,
-            currency_code: header.currency_code ?? baseCode,
-            exchange_rate: fxRate,
-          };
+          return ensureLineOriginalAmounts(
+            {
+              ...l,
+              currency_code: header.currency_code ?? baseCode,
+              exchange_rate: fxRate,
+            },
+            baseCode,
+          );
         });
         const je = await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة بيع معدّلة ${header.invoice_number} (v${nextRevision})`,

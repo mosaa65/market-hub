@@ -907,6 +907,7 @@ export class SalesRepository {
               original_amount::text AS original_amount
          FROM public.customer_payment_splits
         WHERE invoice_id = $1::uuid
+          AND payment_id IS NULL
         ORDER BY id ASC`,
       [invoiceId],
     );
@@ -1140,9 +1141,10 @@ export class SalesRepository {
   }
 
   async deleteSalesPaymentSplits(tx: PoolClient, invoiceId: string): Promise<void> {
-    await tx.query("DELETE FROM public.customer_payment_splits WHERE invoice_id = $1::uuid", [
-      invoiceId,
-    ]);
+    await tx.query(
+      "DELETE FROM public.customer_payment_splits WHERE invoice_id = $1::uuid AND payment_id IS NULL",
+      [invoiceId],
+    );
   }
 
   async updateSalesInvoiceHeader(

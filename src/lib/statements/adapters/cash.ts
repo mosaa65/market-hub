@@ -27,6 +27,13 @@ import {
   type CashSourceSpec,
 } from "./cash-source-health";
 import {
+  pickUnambiguousVessel,
+  resolveNonCashReturnSettlement,
+  resolveOriginalAmountForEntry,
+  resolveOriginalInvoiceCashPaid,
+  resolveTransferCashLegs,
+} from "./invoice-cash-reconciliation";
+import {
   missingSplitParentIds,
   parentsWithoutScopedSplits,
   queryByIdChunks,
@@ -132,12 +139,14 @@ interface PurchasePaidRow {
   total: number | null;
   paid: number | null;
   payment_method: string | null;
+  status?: string | null;
   created_at: string;
   cashbox_id?: string | null;
   bank_account_id?: string | null;
   payment_method_id?: string | null;
   currency_code?: string | null;
   exchange_rate?: number | string | null;
+  base_currency_code?: string | null;
   original_amount?: number | string | null;
   walk_in_name?: string | null;
   suppliers?: { name: string } | null;
@@ -193,6 +202,9 @@ interface ExpensePaymentRow {
   cashbox_id?: string | null;
   bank_account_id?: string | null;
   payment_method_id?: string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
   expense_entries: {
     reference: string;
     status: string;
@@ -202,6 +214,7 @@ interface ExpensePaymentRow {
 
 interface ReturnCashRow {
   id: string;
+  invoice_id?: string | null;
   return_number: string | null;
   total: number | null;
   refund_method: string | null;
@@ -212,6 +225,10 @@ interface ReturnCashRow {
   payment_method_id?: string | null;
   payment_reference?: string | null;
   cash_refund_amount?: number | null;
+  party_settled_amount?: number | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  base_currency_code?: string | null;
   customers?: { name: string } | null;
   suppliers?: { name: string } | null;
 }
@@ -260,6 +277,14 @@ function salesReturnToCashEntry(row: ReturnCashRow, lang: "ar" | "en" = "ar"): L
     sourceKind: "derived",
     cashboxId: row.cashbox_id ?? null,
     bankAccountId: row.bank_account_id ?? null,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: resolveOriginalAmountForEntry({
+      baseAmount: amount,
+      exchangeRate: row.exchange_rate,
+      currencyCode: row.currency_code,
+      baseCurrencyCode: row.base_currency_code,
+    }),
     meta: {
       entitySource: "sales_returns",
       paymentMethod: row.refund_method,
@@ -299,6 +324,14 @@ function purchaseReturnToCashEntry(
     sourceKind: "derived",
     cashboxId: row.cashbox_id ?? null,
     bankAccountId: row.bank_account_id ?? null,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: resolveOriginalAmountForEntry({
+      baseAmount: amount,
+      exchangeRate: row.exchange_rate,
+      currencyCode: row.currency_code,
+      baseCurrencyCode: row.base_currency_code,
+    }),
     meta: {
       entitySource: "purchase_returns",
       paymentMethod: row.refund_method,
@@ -384,9 +417,17 @@ function supplierPaymentToCashEntry(
     description: lang === "ar" ? `سداد للمورد ${who}` : `Payment to ${who}`,
     referenceId: row.id,
     referenceType: "purchase_invoice",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
     currencyCode: row.currency_code?.trim().toUpperCase() || null,
     exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
-    originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
+    originalAmount: resolveOriginalAmountForEntry({
+      baseAmount: paid,
+      originalAmount: row.original_amount,
+      exchangeRate: row.exchange_rate,
+      currencyCode: row.currency_code,
+      baseCurrencyCode: row.base_currency_code,
+    }),
     meta: {
       entitySource: "purchase_invoices.paid",
       paymentMethod: row.payment_method,
@@ -426,6 +467,17 @@ function customerInvoicePaymentToCashEntry(
     description: lang === "ar" ? `فاتورة بيع نقدية — ${who}` : `Cash sales invoice — ${who}`,
     referenceId: row.id,
     referenceType: "sales_invoice",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: resolveOriginalAmountForEntry({
+      baseAmount: paid,
+      originalAmount: row.original_amount,
+      exchangeRate: row.exchange_rate,
+      currencyCode: row.currency_code,
+      baseCurrencyCode: row.base_currency_code,
+    }),
     meta: {
       entitySource: "sales_invoices.paid",
       paymentMethod: row.payment_method,
@@ -462,6 +514,8 @@ function supplierVoucherToCashEntry(
       (lang === "ar" ? `سند صرف للمورد ${who} (${ref})` : `Payment voucher to ${who} (${ref})`),
     referenceId: row.id,
     referenceType: "supplier_payment",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
     currencyCode: row.currency_code?.trim().toUpperCase() || null,
     exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
     originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
@@ -503,7 +557,7 @@ function supplierRefundToCashEntry(
   const ref = row.voucher_number?.trim() || null;
   const settlementId = movementSettlementId(row);
   return {
-    id: `sr-cash:${row.id}`,
+    id: `sup-refund:${row.id}`,
     occurredAt: row.created_at || `${row.refund_date}T00:00:00Z`,
     kind: "payment",
     debit: amt,
@@ -516,6 +570,8 @@ function supplierRefundToCashEntry(
         : `Prepayment refund from ${who} (${ref})`),
     referenceId: row.id,
     referenceType: "supplier_refund",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
     meta: {
       entitySource: "supplier_refunds",
       paymentMethod: row.payment_method,
@@ -577,6 +633,8 @@ function treasuryVoucherToCashEntry(
     description: row.description || defaultDesc,
     referenceId: row.id,
     referenceType: "treasury_voucher",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
     currencyCode: row.currency_code?.trim().toUpperCase() || null,
     exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
     originalAmount: row.original_amount != null ? Number(row.original_amount) : null,
@@ -607,19 +665,30 @@ export interface TreasuryTransferRow {
   notes: string | null;
   status: string;
   created_at: string;
+  from_currency_code?: string | null;
+  to_currency_code?: string | null;
+  from_amount?: number | string | null;
+  to_amount?: number | string | null;
+  exchange_rate?: number | string | null;
+  fx_gain_loss_amount?: number | string | null;
+  fee_amount?: number | string | null;
+  fee_currency_code?: string | null;
+  fee_borne_by?: string | null;
 }
 
 /**
  * التحويل المالي حركتان: صادر من الوعاء المصدر ووارد إلى الوعاء الوجهة،
- * بنفس رقم السند (TRF) — فيظهر في كشف كل وعاء بأثره الصحيح.
+ * مع دعم تعدد العملات (fromBase = toBase - fxGainLoss) وعمولة التحويل إن تحملها
+ * المرسل أو المستلم — بنفس رقم السند (TRF).
  */
 function treasuryTransferToCashEntries(
   row: TreasuryTransferRow,
   lang: "ar" | "en" = "ar",
   names: { from: string; to: string },
+  baseCurrencyCode?: string | null,
 ): LedgerEntry[] {
-  const amount = Number(row.amount ?? 0);
-  if (!(amount > 0)) return [];
+  const metrics = resolveTransferCashLegs(row, baseCurrencyCode);
+  if (!(metrics.toBase > 0) && !(metrics.fromBase > 0)) return [];
   const occurredAt = row.created_at || `${row.transfer_date}T00:00:00Z`;
   const side = (direction: "out" | "in"): LedgerEntry => {
     const cashboxId = direction === "out" ? row.from_cashbox_id : row.to_cashbox_id;
@@ -629,12 +698,17 @@ function treasuryTransferToCashEntries(
       bank_account_id: bankAccountId,
     });
     const counterparty = direction === "out" ? names.to : names.from;
+    const baseAmt = direction === "out" ? metrics.fromBase : metrics.toBase;
+    const currencyCode = direction === "out" ? metrics.fromCurrency : metrics.toCurrency;
+    const originalAmount =
+      direction === "out" ? metrics.fromOriginalAmount : metrics.toOriginalAmount;
+    const exchangeRate = direction === "out" ? metrics.fromExchangeRate : metrics.toExchangeRate;
     return {
       id: `trf:${row.id}:${direction}`,
       occurredAt,
       kind: "transfer",
-      debit: direction === "in" ? amount : 0,
-      credit: direction === "out" ? amount : 0,
+      debit: direction === "in" ? baseAmt : 0,
+      credit: direction === "out" ? baseAmt : 0,
       reference: row.transfer_number,
       description:
         row.notes?.trim() ||
@@ -647,6 +721,11 @@ function treasuryTransferToCashEntries(
             : `Transfer from ${names.from}`),
       referenceId: row.id,
       referenceType: "treasury_transfer",
+      cashboxId: cashboxId ?? null,
+      bankAccountId: bankAccountId ?? null,
+      currencyCode,
+      exchangeRate,
+      originalAmount,
       meta: {
         entitySource: "treasury_transfers",
         documentDate: row.transfer_date,
@@ -654,11 +733,52 @@ function treasuryTransferToCashEntries(
         bankAccountId,
         settlementId,
         counterparty,
+        fxGainLoss: metrics.fxGainLoss,
         entityId: settlementId ?? CASH_ENTITY_ID,
       },
     };
   };
-  return [side("out"), side("in")];
+  const result: LedgerEntry[] = [side("out"), side("in")];
+  if (metrics.fee && metrics.fee.baseAmount > 0) {
+    const onSender = metrics.fee.bearer === "sender";
+    const feeCashboxId = onSender ? row.from_cashbox_id : row.to_cashbox_id;
+    const feeBankAccountId = onSender ? row.from_bank_account_id : row.to_bank_account_id;
+    const feeSettlementId = movementSettlementId({
+      cashbox_id: feeCashboxId,
+      bank_account_id: feeBankAccountId,
+    });
+    result.push({
+      id: `trf:${row.id}:fee`,
+      occurredAt,
+      kind: "expense",
+      debit: 0,
+      credit: metrics.fee.baseAmount,
+      reference: row.transfer_number,
+      description:
+        lang === "ar"
+          ? `عمولة تحويل ${row.transfer_number} (${onSender ? `على ${names.from}` : `على ${names.to}`})`
+          : `Transfer fee ${row.transfer_number} (${onSender ? `borne by ${names.from}` : `borne by ${names.to}`})`,
+      referenceId: row.id,
+      referenceType: "treasury_transfer",
+      cashboxId: feeCashboxId ?? null,
+      bankAccountId: feeBankAccountId ?? null,
+      currencyCode: metrics.fee.currencyCode,
+      exchangeRate: metrics.fee.exchangeRate,
+      originalAmount: metrics.fee.originalAmount,
+      meta: {
+        entitySource: "treasury_transfers",
+        documentDate: row.transfer_date,
+        cashboxId: feeCashboxId,
+        bankAccountId: feeBankAccountId,
+        settlementId: feeSettlementId,
+        counterparty: onSender ? names.from : names.to,
+        isTransferFee: true,
+        feeBearer: metrics.fee.bearer,
+        entityId: feeSettlementId ?? CASH_ENTITY_ID,
+      },
+    });
+  }
+  return result;
 }
 
 function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): LedgerEntry {
@@ -682,6 +802,8 @@ function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): LedgerEn
     description: row.note || cat,
     referenceId: row.id,
     referenceType: "expense",
+    cashboxId: raw.cashbox_id ?? null,
+    bankAccountId: raw.bank_account_id ?? null,
     meta: {
       entitySource: "expenses",
       paymentMethod: row.payment_method,
@@ -735,6 +857,16 @@ function expensePaymentToCashEntry(
     description: row.note || (reference ? `${label} ${reference}` : label),
     referenceId: row.id,
     referenceType: "expense_payment",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: resolveOriginalAmountForEntry({
+      baseAmount: amount,
+      originalAmount: row.original_amount,
+      exchangeRate: row.exchange_rate,
+      currencyCode: row.currency_code,
+    }),
     meta: {
       entitySource: "expense_payments",
       paymentMethod: row.payment_method,
@@ -762,6 +894,10 @@ export interface OwnerDrawingCashRow {
   status: string;
   created_at: string | null;
   overdraft_amount?: number | string | null;
+  currency_code?: string | null;
+  exchange_rate?: number | string | null;
+  original_amount?: number | string | null;
+  base_currency_code?: string | null;
 }
 
 /**
@@ -790,6 +926,17 @@ function ownerDrawingToCashEntry(
     referenceId: row.id,
     referenceType: "owner_drawing",
     sourceKind: "derived",
+    cashboxId: row.cashbox_id ?? null,
+    bankAccountId: row.bank_account_id ?? null,
+    currencyCode: row.currency_code?.trim().toUpperCase() || null,
+    exchangeRate: row.exchange_rate != null ? Number(row.exchange_rate) : null,
+    originalAmount: resolveOriginalAmountForEntry({
+      baseAmount: amount,
+      originalAmount: row.original_amount,
+      exchangeRate: row.exchange_rate,
+      currencyCode: row.currency_code,
+      baseCurrencyCode: row.base_currency_code,
+    }),
     meta: {
       entitySource: "owner_drawings",
       paymentMethod: row.payment_method_id,
@@ -811,7 +958,11 @@ function ownerDrawingToCashEntry(
  * العجز أولًا، فنكتب في بيانه كم غطّى من العجز وكم بقي، ليرى المالك أن الإيداع
  * اختُصم مما كان عليه. يُعيد العجز المتبقي لكل وعاء.
  */
-function annotateOverdraftCoverage(entries: LedgerEntry[], lang: "ar" | "en"): Map<string, number> {
+function annotateOverdraftCoverage(
+  entries: LedgerEntry[],
+  lang: "ar" | "en",
+  resolveVesselKind?: (settlementId: string) => "cashbox" | "bank" | "wallet",
+): Map<string, number> {
   const byVessel = new Map<string, LedgerEntry[]>();
   for (const entry of entries) {
     const settlementId = String(entry.meta?.settlementId ?? "");
@@ -826,6 +977,15 @@ function annotateOverdraftCoverage(entries: LedgerEntry[], lang: "ar" | "en"): M
   for (const [settlementId, list] of byVessel) {
     if (!list.some((e) => Number(e.meta?.overdraftAmount ?? 0) > 0)) continue;
     list.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id));
+    const vesselKind = resolveVesselKind ? resolveVesselKind(settlementId) : "cashbox";
+    const vesselNounAr =
+      vesselKind === "bank"
+        ? "الحساب البنكي"
+        : vesselKind === "wallet"
+          ? "المحفظة الإلكترونية"
+          : "الصندوق";
+    const vesselNounEn =
+      vesselKind === "bank" ? "bank account" : vesselKind === "wallet" ? "wallet" : "cashbox";
     let deficit = 0;
     for (const entry of list) {
       const overdraft = round2(Number(entry.meta?.overdraftAmount ?? 0));
@@ -834,8 +994,8 @@ function annotateOverdraftCoverage(entries: LedgerEntry[], lang: "ar" | "en"): M
         entry.description =
           `${entry.description ?? ""} — ` +
           (lang === "ar"
-            ? `سحب بالسالب: تجاوز الرصيد بمبلغ ${fmt(overdraft)} (العجز القائم ${fmt(deficit)})`
-            : `Overdrawn by ${fmt(overdraft)} (outstanding deficit ${fmt(deficit)})`);
+            ? `سحب مكشوف: تجاوز رصيد ${vesselNounAr} بمبلغ ${fmt(overdraft)} (المبلغ المكشوف ${fmt(deficit)})`
+            : `Overdraft on ${vesselNounEn} by ${fmt(overdraft)} (outstanding overdraft ${fmt(deficit)})`);
         entry.meta = { ...entry.meta, deficitAfter: deficit };
         continue;
       }
@@ -846,12 +1006,12 @@ function annotateOverdraftCoverage(entries: LedgerEntry[], lang: "ar" | "en"): M
       entry.description =
         `${entry.description ?? ""} — ` +
         (lang === "ar"
-          ? `خُصم منها ${fmt(covered)} لتغطية عجز السحب بالسالب` +
+          ? `خُصم منها ${fmt(covered)} لتغطية السحب المكشوف على ${vesselNounAr}` +
             (rest > 0 ? `، والباقي ${fmt(rest)} أُضيف للرصيد` : "") +
-            (deficit > 0 ? ` (المتبقي من العجز ${fmt(deficit)})` : " (سُدّد العجز بالكامل)")
-          : `${fmt(covered)} covered the overdraft deficit` +
+            (deficit > 0 ? ` (المتبقي لتغطية المكشوف ${fmt(deficit)})` : " (تمت تغطية المكشوف بالكامل)")
+          : `${fmt(covered)} covered the ${vesselNounEn} overdraft` +
             (rest > 0 ? `, ${fmt(rest)} added to the balance` : "") +
-            (deficit > 0 ? ` (deficit left ${fmt(deficit)})` : " (deficit fully covered)"));
+            (deficit > 0 ? ` (overdraft left ${fmt(deficit)})` : " (overdraft fully covered)"));
       entry.meta = { ...entry.meta, deficitCovered: covered, deficitAfter: deficit };
     }
     remaining.set(settlementId, deficit);
@@ -930,21 +1090,22 @@ export async function loadCashStatement(
     bankAccountsRes,
     paymentsRes,
     customerSplitsRes,
-    salesRes,
+    salesInitialRes,
     salesSplitsRes,
-    purchasesRes,
+    purchasesInitialRes,
     purchaseSplitsRes,
     expensesRes,
     expenseCategoriesRes,
-    expensePaymentsRes,
+    expensePaymentsInitialRes,
     supplierPaymentsRes,
     treasuryVouchersRes,
-    treasuryTransfersRes,
+    treasuryTransfersInitialRes,
     salesReturnsInitialRes,
     purchaseReturnsInitialRes,
     supplierRefundsRes,
     ownerDrawingsInitialRes,
     paymentMethodsRes,
+    companySettingsRes,
   ] = await Promise.all([
     // تشمل الأوعية غير النشطة حتى تظهر أسماؤها الصحيحة للحركات التاريخية
     // E4: قراءة الأوعية من الخادم (نفس عقد treasury/vessels) لا من Supabase مباشرةً.
@@ -992,7 +1153,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("sales_invoices")
         .select(
-          "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, customers(name)",
+          "id, invoice_number, customer_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, base_currency_code, walk_in_name, customers(name)",
         )
         .gt("paid", 0),
     )
@@ -1013,7 +1174,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("purchase_invoices")
         .select(
-          "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, suppliers(name)",
+          "id, invoice_number, supplier_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, base_currency_code, walk_in_name, suppliers(name)",
         )
         .gt("paid", 0),
     )
@@ -1039,7 +1200,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("expense_payments")
         .select(
-          "id, entry_id, amount, payment_method, payment_date, account_label, note, created_at, reversal_of, reversed_by, cashbox_id, bank_account_id, payment_method_id, expense_entries(reference,status,expense_date)",
+          "id, entry_id, amount, payment_method, payment_date, account_label, note, created_at, reversal_of, reversed_by, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, original_amount, expense_entries(reference,status,expense_date)",
         ),
     )
       .or(
@@ -1082,7 +1243,7 @@ export async function loadCashStatement(
       const q = (supabase as any)
         .from("treasury_transfers")
         .select(
-          "id, transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id, to_cashbox_id, to_bank_account_id, reference, notes, status, created_at",
+          "id, transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id, to_cashbox_id, to_bank_account_id, reference, notes, status, created_at, from_currency_code, to_currency_code, from_amount, to_amount, exchange_rate, fx_gain_loss_amount, fee_amount, fee_currency_code, fee_borne_by",
         )
         .eq("status", "POSTED");
       const transferFilter = isSingleTarget
@@ -1098,7 +1259,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("sales_returns")
         .select(
-          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, customers(name)",
+          "id, invoice_id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, party_settled_amount, currency_code, exchange_rate, base_currency_code, customers(name)",
         ),
     )
       .or(
@@ -1112,7 +1273,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("purchase_returns")
         .select(
-          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, suppliers(name)",
+          "id, invoice_id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, cash_refund_amount, party_settled_amount, currency_code, exchange_rate, base_currency_code, suppliers(name)",
         ),
     )
       .or(
@@ -1140,7 +1301,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("owner_drawings")
         .select(
-          "id, drawing_number, drawing_date, amount, description, owner_name, cashbox_id, bank_account_id, payment_method_id, status, created_at, overdraft_amount",
+          "id, drawing_number, drawing_date, amount, description, owner_name, cashbox_id, bank_account_id, payment_method_id, status, created_at, overdraft_amount, currency_code, exchange_rate, original_amount, base_currency_code",
         )
         .eq("status", "POSTED"),
     )
@@ -1153,18 +1314,98 @@ export async function loadCashStatement(
       .order("created_at", { ascending: true }),
     // نوع القناة لكل طريقة دفع (نقد/بنك/محفظة) لإسناد الحركات القديمة بلا وعاء إلى وعائها الحقيقي.
     (supabase as any).from("payment_methods").select("id, ledger_kind, legacy_id"),
+    (supabase as any).from("company_settings").select("currency").eq("id", 1).maybeSingle(),
   ]);
+
+  const isMissingCol = (err: unknown) =>
+    /column .* does not exist|schema cache/i.test(String((err as { message?: string })?.message ?? ""));
+
+  let salesRes = salesInitialRes;
+  let salesHasCurrencyCols = !salesRes.error;
+  if (salesRes.error && isMissingCol(salesRes.error)) {
+    salesHasCurrencyCols = false;
+    salesRes = await applySingleVessel(
+      (supabase as any)
+        .from("sales_invoices")
+        .select(
+          "id, invoice_number, customer_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, customers(name)",
+        )
+        .gt("paid", 0),
+    )
+      .or(
+        groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true });
+  }
+
+  let purchasesRes = purchasesInitialRes;
+  let purchasesHasCurrencyCols = !purchasesRes.error;
+  if (purchasesRes.error && isMissingCol(purchasesRes.error)) {
+    purchasesHasCurrencyCols = false;
+    purchasesRes = await applySingleVessel(
+      (supabase as any)
+        .from("purchase_invoices")
+        .select(
+          "id, invoice_number, supplier_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, suppliers(name)",
+        )
+        .gt("paid", 0),
+    )
+      .or(
+        groupAccountFilter ?? (isSingleTarget ? `${singleCol}.eq.${target.id}` : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true });
+  }
+
+  let expensePaymentsRes = expensePaymentsInitialRes;
+  if (expensePaymentsRes.error && isMissingCol(expensePaymentsRes.error)) {
+    expensePaymentsRes = await applySingleVessel(
+      (supabase as any)
+        .from("expense_payments")
+        .select(
+          "id, entry_id, amount, payment_method, payment_date, account_label, note, created_at, reversal_of, reversed_by, cashbox_id, bank_account_id, payment_method_id, expense_entries(reference,status,expense_date)",
+        ),
+    )
+      .or(
+        groupAccountFilter ??
+          (target.kind === "cashbox" || target.kind === "account"
+            ? `${singleCol}.eq.${target.id}`
+            : "id.not.is.null"),
+      )
+      .order("created_at", { ascending: true });
+  }
+
+  let treasuryTransfersRes = treasuryTransfersInitialRes;
+  if (treasuryTransfersRes.error && isMissingCol(treasuryTransfersRes.error)) {
+    const q = (supabase as any)
+      .from("treasury_transfers")
+      .select(
+        "id, transfer_number, transfer_date, amount, from_cashbox_id, from_bank_account_id, to_cashbox_id, to_bank_account_id, reference, notes, status, created_at",
+      )
+      .eq("status", "POSTED");
+    const transferFilter = isSingleTarget
+      ? singleTransferFilter
+      : target.kind === "group" && target.id === "cash"
+        ? "from_cashbox_id.not.is.null,to_cashbox_id.not.is.null"
+        : target.kind === "group"
+          ? "from_bank_account_id.not.is.null,to_bank_account_id.not.is.null"
+          : null;
+    treasuryTransfersRes = await (transferFilter ? q.or(transferFilter) : q).order("created_at", {
+      ascending: true,
+    });
+  }
 
   let salesReturnsRes = salesReturnsInitialRes;
   if (
     salesReturnsRes.error &&
-    /cash_refund_amount|column .* does not exist/i.test(String(salesReturnsRes.error.message ?? ""))
+    /cash_refund_amount|party_settled_amount|column .* does not exist/i.test(
+      String(salesReturnsRes.error.message ?? ""),
+    )
   ) {
     salesReturnsRes = await applySingleVessel(
       (supabase as any)
         .from("sales_returns")
         .select(
-          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, customers(name)",
+          "id, invoice_id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, customers(name)",
         ),
     ).order("created_at", { ascending: true });
   }
@@ -1172,7 +1413,7 @@ export async function loadCashStatement(
   let purchaseReturnsRes = purchaseReturnsInitialRes;
   if (
     purchaseReturnsRes.error &&
-    /cash_refund_amount|column .* does not exist/i.test(
+    /cash_refund_amount|party_settled_amount|column .* does not exist/i.test(
       String(purchaseReturnsRes.error.message ?? ""),
     )
   ) {
@@ -1180,7 +1421,7 @@ export async function loadCashStatement(
       (supabase as any)
         .from("purchase_returns")
         .select(
-          "id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, suppliers(name)",
+          "id, invoice_id, return_number, total, refund_method, note, created_at, cashbox_id, bank_account_id, payment_method_id, payment_reference, suppliers(name)",
         ),
     ).order("created_at", { ascending: true });
   }
@@ -1311,10 +1552,7 @@ export async function loadCashStatement(
   }
   const pickDefault = <T extends { id: string; is_default?: boolean; is_active?: boolean }>(
     list: T[],
-  ): T | undefined =>
-    list.find((v) => v.is_default && v.is_active !== false) ??
-    list.find((v) => v.is_active !== false) ??
-    list[0];
+  ): T | undefined => pickUnambiguousVessel(list);
   const allCashboxes = (cashboxesRes.data ?? []) as Array<{
     id: string;
     is_default?: boolean;
@@ -1372,15 +1610,21 @@ export async function loadCashStatement(
   };
 
   const entries: LedgerEntry[] = [];
+  const isPostableInvoice = (row: { status?: string | null }) => {
+    const st = String(row.status ?? "")
+      .trim()
+      .toLowerCase();
+    return st !== "draft" && st !== "cancelled";
+  };
   const salesInvoices = salesRes.error
     ? []
-    : ((salesRes.data ?? []) as unknown as PurchasePaidRow[]);
+    : ((salesRes.data ?? []) as unknown as PurchasePaidRow[]).filter(isPostableInvoice);
   const collectionPayments = paymentsRes.error
     ? []
     : ((paymentsRes.data ?? []) as unknown as CustomerPaymentRow[]);
   const purchaseInvoices = purchasesRes.error
     ? []
-    : ((purchasesRes.data ?? []) as unknown as PurchasePaidRow[]);
+    : ((purchasesRes.data ?? []) as unknown as PurchasePaidRow[]).filter(isPostableInvoice);
 
   /*
    * مستندات مجلوبة لأن رأسها يحمل الوعاء لكن لها سطور تقسيم في أوعية أخرى فقط:
@@ -1401,12 +1645,14 @@ export async function loadCashStatement(
       purchaseSplitsRes.error ? [] : (purchaseSplitsRes.data ?? [])
     ) as Array<{ document_id: string | null }>;
 
-    const salesSelect =
-      "id, invoice_number, customer_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, customers(name)";
+    const salesSelect = salesHasCurrencyCols
+      ? "id, invoice_number, customer_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, base_currency_code, walk_in_name, customers(name)"
+      : "id, invoice_number, customer_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, customers(name)";
     const paymentsSelect =
       "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, receipt_number, currency_code, exchange_rate, original_amount, customers(name)";
-    const purchasesSelect =
-      "id, invoice_number, supplier_id, total, paid, payment_method, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, suppliers(name)";
+    const purchasesSelect = purchasesHasCurrencyCols
+      ? "id, invoice_number, supplier_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, currency_code, exchange_rate, base_currency_code, walk_in_name, suppliers(name)"
+      : "id, invoice_number, supplier_id, total, paid, payment_method, status, created_at, cashbox_id, bank_account_id, payment_method_id, walk_in_name, suppliers(name)";
 
     const [
       missingSales,
@@ -1494,9 +1740,9 @@ export async function loadCashStatement(
     failedSources.push(...completion.failures);
     warnings.push(...completion.warnings);
 
-    salesInvoices.push(...missingSales.data);
+    salesInvoices.push(...missingSales.data.filter(isPostableInvoice));
     collectionPayments.push(...missingPayments.data);
-    purchaseInvoices.push(...missingPurchases.data);
+    purchaseInvoices.push(...missingPurchases.data.filter(isPostableInvoice));
     for (const row of salesSplitOwners.data)
       if (row.invoice_id) salesSplitElsewhere.add(row.invoice_id);
     for (const row of paymentSplitOwners.data)
@@ -1548,14 +1794,171 @@ export async function loadCashStatement(
       .map((split) => split.payment_id)
       .filter((id): id is string => Boolean(id)),
   );
-  const customerPaymentsByInvoice = collectionPayments.reduce((totals, payment) => {
-    if (!payment.invoice_id || detailedPaymentIds.has(payment.id)) return totals;
-    totals.set(
-      payment.invoice_id,
-      (totals.get(payment.invoice_id) ?? 0) + Number(payment.amount ?? 0),
+  /*
+   * احتساب الخصومات اللاحقة على فواتير البيع والمشتريات غير المجزأة (دون فلترة بالوعاء!)
+   * حتى لا يُعاد إظهار نقد وهمي من مرتجع مسوّى على الحساب، ولا يُضاعَف سداد لاحق
+   * عبر وعاء آخر (سند مخصص أو مجزأ) داخل حصة هذا الوعاء من الفاتورة.
+   */
+  const salesIdsWithSplits = new Set(
+    salesPaymentSplits.map((s) => s.invoice_id).filter((id): id is string => Boolean(id)),
+  );
+  const nonSplitSaleIds = salesInvoices
+    .filter((inv) => !salesIdsWithSplits.has(inv.id) && !salesSplitElsewhere.has(inv.id))
+    .map((inv) => inv.id);
+  const purchaseIdsWithSplits = new Set(
+    purchasePaymentSplits.map((s) => s.document_id).filter((id): id is string => Boolean(id)),
+  );
+  const nonSplitPurchaseIds = purchaseInvoices
+    .filter((inv) => !purchaseIdsWithSplits.has(inv.id) && !purchasesSplitElsewhere.has(inv.id))
+    .map((inv) => inv.id);
+
+  const [
+    salesAllocationsRes,
+    salesDirectPaymentsRes,
+    salesInvoiceReturnsRes,
+    purchaseAllocationsRes,
+    purchaseInvoiceReturnsRes,
+  ] = await Promise.all([
+    queryByIdChunks<{ invoice_id: string | null; payment_id: string | null; amount: number | null }>(
+      nonSplitSaleIds,
+      (ids) =>
+        (supabase as any)
+          .from("customer_payment_allocations")
+          .select("invoice_id, payment_id, amount")
+          .in("invoice_id", ids),
+    ),
+    queryByIdChunks<{ id: string; invoice_id: string | null; amount: number | null }>(
+      nonSplitSaleIds,
+      (ids) =>
+        (supabase as any)
+          .from("customer_payments")
+          .select("id, invoice_id, amount")
+          .in("invoice_id", ids),
+    ),
+    queryByIdChunks<{
+      invoice_id: string | null;
+      party_settled_amount?: number | null;
+      cash_refund_amount?: number | null;
+      total?: number | null;
+      refund_method?: string | null;
+    }>(nonSplitSaleIds, async (ids) => {
+      const r = await (supabase as any)
+        .from("sales_returns")
+        .select("invoice_id, party_settled_amount, cash_refund_amount, total, refund_method")
+        .in("invoice_id", ids);
+      if (r?.error && isMissingCol(r.error)) {
+        return (supabase as any)
+          .from("sales_returns")
+          .select("invoice_id, total, refund_method")
+          .in("invoice_id", ids);
+      }
+      return r;
+    }),
+    queryByIdChunks<{ invoice_id: string | null; payment_id: string | null; amount: number | null }>(
+      nonSplitPurchaseIds,
+      async (ids) => {
+        const r = await (supabase as any)
+          .from("supplier_payment_allocations")
+          .select("invoice_id, payment_id, amount")
+          .in("invoice_id", ids);
+        if (
+          r?.error &&
+          /supplier_payment_allocations|does not exist|schema cache/i.test(
+            String(r.error.message ?? ""),
+          )
+        ) {
+          return { data: [], error: null };
+        }
+        return r;
+      },
+    ),
+    queryByIdChunks<{
+      invoice_id: string | null;
+      party_settled_amount?: number | null;
+      cash_refund_amount?: number | null;
+      total?: number | null;
+      refund_method?: string | null;
+    }>(nonSplitPurchaseIds, async (ids) => {
+      const r = await (supabase as any)
+        .from("purchase_returns")
+        .select("invoice_id, party_settled_amount, cash_refund_amount, total, refund_method")
+        .in("invoice_id", ids);
+      if (r?.error && isMissingCol(r.error)) {
+        return (supabase as any)
+          .from("purchase_returns")
+          .select("invoice_id, total, refund_method")
+          .in("invoice_id", ids);
+      }
+      return r;
+    }),
+  ]);
+
+  const deductionHealth = summarizeCashSources(
+    [
+      { key: "customer_payment_allocations", result: salesAllocationsRes, core: false },
+      { key: "customer_payments(invoice)", result: salesDirectPaymentsRes, core: false },
+      { key: "sales_returns(deduction)", result: salesInvoiceReturnsRes, core: false },
+      { key: "supplier_payment_allocations", result: purchaseAllocationsRes, core: false },
+      { key: "purchase_returns(deduction)", result: purchaseInvoiceReturnsRes, core: false },
+    ],
+    lang,
+  );
+  failedSources.push(...deductionHealth.failures);
+  warnings.push(...deductionHealth.warnings);
+
+  const salesAllocByInvoice = new Map<string, number>();
+  const allocatedPaymentIdsBySale = new Map<string, Set<string>>();
+  for (const alloc of salesAllocationsRes.data) {
+    if (!alloc.invoice_id) continue;
+    salesAllocByInvoice.set(
+      alloc.invoice_id,
+      round2((salesAllocByInvoice.get(alloc.invoice_id) ?? 0) + Number(alloc.amount ?? 0)),
     );
-    return totals;
-  }, new Map<string, number>());
+    if (alloc.payment_id) {
+      const set = allocatedPaymentIdsBySale.get(alloc.invoice_id) ?? new Set<string>();
+      set.add(alloc.payment_id);
+      allocatedPaymentIdsBySale.set(alloc.invoice_id, set);
+    }
+  }
+  const salesDirectByInvoice = new Map<string, number>();
+  for (const payment of salesDirectPaymentsRes.data) {
+    if (!payment.invoice_id) continue;
+    // منع الخصم المزدوج: الدفعة الموجودة في جدول التخصيصات خُصمت بالفعل بمبلغ تخصيصها الدقيق.
+    if (allocatedPaymentIdsBySale.get(payment.invoice_id)?.has(payment.id)) continue;
+    salesDirectByInvoice.set(
+      payment.invoice_id,
+      round2((salesDirectByInvoice.get(payment.invoice_id) ?? 0) + Number(payment.amount ?? 0)),
+    );
+  }
+  const salesNonCashReturnsByInvoice = new Map<string, number>();
+  for (const ret of salesInvoiceReturnsRes.data) {
+    if (!ret.invoice_id) continue;
+    const settled = resolveNonCashReturnSettlement(ret);
+    if (settled <= 0) continue;
+    salesNonCashReturnsByInvoice.set(
+      ret.invoice_id,
+      round2((salesNonCashReturnsByInvoice.get(ret.invoice_id) ?? 0) + settled),
+    );
+  }
+
+  const purchaseAllocByInvoice = new Map<string, number>();
+  for (const alloc of purchaseAllocationsRes.data) {
+    if (!alloc.invoice_id) continue;
+    purchaseAllocByInvoice.set(
+      alloc.invoice_id,
+      round2((purchaseAllocByInvoice.get(alloc.invoice_id) ?? 0) + Number(alloc.amount ?? 0)),
+    );
+  }
+  const purchaseNonCashReturnsByInvoice = new Map<string, number>();
+  for (const ret of purchaseInvoiceReturnsRes.data) {
+    if (!ret.invoice_id) continue;
+    const settled = resolveNonCashReturnSettlement(ret);
+    if (settled <= 0) continue;
+    purchaseNonCashReturnsByInvoice.set(
+      ret.invoice_id,
+      round2((purchaseNonCashReturnsByInvoice.get(ret.invoice_id) ?? 0) + settled),
+    );
+  }
   const salesPaymentSplitsByInvoice = salesPaymentSplits.reduce((groups, split) => {
     const invoiceId = split.invoice_id;
     if (!invoiceId) return groups;
@@ -1587,7 +1990,12 @@ export async function loadCashStatement(
           payment_method_id: split.payment_method_id ?? null,
           currency_code: split.currency_code ?? row.currency_code ?? null,
           exchange_rate: split.exchange_rate ?? row.exchange_rate ?? null,
-          original_amount: split.original_amount ?? split.amount,
+          original_amount: resolveOriginalAmountForEntry({
+            baseAmount: Number(split.amount ?? 0),
+            originalAmount: split.original_amount,
+            exchangeRate: split.exchange_rate ?? row.exchange_rate,
+            currencyCode: split.currency_code ?? row.currency_code,
+          }),
         };
         const entry = customerPaymentToCashEntry(splitRow, lang);
         entry.id = `cp-split:${split.id}`;
@@ -1618,7 +2026,14 @@ export async function loadCashStatement(
           payment_method_id: split.payment_method_id ?? null,
           currency_code: split.currency_code ?? invoice.currency_code ?? null,
           exchange_rate: split.exchange_rate ?? invoice.exchange_rate ?? null,
-          original_amount: split.original_amount ?? split.amount,
+          base_currency_code: invoice.base_currency_code ?? null,
+          original_amount: resolveOriginalAmountForEntry({
+            baseAmount: Number(split.amount ?? 0),
+            originalAmount: split.original_amount,
+            exchangeRate: split.exchange_rate ?? invoice.exchange_rate,
+            currencyCode: split.currency_code ?? invoice.currency_code,
+            baseCurrencyCode: invoice.base_currency_code,
+          }),
         };
         const entry = customerInvoicePaymentToCashEntry(splitRow, lang);
         if (!entry) continue;
@@ -1636,10 +2051,11 @@ export async function loadCashStatement(
       continue;
     }
     if (salesSplitElsewhere.has(invoice.id)) continue;
-    const originalSalePaid = Math.max(
-      0,
-      Number(invoice.paid ?? 0) - (customerPaymentsByInvoice.get(invoice.id) ?? 0),
-    );
+    const originalSalePaid = resolveOriginalInvoiceCashPaid(invoice.paid, {
+      subsequentAllocatedPayments: salesAllocByInvoice.get(invoice.id) ?? 0,
+      subsequentDirectPayments: salesDirectByInvoice.get(invoice.id) ?? 0,
+      nonCashReturnSettlements: salesNonCashReturnsByInvoice.get(invoice.id) ?? 0,
+    });
     const entry = customerInvoicePaymentToCashEntry({ ...invoice, paid: originalSalePaid }, lang);
     if (entry) {
       entry.sourceKind = "derived";
@@ -1667,7 +2083,14 @@ export async function loadCashStatement(
           payment_method_id: split.payment_method_id ?? null,
           currency_code: split.currency_code ?? invoice.currency_code ?? null,
           exchange_rate: split.exchange_rate ?? invoice.exchange_rate ?? null,
-          original_amount: split.original_amount ?? split.amount,
+          base_currency_code: invoice.base_currency_code ?? null,
+          original_amount: resolveOriginalAmountForEntry({
+            baseAmount: Number(split.amount ?? 0),
+            originalAmount: split.original_amount,
+            exchangeRate: split.exchange_rate ?? invoice.exchange_rate,
+            currencyCode: split.currency_code ?? invoice.currency_code,
+            baseCurrencyCode: invoice.base_currency_code,
+          }),
         };
         const entry = supplierPaymentToCashEntry(splitRow, lang);
         if (!entry) continue;
@@ -1681,7 +2104,11 @@ export async function loadCashStatement(
       continue;
     }
     if (purchasesSplitElsewhere.has(invoice.id)) continue;
-    const entry = supplierPaymentToCashEntry(invoice, lang);
+    const originalPurchasePaid = resolveOriginalInvoiceCashPaid(invoice.paid, {
+      subsequentAllocatedPayments: purchaseAllocByInvoice.get(invoice.id) ?? 0,
+      nonCashReturnSettlements: purchaseNonCashReturnsByInvoice.get(invoice.id) ?? 0,
+    });
+    const entry = supplierPaymentToCashEntry({ ...invoice, paid: originalPurchasePaid }, lang);
     if (!entry) continue;
     entry.sourceKind = "derived";
     entries.push(entry);
@@ -1743,14 +2170,24 @@ export async function loadCashStatement(
         (lang === "ar" ? "حساب بنكي / محفظة" : "Bank / wallet")
       );
     };
+    const baseCurrencyCode =
+      String((companySettingsRes?.data as { currency?: string | null } | null)?.currency ?? "")
+        .trim()
+        .toUpperCase() || null;
     for (const row of (treasuryTransfersRes?.data ?? []) as unknown as TreasuryTransferRow[]) {
-      const sides = treasuryTransferToCashEntries(row, lang, {
-        from: vesselName(row.from_cashbox_id, row.from_bank_account_id),
-        to: vesselName(row.to_cashbox_id, row.to_bank_account_id),
-      });
+      const sides = treasuryTransferToCashEntries(
+        row,
+        lang,
+        {
+          from: vesselName(row.from_cashbox_id, row.from_bank_account_id),
+          to: vesselName(row.to_cashbox_id, row.to_bank_account_id),
+        },
+        baseCurrencyCode,
+      );
       for (const side of sides) {
-        // في التقرير المجمّع (all) تُعدّ التحويلات الداخلية معلوماتية كي لا تضخّم إجمالي الوارد/الصادر
-        side.sourceKind = target.kind === "all" ? "informational" : "derived";
+        // عمولة التحويل تدفق خارج حقيقي حتى في التقرير المجمّع؛ أما طرفا التحويل فمعلوماتيان في المجمّع.
+        const isFee = Boolean(side.meta?.isTransferFee);
+        side.sourceKind = target.kind === "all" && !isFee ? "informational" : "derived";
         entries.push(side);
       }
     }
@@ -1797,9 +2234,26 @@ export async function loadCashStatement(
     code: string;
   }>;
 
-  for (const entry of entries) assignRealVessel(entry);
+  const walletAccountIds = new Set(
+    bankAccountsList.filter((a) => a.kind === "WALLET").map((a) => a.id),
+  );
+  for (const entry of entries) {
+    assignRealVessel(entry);
+    if (entry.bankAccountId && walletAccountIds.has(entry.bankAccountId)) {
+      entry.walletId = entry.bankAccountId;
+    }
+  }
 
-  const overdraftDeficits = annotateOverdraftCoverage(entries, lang);
+  const resolveVesselKind = (settlementId: string): "cashbox" | "bank" | "wallet" => {
+    if (settlementId.startsWith(`${CASH_ACCOUNT_PREFIX}cashbox:`)) return "cashbox";
+    if (settlementId.startsWith(`${CASH_ACCOUNT_PREFIX}account:`)) {
+      const accountId = settlementId.slice(`${CASH_ACCOUNT_PREFIX}account:`.length);
+      return walletAccountIds.has(accountId) ? "wallet" : "bank";
+    }
+    return "cashbox";
+  };
+
+  const overdraftDeficits = annotateOverdraftCoverage(entries, lang, resolveVesselKind);
 
   const filteredEntries = entries.filter((entry) => {
     const settlementId = String(entry.meta?.settlementId ?? "");
@@ -1913,7 +2367,8 @@ export async function loadCashStatement(
         (row) =>
           row.referenceType === "expense" ||
           row.referenceType === "expense_payment" ||
-          (row.referenceType === "treasury_voucher" && row.credit > 0),
+          (row.referenceType === "treasury_voucher" && row.credit > 0) ||
+          (row.referenceType === "treasury_transfer" && Boolean(row.meta?.isTransferFee)),
       )
       .reduce((sum, row) => sum + row.credit, 0),
   );
@@ -1929,7 +2384,12 @@ export async function loadCashStatement(
   );
   const transfersOut = round2(
     filteredEntries
-      .filter((row) => row.referenceType === "treasury_transfer" && row.credit > 0)
+      .filter(
+        (row) =>
+          row.referenceType === "treasury_transfer" &&
+          row.credit > 0 &&
+          !row.meta?.isTransferFee,
+      )
       .reduce((sum, row) => sum + row.credit, 0),
   );
 
@@ -1952,6 +2412,22 @@ export async function loadCashStatement(
       address: null,
       creditLimit: null,
       cachedBalance: null,
+      treasuryKind:
+        target.kind === "all"
+          ? "all"
+          : target.kind === "unassigned"
+            ? "unassigned"
+            : target.kind === "cashbox"
+              ? "cashbox"
+              : target.kind === "group"
+                ? target.id === "cash"
+                  ? "cashbox"
+                  : target.id === "wallet"
+                    ? "wallet"
+                    : "bank"
+                : selectedKind === "WALLET"
+                  ? "wallet"
+                  : "bank",
     },
     entries: filteredEntries,
     cachedBalance: null,

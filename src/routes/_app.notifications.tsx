@@ -38,6 +38,9 @@ import {
   Archive,
   Wallet,
   FileWarning,
+  ArrowUpDown,
+  FileSpreadsheet,
+  Printer,
 } from "lucide-react";
 import { PeriodControl } from "@/components/ui/period-control";
 import {
@@ -90,6 +93,22 @@ import {
   buildSensitiveInvoiceAuditAlerts,
   buildStagnantProductAlerts,
 } from "@/lib/notifications/smart-alerts";
+import { AlertPreferencesSheet } from "@/components/notifications/alert-preferences-sheet";
+import { exportToCSV, exportToHTMLTable } from "@/lib/excel-export";
+import {
+  ALERT_SORT_KEYS,
+  type AlertSortKey,
+  buildAlertExportPayload,
+  formatLastCheckedLabel,
+  sortAlerts,
+} from "@/lib/notifications/alert-sort-export";
+import {
+  type AlertPreferences,
+  defaultPreferencesForRoles,
+  loadAlertPreferences,
+  matchesAlertPreferences,
+  saveAlertPreferences,
+} from "@/lib/notifications/alert-preferences";
 import {
   type AlertVisibilityView,
   type SnoozePreset,
@@ -178,6 +197,14 @@ interface AlertItem {
   creditLimitAmount?: number;
 }
 
+const SORT_LABELS: Record<AlertSortKey, [string, string]> = {
+  severity_desc: ["الأكثر خطورة", "Most critical"],
+  date_desc: ["الأحدث أولاً", "Newest first"],
+  date_asc: ["الأقدم أولاً", "Oldest first"],
+  amount_desc: ["الأعلى قيمة", "Highest value"],
+  title_asc: ["أبجدياً (أ - ي)", "Alphabetical"],
+};
+
 const SNOOZE_OPTIONS: Array<{ preset: SnoozePreset; ar: string; en: string }> = [
   { preset: "24h", ar: "24 ساعة", en: "24 hours" },
   { preset: "3d", ar: "3 أيام", en: "3 days" },
@@ -202,7 +229,7 @@ function formatSnoozeUntil(iso: string, isAr: boolean): string {
 function NotificationsPage() {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
   const { tab: initialTab } = Route.useSearch();
   const [activeTab, setActiveTab] = useState<NotificationsTab>(initialTab ?? "all");
   // الانتقال من تلميح الجرس أثناء فتح الصفحة يغيّر التبويب مباشرة.
@@ -213,6 +240,7 @@ function NotificationsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [period, setPeriod] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const [limitFilter, setLimitFilter] = useState<AlertLimitFilter>("all");
+  const [sortKey, setSortKey] = useState<AlertSortKey>("severity_desc");
   const [visibilityView, setVisibilityView] = useState<AlertVisibilityView>("active");
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -242,11 +270,56 @@ function NotificationsPage() {
 
   const backupHealth = useBackupHealth();
   const { settings: batchSettings } = useBatchSettings();
-  const batchWarningDays = batchSettings.warning_days || 30;
+  const defaultBatchDays = batchSettings.warning_days || 30;
+  const rolesKey = roles.join(",");
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>(() =>
+    typeof window !== "undefined"
+      ? loadAlertPreferences(window.localStorage, user?.id, roles, defaultBatchDays)
+      : defaultPreferencesForRoles(roles, defaultBatchDays),
+  );
+
+  // تحميل تفضيلات الإشعارات الخاصة بالمستخدم ودوره عند تغيّر الحساب أو الدور.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setAlertPrefs(loadAlertPreferences(window.localStorage, user?.id, roles, defaultBatchDays));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, rolesKey, defaultBatchDays]);
+
+  const handleUpdatePrefs = (next: AlertPreferences) => {
+    setAlertPrefs(next);
+    if (typeof window !== "undefined") {
+      saveAlertPreferences(window.localStorage, user?.id, next);
+    }
+  };
+
+  const handleResetPrefs = () => {
+    const next = defaultPreferencesForRoles(roles, defaultBatchDays);
+    handleUpdatePrefs(next);
+    toast.success(
+      isAr ? "تمت استعادة الإعدادات الافتراضية لدورك" : "Restored default settings for your role",
+    );
+  };
+
+  const batchWarningDays = alertPrefs.batchWarningDays;
+  const stagnantDays = alertPrefs.stagnantDays;
+  const cashLowThreshold = alertPrefs.cashLowThreshold;
 
   // Ultra-fast cached React Query with 60s stale time
-  const { data: queryAlerts = [], isLoading } = useQuery({
-    queryKey: ["vortex-system-notifications", lang, batchWarningDays],
+  const {
+    data: queryAlerts = [],
+    isLoading,
+    isFetching,
+    dataUpdatedAt,
+    refetch,
+  } = useQuery({
+    queryKey: [
+      "vortex-system-notifications",
+      lang,
+      batchWarningDays,
+      stagnantDays,
+      cashLowThreshold,
+    ],
     staleTime: 60_000,
     gcTime: 300_000,
     queryFn: async (): Promise<AlertItem[]> => {
@@ -407,6 +480,7 @@ function NotificationsPage() {
         items.push({
           id: `supp-${s.id}`,
           date: dayOf(s.updated_at ?? s.created_at),
+          balanceAmount: Number(s.balance),
           kind: "debt_s",
           title: s.name,
           sub: isAr ? "مستحقات للمورد واجبة السداد" : "Payable balance due to supplier",
@@ -449,7 +523,7 @@ function NotificationsPage() {
       items.push(
         ...buildStagnantProductAlerts(productsList, stock, latestMovementDay, {
           today: todayDay,
-          stagnantDays: 60,
+          stagnantDays,
           isAr,
           formatNum: num,
         }),
@@ -467,7 +541,7 @@ function NotificationsPage() {
           !cashboxesRes.error && cashboxesRes.data ? (cashboxesRes.data as any[]) : [],
           accountBalances,
           {
-            lowBalanceThreshold: 500,
+            lowBalanceThreshold: cashLowThreshold,
             isAr,
             formatMoney: money,
             today: todayDay,
@@ -495,15 +569,16 @@ function NotificationsPage() {
     return backupAlert ? [backupAlert, ...queryAlerts] : queryAlerts;
   }, [backupHealth, queryAlerts, isAr]);
 
-  // تطبيق الفترة والحدود والبحث أولًا لحساب عدّادات القراءة والتأجيل.
+  // تطبيق تفضيلات المستخدم/الدور والفترة والحدود والبحث أولًا لحساب عدّادات القراءة والتأجيل.
   const baseScopedAlerts = useMemo(() => {
     return alerts.filter(
       (alert) =>
+        matchesAlertPreferences(alert, alertPrefs) &&
         matchesAlertPeriod(alert, period) &&
         matchesAlertLimit(alert, limitFilter) &&
         matchesAlertSearch(alert, searchQuery),
     );
-  }, [alerts, period, limitFilter, searchQuery]);
+  }, [alerts, alertPrefs, period, limitFilter, searchQuery]);
 
   const stateCounts = useMemo(
     () =>
@@ -525,8 +600,9 @@ function NotificationsPage() {
   const counts = useMemo(() => computeAlertCounts(scopedAlerts), [scopedAlerts]);
 
   const filteredAlerts = useMemo(() => {
-    return scopedAlerts.filter((alert) => matchesAlertTab(alert, activeTab));
-  }, [scopedAlerts, activeTab]);
+    const tabFiltered = scopedAlerts.filter((alert) => matchesAlertTab(alert, activeTab));
+    return sortAlerts(tabFiltered, sortKey);
+  }, [scopedAlerts, activeTab, sortKey]);
 
   const unreadFilteredIds = useMemo(
     () => filteredAlerts.filter((a) => !isAlertRead(alertState, a.id)).map((a) => a.id),
@@ -613,6 +689,88 @@ function NotificationsPage() {
     toast.success(isAr ? "تم إلغاء تأجيل التنبيه" : "Alert unsnoozed");
   };
 
+  const getKindLabel = (kind: AlertKind): string => {
+    switch (kind) {
+      case "backup_due":
+        return isAr ? "النسخ الاحتياطي" : "Backups";
+      case "negative":
+        return isAr ? "رصيد سالب" : "Negative stock";
+      case "out":
+        return isAr ? "نفاد مخزون" : "Out of stock";
+      case "low":
+        return isAr ? "حد أمان" : "Low stock";
+      case "expiry":
+        return isAr ? "صلاحية دفعة" : "Batch expiry";
+      case "stagnant":
+        return isAr ? "صنف راكد" : "Stagnant";
+      case "cash_variance":
+        return isAr ? "فرق صندوق" : "Cash variance";
+      case "cash_low":
+        return isAr ? "رصيد صندوق" : "Cashbox balance";
+      case "invoice_audit":
+        return isAr ? "تدقيق فواتير" : "Invoice audit";
+      case "debt_c":
+        return isAr ? "ذمم عملاء" : "Customer Debt";
+      default:
+        return isAr ? "ذمم موردين" : "Supplier Payable";
+    }
+  };
+
+  const getSeverityLabel = (severity: AlertItem["severity"]): string =>
+    severity === "danger"
+      ? isAr
+        ? "حرج"
+        : "Critical"
+      : severity === "warn"
+        ? isAr
+          ? "تحذير"
+          : "Warning"
+        : isAr
+          ? "معلومة"
+          : "Info";
+
+  const handleRefresh = async () => {
+    await refetch();
+    toast.success(isAr ? "تم تحديث قائمة التنبيهات" : "Alerts refreshed");
+  };
+
+  const handleExport = (format: "csv" | "html") => {
+    if (filteredAlerts.length === 0) {
+      toast.warning(isAr ? "لا توجد تنبيهات لتصديرها" : "No alerts to export");
+      return;
+    }
+    const payload = buildAlertExportPayload(filteredAlerts, {
+      isAr,
+      getKindLabel,
+      getSeverityLabel,
+      getStatusLabel: (id) => {
+        if (getAlertSnoozeUntil(alertState, id, nowMs)) return isAr ? "مؤجّل" : "Snoozed";
+        return isAlertRead(alertState, id) ? (isAr ? "مقروء" : "Read") : isAr ? "جديد" : "Unread";
+      },
+    });
+    const stamp = dateKey(new Date());
+    const options = {
+      filename: `vortex-alerts-${stamp}`,
+      title: isAr ? "تقرير التنبيهات والإشعارات" : "Vortex Alerts Report",
+      sheetName: isAr ? "التنبيهات" : "Alerts",
+      columns: payload.columns,
+      rows: payload.rows,
+      rtl: isAr,
+    };
+    if (format === "csv") {
+      exportToCSV(options);
+    } else {
+      exportToHTMLTable(options);
+    }
+    toast.success(
+      isAr
+        ? `تم تصدير ${num(filteredAlerts.length)} تنبيه`
+        : `Exported ${num(filteredAlerts.length)} alert(s)`,
+    );
+  };
+
+  const lastCheckedLabel = formatLastCheckedLabel(dataUpdatedAt, isAr);
+
   const hasPeriodFilter = Boolean(period.from || period.to);
   const hasExtraFilters = Boolean(
     hasPeriodFilter || limitFilter !== "all" || searchQuery.trim() || visibilityView !== "active",
@@ -632,6 +790,63 @@ function NotificationsPage() {
           isAr
             ? "مركز التنبيهات الذكي لرصد المخزون والصلاحية والركود، الذمم والصناديق، تدقيق الفواتير، والنسخ الاحتياطي"
             : "Smart alert hub for stock, expiry, stagnant items, debts, cashboxes, invoice audits, and backups"
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {lastCheckedLabel && (
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-xl bg-surface-2/70 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
+                <Clock className="size-3" />
+                {toSystemDigits(lastCheckedLabel)}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={isFetching}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-surface-2 transition disabled:opacity-60"
+            >
+              <RefreshCw className={`size-3.5 text-primary ${isFetching ? "animate-spin" : ""}`} />
+              <span>{isAr ? "تحديث" : "Refresh"}</span>
+            </button>
+            {activeTab !== "due" && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-foreground shadow-xs hover:bg-surface-2 transition"
+                  >
+                    <Download className="size-3.5 text-primary" />
+                    <span>{isAr ? "تصدير" : "Export"}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[175px]">
+                  <DropdownMenuItem
+                    onSelect={() => handleExport("csv")}
+                    className="text-xs gap-2"
+                  >
+                    <FileSpreadsheet className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>{isAr ? "تصدير CSV (Excel)" : "Export CSV (Excel)"}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => handleExport("html")}
+                    className="text-xs gap-2"
+                  >
+                    <Printer className="size-3.5 text-sky-600 dark:text-sky-400" />
+                    <span>{isAr ? "جدول قابل للطباعة" : "Printable HTML table"}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            <AlertPreferencesSheet
+              open={prefsOpen}
+              onOpenChange={setPrefsOpen}
+              preferences={alertPrefs}
+              roles={roles}
+              isAr={isAr}
+              onChange={handleUpdatePrefs}
+              onResetDefaults={handleResetPrefs}
+            />
+          </div>
         }
       />
 
@@ -880,6 +1095,21 @@ function NotificationsPage() {
                 {LIMIT_FILTERS.map((key) => (
                   <SelectItem key={key} value={key} className="text-xs">
                     {isAr ? LIMIT_FILTER_LABELS[key][0] : LIMIT_FILTER_LABELS[key][1]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={sortKey} onValueChange={(v) => setSortKey(v as AlertSortKey)}>
+              <SelectTrigger className="h-9 w-auto min-w-[145px] rounded-xl text-xs font-semibold">
+                <div className="flex items-center gap-1.5">
+                  <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                  <SelectValue />
+                </div>
+              </SelectTrigger>
+              <SelectContent>
+                {ALERT_SORT_KEYS.map((key) => (
+                  <SelectItem key={key} value={key} className="text-xs">
+                    {isAr ? SORT_LABELS[key][0] : SORT_LABELS[key][1]}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1146,49 +1376,7 @@ function NotificationsPage() {
                                       : "bg-primary/15 text-primary"
                               }`}
                             >
-                              {isBackup
-                                ? isAr
-                                  ? "النسخ الاحتياطي"
-                                  : "Backups"
-                                : alert.kind === "negative"
-                                  ? isAr
-                                    ? "رصيد سالب"
-                                    : "Negative stock"
-                                  : alert.kind === "out"
-                                    ? isAr
-                                      ? "نفاد مخزون"
-                                      : "Out of stock"
-                                    : alert.kind === "low"
-                                      ? isAr
-                                        ? "حد أمان"
-                                        : "Low stock"
-                                      : alert.kind === "expiry"
-                                        ? isAr
-                                          ? "صلاحية دفعة"
-                                          : "Batch expiry"
-                                        : alert.kind === "stagnant"
-                                          ? isAr
-                                            ? "صنف راكد"
-                                            : "Stagnant"
-                                          : alert.kind === "cash_variance"
-                                            ? isAr
-                                              ? "فرق صندوق"
-                                              : "Cash variance"
-                                            : alert.kind === "cash_low"
-                                              ? isAr
-                                                ? "رصيد صندوق"
-                                                : "Cashbox balance"
-                                              : alert.kind === "invoice_audit"
-                                                ? isAr
-                                                  ? "تدقيق فواتير"
-                                                  : "Invoice audit"
-                                                : alert.kind === "debt_c"
-                                                  ? isAr
-                                                    ? "ذمم عملاء"
-                                                    : "Customer Debt"
-                                                  : isAr
-                                                    ? "ذمم موردين"
-                                                    : "Supplier Payable"}
+                              {getKindLabel(alert.kind)}
                             </span>
                           </div>
                           <p className="text-xs text-muted-foreground leading-relaxed">

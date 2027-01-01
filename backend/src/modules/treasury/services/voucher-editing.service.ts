@@ -240,6 +240,14 @@ export class VoucherEditingService {
     if (!row.allocation_tracking) {
       blockers.push("سند قديم بلا تتبع للتخصيصات: يمكن تعديل البيان والمرجع فقط");
     }
+    const { rows: splitRows } = await tx.query<{ cnt: string }>(
+      `SELECT count(*)::text AS cnt FROM public.customer_payment_splits
+        WHERE payment_id = $1::uuid`,
+      [row.id],
+    );
+    if (Number(splitRows[0]?.cnt ?? 0) > 0) {
+      blockers.push("سند قبض مجزأ على أكثر من وعاء مالي: لا يمكن تعديل الرأس منفرداً تجنباً لعدم تطابق السطور");
+    }
     const entry = await this.findActiveCustomerPaymentEntry(tx, row.id);
     if (!entry) {
       blockers.push("لا يوجد قيد مرحّل مستقل لهذا السند (سند مجزأ أو معكوس)");

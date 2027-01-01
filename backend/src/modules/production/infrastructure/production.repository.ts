@@ -1599,6 +1599,50 @@ export class ProductionRepository {
     );
   }
 
+  /**
+   * استرجاع دفعات المواد المستهلكة وخصم دفعات النواتج المنتجة عند عكس أمر إنتاج بالكامل،
+   * مع الاحتفاظ بسجلات المواد والمخرجات والتخصيصات لأغراض التدقيق.
+   */
+  async restoreBatchesForReversal(tx: PoolClient, orderId: string): Promise<void> {
+    const { rows: matBatchAllocs } = await tx.query<{ batch_id: string; base_quantity: string }>(
+      `SELECT a.batch_id::text, a.base_quantity::text
+         FROM public.production_order_batch_allocations a
+         JOIN public.production_order_materials m ON m.id = a.material_id
+         JOIN public.product_batches pb ON pb.id = a.batch_id
+        WHERE m.production_order_id = $1::uuid
+        FOR UPDATE OF pb`,
+      [orderId],
+    );
+    for (const alloc of matBatchAllocs) {
+      await tx.query(
+        `UPDATE public.product_batches
+            SET quantity = round(quantity + $2::numeric, 3),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [alloc.batch_id, alloc.base_quantity],
+      );
+    }
+
+    const { rows: outBatches } = await tx.query<{ batch_id: string; base_quantity: string }>(
+      `SELECT o.batch_id::text, o.base_quantity::text
+         FROM public.production_order_outputs o
+         JOIN public.product_batches pb ON pb.id = o.batch_id
+        WHERE o.production_order_id = $1::uuid
+          AND o.batch_id IS NOT NULL
+        FOR UPDATE OF pb`,
+      [orderId],
+    );
+    for (const ob of outBatches) {
+      await tx.query(
+        `UPDATE public.product_batches
+            SET quantity = GREATEST(0, round(quantity - $2::numeric, 3)),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [ob.batch_id, ob.base_quantity],
+      );
+    }
+  }
+
   async markDirectCostExpensesReversed(tx: PoolClient, expenseEntryIds: string[]): Promise<void> {
     if (expenseEntryIds.length === 0) return;
     await tx.query(

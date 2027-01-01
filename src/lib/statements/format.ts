@@ -8,6 +8,10 @@ import { money, withCurrencySymbol } from "@/lib/format";
 import { formatFormalDateTime, formatSystemNumber } from "@/lib/format-preferences";
 import type { SettlementStatus } from "./details";
 import { paymentMethodLabel as cataloguePaymentMethodLabel } from "@/lib/payments/payment-methods";
+import {
+  fallbackPaymentMethodLabel,
+  normalizePaymentMethodKey,
+} from "./entry-presentation";
 import { kindLabel } from "./engine";
 import { formatStatementDescriptionText } from "./format-description";
 import type {
@@ -159,9 +163,18 @@ export function detailCellText(
 export function paymentMethodLabel(method: string | undefined | null, lang: "ar" | "en"): string {
   // The catalogue, not a fourth copy of the same map. This file is reached by
   // reports and by the CSV/print exports, which is precisely where a missing
-  // entry used to leak a raw key like `mobile_money` into a customer's document.
+  // entry used to leak a raw key like `mobile_money` or `CASH` into a document.
   if (!method) return "—";
-  return cataloguePaymentMethodLabel(method, lang);
+  const raw = String(method).trim();
+  if (!raw) return "—";
+  const direct = cataloguePaymentMethodLabel(raw, lang);
+  if (direct && direct !== raw) return direct;
+  const normalized = normalizePaymentMethodKey(raw);
+  if (normalized && normalized !== raw) {
+    const byNorm = cataloguePaymentMethodLabel(normalized, lang);
+    if (byNorm && byNorm !== normalized) return byNorm;
+  }
+  return fallbackPaymentMethodLabel(raw, lang) ?? direct;
 }
 
 /**
@@ -177,6 +190,7 @@ export function directionLabel(
   direction: StatementDirection,
   entityType: StatementEntityType,
   lang: "ar" | "en",
+  treasuryKind?: "cashbox" | "bank" | "wallet" | "all" | "unassigned",
 ): string {
   const ar = lang === "ar";
   if (direction === "zero") return ar ? "رصيد صافٍ (صفر)" : "Settled (zero)";
@@ -201,13 +215,36 @@ export function directionLabel(
         : "Debit — advance to supplier";
   }
 
-  return direction === "debit"
-    ? ar
-      ? "رصيد متاح"
-      : "Available balance"
-    : ar
-      ? "عجز في الصندوق"
-      : "Cash deficit";
+  if (direction === "debit") {
+    if (treasuryKind === "bank") return ar ? "رصيد بنكي متاح" : "Available bank balance";
+    if (treasuryKind === "wallet") return ar ? "رصيد محفظة متاح" : "Available wallet balance";
+    return ar ? "رصيد متاح" : "Available balance";
+  }
+
+  switch (treasuryKind) {
+    case "bank":
+      return ar
+        ? "رصيد سالب — سحب على المكشوف (حساب بنكي)"
+        : "Negative balance — bank overdraft";
+    case "wallet":
+      return ar
+        ? "رصيد سالب — تجاوز رصيد المحفظة الإلكترونية"
+        : "Negative balance — e-wallet overdraft";
+    case "all":
+      return ar
+        ? "رصيد سالب مجمّع — راجع أرصدة الصناديق والبنوك والمحافظ"
+        : "Negative consolidated balance — check vessels";
+    case "unassigned":
+      return ar
+        ? "رصيد سالب لحركات غير مسندة لوعاء"
+        : "Negative balance on unassigned movements";
+    case "cashbox":
+      return ar
+        ? "رصيد سالب — عجز أو سحب زائد من الصندوق"
+        : "Negative balance — cashbox deficit/overdraft";
+    default:
+      return ar ? "رصيد سالب (سحب مكشوف)" : "Negative balance (overdraft)";
+  }
 }
 
 /** لون دلالي للرصيد — يستخدمه العرض والطباعة */

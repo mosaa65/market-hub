@@ -783,11 +783,14 @@ export function StatementPage() {
     [statementRows, visibleCount],
   );
 
-  // إجماليات الحركات المعروضة بعد الفلترة — لتمييزها عن إجمالي الكشف.
+  // إجماليات الحركات المعروضة بعد الفلترة — تستبعد الصفوف المعلوماتية (كالتحويلات الداخلية المجمّعة).
   const filteredTotals = useMemo(
     () =>
       statementRows.reduce(
-        (acc, row) => ({ debit: acc.debit + row.debit, credit: acc.credit + row.credit }),
+        (acc, row) =>
+          row.sourceKind === "informational"
+            ? acc
+            : { debit: acc.debit + row.debit, credit: acc.credit + row.credit },
         { debit: 0, credit: 0 },
       ),
     [statementRows],
@@ -1025,14 +1028,15 @@ export function StatementPage() {
         transactions: statementRows.map((row, idx) => ({ ...row, index: idx + 1 })),
       };
     }
-    const filteredDebit = statementRows.reduce((sum, row) => sum + Number(row.debit ?? 0), 0);
-    const filteredCredit = statementRows.reduce((sum, row) => sum + Number(row.credit ?? 0), 0);
+    const countedFiltered = statementRows.filter((row) => row.sourceKind !== "informational");
+    const filteredDebit = countedFiltered.reduce((sum, row) => sum + Number(row.debit ?? 0), 0);
+    const filteredCredit = countedFiltered.reduce((sum, row) => sum + Number(row.credit ?? 0), 0);
     return {
       ...result,
       transactions: statementRows.map((row, idx) => ({ ...row, index: idx + 1 })),
       totalDebit: Math.round((filteredDebit + Number.EPSILON) * 100) / 100,
       totalCredit: Math.round((filteredCredit + Number.EPSILON) * 100) / 100,
-      countedRows: statementRows.length,
+      countedRows: countedFiltered.length,
       filterDescription: filterDescription ?? undefined,
     };
   }, [isResultAligned, result, hasActiveRowFilter, statementRows, filterDescription]);
@@ -1178,20 +1182,44 @@ export function StatementPage() {
       case "debit":
         return (
           <div>
-            <Ltr className="font-mono text-rose-500 font-bold">{fmtOrDash(row.debit)}</Ltr>
+            <Ltr
+              className={`font-mono font-bold ${
+                partyType === "cash"
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-rose-500"
+              }`}
+            >
+              {fmtOrDash(row.debit)}
+            </Ltr>
             {renderOriginalHint(row, row.debit)}
           </div>
         );
       case "credit":
         return (
           <div>
-            <Ltr className="font-mono text-emerald-500 font-bold">{fmtOrDash(row.credit)}</Ltr>
+            <Ltr
+              className={`font-mono font-bold ${
+                partyType === "cash"
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-emerald-500"
+              }`}
+            >
+              {fmtOrDash(row.credit)}
+            </Ltr>
             {renderOriginalHint(row, row.credit)}
           </div>
         );
       case "balance":
         return (
-          <Ltr className="font-mono font-bold text-foreground">{fmtAmount(row.runningBalance)}</Ltr>
+          <Ltr
+            className={`font-mono font-bold ${
+              partyType === "cash" && row.runningBalance < -0.004
+                ? "text-amber-600 dark:text-amber-400"
+                : "text-foreground"
+            }`}
+          >
+            {fmtAmount(row.runningBalance)}
+          </Ltr>
         );
       case "paymentMethod": {
         const rawPm = String(row.meta?.paymentMethod ?? "")
@@ -1298,7 +1326,16 @@ export function StatementPage() {
     () =>
       columns.map((column) => ({
         key: column.key,
-        header: column.label,
+        header:
+          partyType === "cash" && column.key === "debit"
+            ? ar
+              ? "الوارد (مدين)"
+              : "Inflow (debit)"
+            : partyType === "cash" && column.key === "credit"
+              ? ar
+                ? "الصادر (دائن)"
+                : "Outflow (credit)"
+              : column.label,
         align: column.align,
         width: column.width,
         sortable: [
@@ -1556,15 +1593,33 @@ export function StatementPage() {
           <VortexMetricCard
             animateValue={false}
             title={ar ? "إجمالي الحركات" : "Total movements"}
-            value={String(rawRows.length)}
+            value={String(
+              isResultAligned && result ? result.countedRows : rawRows.filter((r) => r.sourceKind !== "informational").length,
+            )}
             type="count"
-            subtitle={ar ? "حركة في الكشف" : "movements in statement"}
+            subtitle={
+              isResultAligned && result && (result.informationalCount ?? 0) > 0
+                ? ar
+                  ? `محتسبة (+ ${result.informationalCount} تحويل داخلي معلوماتي)`
+                  : `counted (+ ${result.informationalCount} internal info)`
+                : ar
+                  ? "حركة محتسبة في الكشف"
+                  : "counted movements in statement"
+            }
             icon={<Activity className="text-sky-500" />}
             tone="info"
           />
           <VortexMetricCard
             animateValue={false}
-            title={ar ? "إجمالي المدين" : "Total debit"}
+            title={
+              partyType === "cash"
+                ? ar
+                  ? "إجمالي الوارد (مدين)"
+                  : "Total inflow (debit)"
+                : ar
+                  ? "إجمالي المدين"
+                  : "Total debit"
+            }
             value={toSystemDigits(money(totalDebit))}
             subtitle={
               partyType === "customer"
@@ -1576,15 +1631,27 @@ export function StatementPage() {
                     ? "سدادات ومرتجعات / لنا عنده"
                     : "Payments & returns"
                   : ar
-                    ? "وارد (تحصيلات/إيداعات)"
-                    : "Inflows"
+                    ? "وارد (تحصيلات/إيداعات/استردادات)"
+                    : "Inflows (collections/deposits/refunds)"
             }
-            icon={<ArrowDownCircle className="text-rose-500" />}
-            tone="danger"
+            icon={
+              <ArrowDownCircle
+                className={partyType === "cash" ? "text-emerald-500" : "text-rose-500"}
+              />
+            }
+            tone={partyType === "cash" ? "success" : "danger"}
           />
           <VortexMetricCard
             animateValue={false}
-            title={ar ? "إجمالي الدائن" : "Total credit"}
+            title={
+              partyType === "cash"
+                ? ar
+                  ? "إجمالي الصادر (دائن)"
+                  : "Total outflow (credit)"
+                : ar
+                  ? "إجمالي الدائن"
+                  : "Total credit"
+            }
             value={toSystemDigits(money(totalCredit))}
             subtitle={
               partyType === "customer"
@@ -1596,11 +1663,15 @@ export function StatementPage() {
                     ? "مشتريات / علينا له"
                     : "Purchases / payable"
                   : ar
-                    ? "صادر (مدفوعات/مصروفات)"
-                    : "Outflows"
+                    ? "صادر (مدفوعات/مصروفات/تحويلات خارجة)"
+                    : "Outflows (payments/expenses/transfers out)"
             }
-            icon={<ArrowUpCircle className="text-emerald-500" />}
-            tone="success"
+            icon={
+              <ArrowUpCircle
+                className={partyType === "cash" ? "text-rose-500" : "text-emerald-500"}
+              />
+            }
+            tone={partyType === "cash" ? "danger" : "success"}
           />
           <VortexMetricCard
             animateValue={false}
@@ -1608,13 +1679,21 @@ export function StatementPage() {
             value={toSystemDigits(money(closingBalance))}
             subtitle={
               isResultAligned && result
-                ? directionLabel(result.direction, partyType, lang)
+                ? directionLabel(result.direction, partyType, lang, result.entity?.treasuryKind)
                 : ar
                   ? "الرصيد بعد آخر حركة"
                   : "Balance after latest movement"
             }
-            icon={<WalletCards className="text-primary" />}
-            tone="default"
+            icon={
+              <WalletCards
+                className={
+                  partyType === "cash" && closingBalance < -0.004
+                    ? "text-amber-500"
+                    : "text-primary"
+                }
+              />
+            }
+            tone={partyType === "cash" && closingBalance < -0.004 ? "warning" : "default"}
             highlight
           />
         </div>
@@ -1711,14 +1790,38 @@ export function StatementPage() {
                       : `${statementRows.length} of ${rawRows.length} movements`}
                   </span>
                   <span>
-                    {ar ? "مدين المعروض:" : "Shown debit:"}{" "}
-                    <b className="font-mono text-foreground">
+                    {partyType === "cash"
+                      ? ar
+                        ? "وارد المعروض:"
+                        : "Shown inflow:"
+                      : ar
+                        ? "مدين المعروض:"
+                        : "Shown debit:"}{" "}
+                    <b
+                      className={`font-mono ${
+                        partyType === "cash"
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-foreground"
+                      }`}
+                    >
                       <Ltr>{money(filteredTotals.debit)}</Ltr>
                     </b>
                   </span>
                   <span>
-                    {ar ? "دائن المعروض:" : "Shown credit:"}{" "}
-                    <b className="font-mono text-foreground">
+                    {partyType === "cash"
+                      ? ar
+                        ? "صادر المعروض:"
+                        : "Shown outflow:"
+                      : ar
+                        ? "دائن المعروض:"
+                        : "Shown credit:"}{" "}
+                    <b
+                      className={`font-mono ${
+                        partyType === "cash"
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-foreground"
+                      }`}
+                    >
                       <Ltr>{money(filteredTotals.credit)}</Ltr>
                     </b>
                   </span>
@@ -1962,8 +2065,9 @@ export function StatementPage() {
 
       {/* تفاصيل القيد المنبثقة */}
       <StatementEntryDetails
-        entry={detailEntry}
+        entry={detailEntry ? (rawRows.find((r) => r.id === detailEntry.id) ?? detailEntry) : null}
         entityType={partyType}
+        treasuryKind={isResultAligned && result ? result.entity?.treasuryKind : undefined}
         onClose={() => setDetailEntry(null)}
       />
 
