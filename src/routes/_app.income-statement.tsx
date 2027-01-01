@@ -16,6 +16,11 @@ import { Label } from "@/components/ui/label";
 import { Printer, FileSpreadsheet } from "lucide-react";
 import { useToastSetter } from "@/hooks/use-toast-message";
 import { VortexMetricCard } from "@/components/vortex-ui";
+import {
+  aggregateIncomeStatement,
+  fetchAllPagedRows,
+  type IncomeStatementLineInput,
+} from "@/lib/accounting/financial-statements";
 
 /**
  * T-14: قائمة الدخل من دفتر الأستاذ.
@@ -40,14 +45,6 @@ function defaultRange() {
   const from = new Date();
   from.setMonth(from.getMonth() - 1);
   return { from: toDateKey(from), to: toDateKey(to) };
-}
-
-interface LedgerAccountLine {
-  code: string;
-  name_ar: string;
-  account_type: string;
-  debit: number;
-  credit: number;
 }
 
 function IncomeStatementPage() {
@@ -87,77 +84,44 @@ function IncomeStatementPage() {
     }
 
     /*
-     * سطور القيود المرحّلة داخل الفترة، مع الحساب. استعلام واحد على journal_lines
-     * مع انضمام accounts وjournal_entries — بدل نداء RPC لكل بند مبيع (كان
-     * Promise.all بمئات النداءات).
+     * سطور القيود المرحّلة داخل الفترة، تُقرأ على صفحات متتالية بترتيب id
+     * حتى لا يقتطع PostgREST النتائج عند حد 1000 صف الافتراضي (C1).
      */
-    const { data, error: qErr } = await supabase
-      .from("journal_lines" as never)
-      .select(
-        "debit,credit,accounts!inner(code,name_ar,account_type),journal_entries!inner(status,entry_date,source_type)",
-      )
-      // القيد الأصلي المعكوس يبقى جزءاً من الأثر المحاسبي؛ استبعاده
-      // يترك قيد العكس وحده ويقلب نتيجة الفترة عند تعديل/إلغاء المستند.
-      .in("journal_entries.status", ["POSTED", "REVERSED"])
-      .gte("journal_entries.entry_date", range.from)
-      .lte("journal_entries.entry_date", range.to);
-
-    if (qErr) {
-      setError(qErr.message);
+    let lines: IncomeStatementLineInput[] = [];
+    let truncated = false;
+    try {
+      const res = await fetchAllPagedRows<IncomeStatementLineInput>((from, to) =>
+        supabase
+          .from("journal_lines" as never)
+          .select(
+            "id,debit,credit,accounts!inner(code,name_ar,account_type),journal_entries!inner(status,entry_date,source_type)",
+          )
+          // القيد الأصلي المعكوس يبقى جزءاً من الأثر المحاسبي؛ استبعاده
+          // يترك قيد العكس وحده ويقلب نتيجة الفترة عند تعديل/إلغاء المستند.
+          .in("journal_entries.status", ["POSTED", "REVERSED"])
+          .gte("journal_entries.entry_date", range.from)
+          .lte("journal_entries.entry_date", range.to)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
+      lines = res.rows;
+      truncated = res.truncated;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
       setPnl({ revenue: 0, cogs: 0, grossProfit: 0, operatingExpenses: 0, netProfit: 0 });
       setLoading(false);
       return;
     }
 
-    const byAccount = new Map<string, LedgerAccountLine>();
-    for (const line of (data ?? []) as unknown as Array<{
-      debit: number | null;
-      credit: number | null;
-      accounts: { code: string; name_ar: string; account_type: string };
-      journal_entries: { source_type: string | null } | null;
-    }>) {
-      // قيد الإقفال السنوي (وعكسه) ينقل النتيجة إلى 3911 ولا يمثل نشاطًا؛
-      // إدخاله يصفّر قائمة دخل السنة المقفلة.
-      const source = line.journal_entries?.source_type;
-      if (source === "fiscal_year_close" || source === "fiscal_year_close_reversal") continue;
-      const code = line.accounts.code;
-      const prev = byAccount.get(code) ?? {
-        code,
-        name_ar: line.accounts.name_ar,
-        account_type: line.accounts.account_type,
-        debit: 0,
-        credit: 0,
-      };
-      prev.debit += Number(line.debit ?? 0);
-      prev.credit += Number(line.credit ?? 0);
-      byAccount.set(code, prev);
+    if (truncated) {
+      setError(
+        lang === "ar"
+          ? "تجاوزت سطور الفترة الحد الأقصى للعرض (250,000 سطر) — ضيّق نطاق التاريخ."
+          : "Period exceeded the maximum row limit (250,000 rows) — narrow the date range.",
+      );
     }
 
-    /*
-     * الرصيد الطبيعي: الإيراد = الدائن − المدين؛ المصروف = المدين − الدائن.
-     * 5111 تكلفة المبيعات تُفصَل عن باقي المصروفات (تشغيلية).
-     */
-    let revenue = 0;
-    let cogs = 0;
-    let operatingExpenses = 0;
-    for (const acc of byAccount.values()) {
-      if (acc.account_type === "REVENUE") {
-        revenue += acc.credit - acc.debit;
-      } else if (acc.account_type === "EXPENSE") {
-        if (acc.code === "5111") {
-          cogs += acc.debit - acc.credit;
-        } else {
-          operatingExpenses += acc.debit - acc.credit;
-        }
-      }
-    }
-    revenue = Math.round(revenue * 100) / 100;
-    cogs = Math.round(cogs * 100) / 100;
-    operatingExpenses = Math.round(operatingExpenses * 100) / 100;
-    const grossProfit = revenue - cogs;
-    const netProfit = grossProfit - operatingExpenses;
-
-    setPnl({ revenue, cogs, grossProfit, operatingExpenses, netProfit });
+    setPnl(aggregateIncomeStatement(lines));
     setLoading(false);
   }
 

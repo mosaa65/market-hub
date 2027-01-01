@@ -51,6 +51,7 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { lineForeignCurrency, type LineCurrencyInfo } from "@/lib/accounting/currency-columns";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { useToastSetter } from "@/hooks/use-toast-message";
+import { fetchAllPagedRows } from "@/lib/accounting/financial-statements";
 
 /**
  * T-17: دفتر الأستاذ العام.
@@ -221,32 +222,8 @@ function GeneralLedgerPage() {
     setLoading(true);
     setError(null);
 
-    /* سطور القيود المرحّلة داخل الفترة، مع حسابها وبيانات القيد. */
-    let q = supabase
-      .from("journal_lines" as never)
-      .select(
-        "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
-      )
-      .neq("journal_entries.status", "DRAFT")
-      .gte("journal_entries.entry_date", fromDate)
-      .lte("journal_entries.entry_date", toDate);
-
-    // عند اختيار حساب (تفصيلي أو تجميعي)، نمرر معرّفات الحساب وكافة فروعه لقاعدة البيانات
-    // لتفادي اقتطاع النتائج إذا تجاوزت حركات الفترة حدّ الصفوف الافتراضي.
-    if (accountCode && accountScope.ids.length > 0) {
-      q = q.in("account_id", accountScope.ids);
-    }
-
-    const { data, error: qErr } = await q;
-
-    if (qErr) {
-      setError(qErr.message);
-      setRows([]);
-      setLoading(false);
-      return;
-    }
-
-    const mapped = (data ?? []) as unknown as Array<{
+    /* سطور القيود المرحّلة داخل الفترة، تُقرأ على صفحات متتالية لتفادي حد 1000 صف (C1). */
+    type RawGlLine = {
       id: string;
       debit: number | null;
       credit: number | null;
@@ -262,7 +239,43 @@ function GeneralLedgerPage() {
         source_type: string | null;
         memo: string | null;
       };
-    }>;
+    };
+
+    let mapped: RawGlLine[] = [];
+    let truncated = false;
+    try {
+      const res = await fetchAllPagedRows<RawGlLine>((from, to) => {
+        let q = supabase
+          .from("journal_lines" as never)
+          .select(
+            "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
+          )
+          .neq("journal_entries.status", "DRAFT")
+          .gte("journal_entries.entry_date", fromDate)
+          .lte("journal_entries.entry_date", toDate);
+
+        if (accountCode && accountScope.ids.length > 0) {
+          q = q.in("account_id", accountScope.ids);
+        }
+
+        return q.order("id", { ascending: true }).range(from, to);
+      });
+      mapped = res.rows;
+      truncated = res.truncated;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    if (truncated) {
+      setError(
+        ar
+          ? "تجاوزت حركات الفترة الحد الأقصى للعرض (250,000 سطر) — ضيّق نطاق التاريخ أو اختر حساباً."
+          : "Ledger exceeded the maximum row limit (250,000 rows) — narrow the date range or pick an account.",
+      );
+    }
 
     // عند الفلترة على حساب تجميعي (مثل النقدية وما في حكمها) نعرض حركاته وحركات كافة الحسابات التابعة له.
     const filtered = accountCode
