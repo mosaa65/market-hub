@@ -263,15 +263,21 @@ export function FormCombobox({
             className,
           )}
         >
-          {selected
-            ? renderOptionIcon(selected, true, "size-7")
-            : icon && (
-                <span
-                  className={cn(ICON_CIRCLE, "size-7 bg-primary/10 text-primary [&_svg]:size-3.5")}
-                >
-                  {icon}
-                </span>
-              )}
+          {/* data-combo-* تسمح للحاويات الضيقة (مثل سطر الوحدة) بإخفاء الأيقونة والتفاصيل. */}
+          <span data-combo-icon="" className="contents">
+            {selected
+              ? renderOptionIcon(selected, true, "size-7")
+              : icon && (
+                  <span
+                    className={cn(
+                      ICON_CIRCLE,
+                      "size-7 bg-primary/10 text-primary [&_svg]:size-3.5",
+                    )}
+                  >
+                    {icon}
+                  </span>
+                )}
+          </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5">
               <span
@@ -283,13 +289,19 @@ export function FormCombobox({
                 {selected?.label ?? fallbackPlaceholder}
               </span>
               {selected?.badge && (
-                <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 text-[9px] font-bold text-primary">
+                <span
+                  data-combo-meta=""
+                  className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 text-[9px] font-bold text-primary"
+                >
                   {selected.badge}
                 </span>
               )}
             </span>
             {selected?.sublabel && (
-              <span className="block truncate text-[10px] font-normal text-muted-foreground">
+              <span
+                data-combo-meta=""
+                className="block truncate text-[10px] font-normal text-muted-foreground"
+              >
                 {selected.sublabel}
               </span>
             )}

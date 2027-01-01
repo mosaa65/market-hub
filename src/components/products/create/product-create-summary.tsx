@@ -9,6 +9,7 @@ import {
   Barcode,
   Check,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Crown,
   Keyboard,
@@ -45,6 +46,21 @@ export interface CompletenessItem {
   required?: boolean;
 }
 
+export interface GuideStep {
+  id: string;
+  index: number;
+  title: string;
+  note: string;
+  icon: ReactNode;
+  /** خلفية/نص الدائرة الفاتحة. */
+  tone: string;
+  /** لون الدائرة المعبّأة للقسم الحالي. */
+  solid: string;
+  shortcut?: string;
+  /** done = مكتمل، required = ناقص وإلزامي، todo = ناقص، optional = اختياري لم يُعبّأ. */
+  state: "done" | "required" | "todo" | "optional";
+}
+
 export interface ProductCreateSummaryProps {
   isRtl: boolean;
   name: string;
@@ -68,6 +84,10 @@ export interface ProductCreateSummaryProps {
   onSalesUnitChange: (id: string) => void;
   onPurchaseUnitChange: (id: string) => void;
   completeness: CompletenessItem[];
+  /** مسار البطاقة: أقسام مرقّمة تنقل إليها بنقرة. */
+  steps?: GuideStep[];
+  activeStep?: string;
+  onStepClick?: (id: string) => void;
   saving: boolean;
   canSubmit: boolean;
   blockedHint: string | null;
@@ -179,6 +199,9 @@ export function ProductCreateSummary({
   onSalesUnitChange,
   onPurchaseUnitChange,
   completeness,
+  steps = [],
+  activeStep,
+  onStepClick,
   saving,
   canSubmit,
   blockedHint,
@@ -271,15 +294,122 @@ export function ProductCreateSummary({
           </div>
         </div>
 
+        {/* ═══ مسار البطاقة ═══ */}
+        {steps.length > 0 && (
+          <div className="px-3 pb-2 pt-2.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className={stepLabel}>{ar ? "خطوات البطاقة" : "Card steps"}</span>
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums",
+                  pct >= 100
+                    ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300"
+                    : "bg-primary/10 text-primary",
+                )}
+              >
+                {toSystemDigits(Math.round(pct))}%
+              </span>
+            </div>
+            <ol className="relative">
+              {steps.map((step, i) => {
+                const active = activeStep === step.id;
+                const last = i === steps.length - 1;
+                return (
+                  <li key={step.id} className="relative">
+                    {!last && (
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "absolute start-[15px] top-8 bottom-0 w-0.5 rounded-full",
+                          step.state === "done" ? "bg-emerald-500/35" : "bg-border/70",
+                        )}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => onStepClick?.(step.id)}
+                      aria-current={active ? "step" : undefined}
+                      className={cn(
+                        "group flex w-full cursor-pointer items-start gap-2.5 rounded-xl px-0.5 py-1 text-start transition",
+                        active ? "bg-muted/45" : "hover:bg-muted/30",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "relative z-[1] grid size-8 shrink-0 place-items-center rounded-full font-mono text-[11px] font-black ring-4 ring-card transition-all duration-300",
+                          step.state === "done"
+                            ? "bg-emerald-500 text-white"
+                            : active
+                              ? cn(step.solid, "scale-105 text-white shadow-md")
+                              : cn(step.tone),
+                        )}
+                      >
+                        {step.state === "done" ? (
+                          <Check className="size-4 animate-in zoom-in-50 duration-300" />
+                        ) : (
+                          toSystemDigits(step.index)
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1 pb-1.5 pt-0.5">
+                        <span className="flex items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "truncate text-[12px] font-black",
+                              active ? "text-foreground" : "text-foreground/85",
+                            )}
+                          >
+                            {step.title}
+                          </span>
+                          {step.state === "required" && (
+                            <span className="size-1.5 shrink-0 rounded-full bg-rose-500" />
+                          )}
+                          {step.shortcut && (
+                            <kbd className="ms-auto hidden rounded border border-border/70 px-1 font-mono text-[8px] font-semibold text-muted-foreground/70 group-hover:inline">
+                              {step.shortcut}
+                            </kbd>
+                          )}
+                        </span>
+                        <span
+                          className={cn(
+                            "block truncate text-[10px]",
+                            step.state === "required"
+                              ? "font-semibold text-rose-600 dark:text-rose-400"
+                              : step.state === "todo"
+                                ? "font-semibold text-amber-600 dark:text-amber-400"
+                                : "text-muted-foreground",
+                          )}
+                        >
+                          {step.note}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2" role="presentation">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-[width] duration-500",
+                  pct >= 100 ? "bg-emerald-500" : "bg-gradient-to-l from-primary to-primary/60",
+                )}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <Divider />
+
         {/* ═══ ① مصفوفة الأسعار ═══ */}
         <div className="space-y-2 px-3 py-2.5">
           <div className="flex items-center justify-between">
             <span className={stepLabel}>
-              <Step n={ar ? "١" : "1"} />
+              <Layers3 className="size-3 text-violet-500" />
               {ar ? "مصفوفة الأسعار" : "Price matrix"}
             </span>
-            <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-              <Layers3 className="size-3" />
+            <span className="rounded-full bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-bold text-violet-600 dark:text-violet-300">
               {toSystemDigits(ladder.length)} {ar ? "وحدة" : "units"}
             </span>
           </div>
@@ -371,7 +501,7 @@ export function ProductCreateSummary({
         {/* ═══ ② الوحدات الافتراضية ═══ */}
         <div className="space-y-2 px-3 py-2.5">
           <span className={stepLabel}>
-            <Step n={ar ? "٢" : "2"} />
+            <Crown className="size-3 text-amber-500" />
             {ar ? "الوحدة الافتراضية في المستندات" : "Default units on documents"}
           </span>
           {canSell && (
@@ -405,57 +535,62 @@ export function ProductCreateSummary({
 
         <Divider />
 
-        {/* ═══ ③ اكتمال البطاقة ═══ */}
-        <div className="space-y-2 px-3 py-2.5">
-          <div className="flex items-center justify-between">
-            <span className={stepLabel}>
-              <Step n={ar ? "٣" : "3"} />
-              {ar ? "اكتمال بطاقة الصنف" : "Card completeness"}
-            </span>
-            <span className="font-mono text-[10px] font-bold text-muted-foreground">
-              {toSystemDigits(Math.round(pct))}%
-            </span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="presentation">
-            <div
-              className={cn(
-                "h-full rounded-full transition-[width] duration-300",
-                pct >= 100 ? "bg-emerald-500" : "bg-primary",
-              )}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-          <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
-            {completeness.map((item) => (
-              <li
-                key={item.key}
-                className={cn(
-                  "flex items-center gap-1 truncate text-[10px]",
-                  item.done ? "text-foreground/85" : "text-muted-foreground",
-                )}
-              >
-                {item.done ? (
-                  <Check className="size-3 shrink-0 text-emerald-500" />
-                ) : (
-                  <Circle
+        {steps.length === 0 && (
+          <>
+            {/* ═══ ③ اكتمال البطاقة ═══ */}
+            <div className="space-y-2 px-3 py-2.5">
+              <div className="flex items-center justify-between">
+                <span className={stepLabel}>
+                  <Step n={ar ? "٣" : "3"} />
+                  {ar ? "اكتمال بطاقة الصنف" : "Card completeness"}
+                </span>
+                <span className="font-mono text-[10px] font-bold text-muted-foreground">
+                  {toSystemDigits(Math.round(pct))}%
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="presentation">
+                <div
+                  className={cn(
+                    "h-full rounded-full transition-[width] duration-300",
+                    pct >= 100 ? "bg-emerald-500" : "bg-primary",
+                  )}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
+                {completeness.map((item) => (
+                  <li
+                    key={item.key}
                     className={cn(
-                      "size-2.5 shrink-0",
-                      item.required ? "text-rose-500" : "text-muted-foreground/50",
+                      "flex items-center gap-1 truncate text-[10px]",
+                      item.done ? "text-foreground/85" : "text-muted-foreground",
                     )}
-                  />
-                )}
-                <span className="truncate">{item.label}</span>
-                {item.required && !item.done && <span className="text-rose-500">*</span>}
-              </li>
-            ))}
-          </ul>
-        </div>
+                  >
+                    {item.done ? (
+                      <Check className="size-3 shrink-0 text-emerald-500" />
+                    ) : (
+                      <Circle
+                        className={cn(
+                          "size-2.5 shrink-0",
+                          item.required ? "text-rose-500" : "text-muted-foreground/50",
+                        )}
+                      />
+                    )}
+                    <span className="truncate">{item.label}</span>
+                    {item.required && !item.done && <span className="text-rose-500">*</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>
+        )}
 
-        <div className="border-t border-border/60 px-3 py-2">
-          <div className="flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
+        <details className="group/kbd border-t border-border/60 px-3 py-2">
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-[10px] font-semibold text-muted-foreground transition hover:text-foreground [&::-webkit-details-marker]:hidden">
             <Keyboard className="size-3" />
-            {ar ? "اختصارات" : "Shortcuts"}
-          </div>
+            {ar ? "اختصارات لوحة المفاتيح" : "Keyboard shortcuts"}
+            <ChevronDown className="ms-auto size-3 transition group-open/kbd:rotate-180" />
+          </summary>
           <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
             <span className="flex items-center justify-between gap-1">
               {ar ? "الحقل التالي" : "Next field"} <Kbd>↵</Kbd>
@@ -476,7 +611,7 @@ export function ProductCreateSummary({
               {ar ? "الاسم" : "Name"} <Kbd>F2</Kbd>
             </span>
           </div>
-        </div>
+        </details>
       </div>
 
       {/* ═══ الحفظ — مثبت أسفل العمود ═══ */}
