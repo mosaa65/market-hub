@@ -20,6 +20,7 @@ import { AccountingService } from "../../accounting/services/accounting.service"
 import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { PurchasingRepository } from "../infrastructure/purchasing.repository";
 import { round2 } from "../../sales/infrastructure/sales.repository";
+import { CurrencyPrecision, roundMoney } from "../../../common/money";
 import { allocateInlineLandedCosts } from "../domain/inline-landed-cost-allocation";
 import {
   assertCashSupplierPurchaseFullyPaid,
@@ -322,6 +323,13 @@ export class PurchasingService {
         : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
       const fxRate = effective.exchangeRate;
 
+      // M-8: تقريب حسب منازل عملة المستند والأساسية (عملة 3 منازل مثل KWD تُحفظ بدقة).
+      const precision = new CurrencyPrecision(tx as any);
+      const baseDecimals = await precision.decimals(baseCurrency);
+      const docDecimals = await precision.decimals(effective.currencyCode);
+      const rBase = (v: number) => roundMoney(v, baseDecimals);
+      const rDoc = (v: number) => roundMoney(v, docDecimals);
+
       // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
@@ -334,10 +342,10 @@ export class PurchasingService {
         const quantity = item.quantity;
         const originalUnitCost = item.unitCost;
         assertPurchaseCostPositive(originalUnitCost, index);
-        const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
-        const originalLineSubtotal = round2(quantity * originalUnitCost);
-        const lineSubtotal = round2(quantity * unitCost);
-        subtotal = round2(subtotal + lineSubtotal);
+        const unitCost = fxRate === 1 ? originalUnitCost : rBase(originalUnitCost * fxRate);
+        const originalLineSubtotal = rDoc(quantity * originalUnitCost);
+        const lineSubtotal = rBase(quantity * unitCost);
+        subtotal = rBase(subtotal + lineSubtotal);
         return {
           item,
           quantity,
@@ -350,8 +358,8 @@ export class PurchasingService {
 
       // الخصم يُرسل بعملة الفاتورة (عملة المستند)؛ الخادم يحوّله للأساسي بسعر الفاتورة المجمّد.
       // إذا كانت الفاتورة بالأساسية فإن السعر = 1 فلا تغيير على السلوك القديم.
-      const discountOriginal = round2(input.discount ?? 0);
-      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
+      const discountOriginal = rDoc(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : rBase(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -363,6 +371,7 @@ export class PurchasingService {
           taxRate: l.item.taxRate ?? 0,
         })),
         discount,
+        baseDecimals,
       );
       totalTax = taxed.totalTax;
 
@@ -391,8 +400,8 @@ export class PurchasingService {
         if (snapshot) lineUomSnapshots.set(i, snapshot);
       }
 
-      const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
+      const total = rBase(Math.max(0, subtotal + totalTax - discount));
+      const paid = rBase(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
       if (walkInName) {
         assertWalkInFullyPaid("suppliers", { remaining, paymentMethod: input.paymentMethod });
@@ -835,7 +844,15 @@ export class PurchasingService {
       }
 
       if (journalLines.length >= 2) {
-        const purchaseStockCodes = new Set(["1311", "1312", "1313", "1314", "1315", "5112", "5911"]);
+        const purchaseStockCodes = new Set([
+          "1311",
+          "1312",
+          "1313",
+          "1314",
+          "1315",
+          "5112",
+          "5911",
+        ]);
         const taggedLines = journalLines.map((l) => {
           if (l.currency_code != null) return ensureLineOriginalAmounts(l, baseCurrency);
           if (
@@ -1321,9 +1338,13 @@ export class PurchasingService {
         } else if (nonTrackedNonRecoverableTax > 0) {
           // P-1: للأصناف المخزنية الضريبة غير المستردة مدمجة بالفعل في طبقة التكلفة (valuation.totalCost)
           // فلا تُضاف مرة ثانية إلى 13xx؛ تُضاف فقط لبنود المصروف غير المخزنية (5911).
-          const nonTrackedLine = journalLines.find((l) => l.account_code === "5911" && (l.credit ?? 0) > 0);
+          const nonTrackedLine = journalLines.find(
+            (l) => l.account_code === "5911" && (l.credit ?? 0) > 0,
+          );
           if (nonTrackedLine) {
-            nonTrackedLine.credit = round2((nonTrackedLine.credit ?? 0) + nonTrackedNonRecoverableTax);
+            nonTrackedLine.credit = round2(
+              (nonTrackedLine.credit ?? 0) + nonTrackedNonRecoverableTax,
+            );
             nonTrackedLine.memo = `${nonTrackedLine.memo ?? ""} + عكس ضريبة غير مستردة`;
           } else {
             journalLines.push({
@@ -1366,10 +1387,22 @@ export class PurchasingService {
           ...(valuationGap > 0 ? { debit: valuationGap } : { credit: -valuationGap }),
           memo: `فرق تقييم مخزون على مرتجع ${returnNumber}`,
         });
-      const returnStockCodes = new Set(["1311", "1312", "1313", "1314", "1315", "5112", "5113", "5911"]);
+      const returnStockCodes = new Set([
+        "1311",
+        "1312",
+        "1313",
+        "1314",
+        "1315",
+        "5112",
+        "5113",
+        "5911",
+      ]);
       const taggedReturnLines = journalLines.map((l) => {
         if (l.currency_code != null) return ensureLineOriginalAmounts(l, returnBaseCurrencyCode);
-        if (returnStockCodes.has(l.account_code) || (l.account_code.startsWith("13") && l.account_code !== "1316")) {
+        if (
+          returnStockCodes.has(l.account_code) ||
+          (l.account_code.startsWith("13") && l.account_code !== "1316")
+        ) {
           return { ...l, currency_code: returnBaseCurrencyCode, exchange_rate: 1 };
         }
         return ensureLineOriginalAmounts(
@@ -1547,6 +1580,21 @@ export class PurchasingService {
         (header as { exchange_rate?: string | number | null }).exchange_rate ?? 1,
       );
       const fxRate = editRateRaw > 0 ? editRateRaw : 1;
+      // M-8: تقريب حسب منازل عملة المستند والأساسية (عملة 3 منازل مثل KWD تُحفظ بدقة).
+      const editBaseCodeForPrecision =
+        (header as { base_currency_code?: string | null }).base_currency_code
+          ?.trim()
+          .toUpperCase() ||
+        (typeof this.purchasingRepo.getBaseCurrency === "function"
+          ? await this.purchasingRepo.getBaseCurrency(tx)
+          : ((header as { currency_code?: string | null }).currency_code ?? "YER"));
+      const precision = new CurrencyPrecision(tx as any);
+      const baseDecimals = await precision.decimals(editBaseCodeForPrecision);
+      const docDecimals = await precision.decimals(
+        (header as { currency_code?: string | null }).currency_code ?? editBaseCodeForPrecision,
+      );
+      const rBase = (v: number) => roundMoney(v, baseDecimals);
+      const rDoc = (v: number) => roundMoney(v, docDecimals);
       let subtotal = 0;
       let totalTax = 0;
       const baseUpdateLines = input.items.map((item, index) => {
@@ -1558,14 +1606,14 @@ export class PurchasingService {
         const quantity = item.quantity;
         const originalUnitCost = item.unitCost;
         assertPurchaseCostPositive(originalUnitCost, index);
-        const unitCost = fxRate === 1 ? originalUnitCost : round2(originalUnitCost * fxRate);
-        const lineSubtotal = round2(quantity * unitCost);
-        subtotal = round2(subtotal + lineSubtotal);
+        const unitCost = fxRate === 1 ? originalUnitCost : rBase(originalUnitCost * fxRate);
+        const lineSubtotal = rBase(quantity * unitCost);
+        subtotal = rBase(subtotal + lineSubtotal);
         return { item, quantity, unitCost, originalUnitCost, lineSubtotal };
       });
 
-      const discountOriginal = round2(input.discount ?? 0);
-      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
+      const discountOriginal = rDoc(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : rBase(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -1576,6 +1624,7 @@ export class PurchasingService {
           taxRate: l.item.taxRate ?? 0,
         })),
         discount,
+        baseDecimals,
       );
       totalTax = taxed.totalTax;
 
@@ -1592,9 +1641,9 @@ export class PurchasingService {
         };
       });
 
-      const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
-      const remainingBeforeAdvance = round2(total - cashPaid);
+      const total = rBase(Math.max(0, subtotal + totalTax - discount));
+      const cashPaid = rBase(Math.min(total, Math.max(0, input.paid ?? 0)));
+      const remainingBeforeAdvance = rBase(total - cashPaid);
       const walkInName = await this.resolveEditWalkInName(tx, invoiceId, input);
       if (walkInName) {
         assertWalkInFullyPaid("suppliers", {
@@ -2151,10 +2200,21 @@ export class PurchasingService {
 
       let newJournalEntryId: string | null = null;
       if (journalLines.length >= 2) {
-        const purchaseStockCodes = new Set(["1311", "1312", "1313", "1314", "1315", "5112", "5911"]);
+        const purchaseStockCodes = new Set([
+          "1311",
+          "1312",
+          "1313",
+          "1314",
+          "1315",
+          "5112",
+          "5911",
+        ]);
         const taggedLines = journalLines.map((l) => {
           if (l.currency_code != null) return ensureLineOriginalAmounts(l, baseCurrencyForUpdate);
-          if (purchaseStockCodes.has(l.account_code) || (l.account_code.startsWith("13") && l.account_code !== "1316")) {
+          if (
+            purchaseStockCodes.has(l.account_code) ||
+            (l.account_code.startsWith("13") && l.account_code !== "1316")
+          ) {
             return { ...l, currency_code: baseCurrencyForUpdate, exchange_rate: 1 };
           }
           return ensureLineOriginalAmounts(

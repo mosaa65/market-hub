@@ -16,6 +16,7 @@ import { AccountingService } from "../../accounting/services/accounting.service"
 import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../infrastructure/sales.repository";
+import { CurrencyPrecision, roundMoney } from "../../../common/money";
 import {
   assertReturnDateNotBeforeInvoice,
   computeReturnSettlement,
@@ -234,6 +235,13 @@ export class SalesService {
         : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
       const fxRate = effective.exchangeRate;
 
+      // M-8: تقريب حسب منازل عملة المستند والأساسية (عملة 3 منازل مثل KWD تُحفظ بدقة).
+      const precision = new CurrencyPrecision(tx as any);
+      const baseDecimals = await precision.decimals(baseCurrency);
+      const docDecimals = await precision.decimals(effective.currencyCode);
+      const rBase = (v: number) => roundMoney(v, baseDecimals);
+      const rDoc = (v: number) => roundMoney(v, docDecimals);
+
       // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
@@ -241,10 +249,10 @@ export class SalesService {
       await this.assertProductCostsPositive(tx, input.items);
       const baseLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
-        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
-        const originalLineSubtotal = round2(item.quantity * originalUnitPrice);
-        const lineSubtotal = round2(item.quantity * baseUnitPrice);
-        subtotal = round2(subtotal + lineSubtotal);
+        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : rBase(originalUnitPrice * fxRate);
+        const originalLineSubtotal = rDoc(item.quantity * originalUnitPrice);
+        const lineSubtotal = rBase(item.quantity * baseUnitPrice);
+        subtotal = rBase(subtotal + lineSubtotal);
         return {
           item,
           originalUnitPrice,
@@ -256,8 +264,8 @@ export class SalesService {
 
       // الخصم يُرسل بعملة الفاتورة (عملة المستند)؛ الخادم يحوّله للأساسي بسعر الفاتورة المجمّد.
       // إذا كانت الفاتورة بالأساسية فإن السعر = 1 فلا تغيير على السلوك القديم.
-      const discountOriginal = round2(input.discount ?? 0);
-      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
+      const discountOriginal = rDoc(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : rBase(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -269,6 +277,7 @@ export class SalesService {
           taxRate: l.item.taxRate ?? 0,
         })),
         discount,
+        baseDecimals,
       );
       totalTax = taxed.totalTax;
 
@@ -285,14 +294,11 @@ export class SalesService {
         };
       });
 
-      const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const cashPaid = round2(
-        Math.min(
-          total,
-          Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total)),
-        ),
+      const total = rBase(Math.max(0, subtotal + totalTax - discount));
+      const cashPaid = rBase(
+        Math.min(total, Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total))),
       );
-      const remainingBeforeCredit = round2(total - cashPaid);
+      const remainingBeforeCredit = rBase(total - cashPaid);
       if (walkInName) {
         assertWalkInFullyPaid("customers", {
           remaining: remainingBeforeCredit,
@@ -365,8 +371,7 @@ export class SalesService {
                 currencyCode: directPaymentCurrency,
                 exchangeRate: directPaymentRate ?? 1,
                 originalAmount:
-                  input.paymentOriginalAmount ??
-                  round2(cashPaid / (directPaymentRate ?? 1)),
+                  input.paymentOriginalAmount ?? round2(cashPaid / (directPaymentRate ?? 1)),
               },
             ]
           : [];
@@ -1344,15 +1349,28 @@ export class SalesService {
       // إلى الأساسي، مطابقةً لعقد الإنشاء. القيمة الأساسية القديمة للفواتير الحالية لا تُعاد صياغتها.
       const editRateRaw = Number(header.exchange_rate ?? 1);
       const fxRate = editRateRaw > 0 ? editRateRaw : 1;
+      // M-8: تقريب حسسب منازل عملة المستند والأساسية (عملة 3 منازل مثل KWD تُحفظ بدقة).
+      const editBaseCodeForPrecision =
+        header.base_currency_code?.trim().toUpperCase() ||
+        (typeof this.salesRepo.getBaseCurrency === "function"
+          ? await this.salesRepo.getBaseCurrency(tx)
+          : (header.currency_code ?? "YER"));
+      const precision = new CurrencyPrecision(tx as any);
+      const baseDecimals = await precision.decimals(editBaseCodeForPrecision);
+      const docDecimals = await precision.decimals(
+        header.currency_code ?? editBaseCodeForPrecision,
+      );
+      const rBase = (v: number) => roundMoney(v, baseDecimals);
+      const rDoc = (v: number) => roundMoney(v, docDecimals);
       let subtotal = 0;
       let totalTax = 0;
       assertSalePricesPositive(input.items);
       await this.assertProductCostsPositive(tx, input.items);
       const baseUpdateLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
-        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
-        const lineSubtotal = round2(item.quantity * baseUnitPrice);
-        subtotal = round2(subtotal + lineSubtotal);
+        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : rBase(originalUnitPrice * fxRate);
+        const lineSubtotal = rBase(item.quantity * baseUnitPrice);
+        subtotal = rBase(subtotal + lineSubtotal);
         return {
           item,
           originalUnitPrice,
@@ -1361,8 +1379,8 @@ export class SalesService {
         };
       });
 
-      const discountOriginal = round2(input.discount ?? 0);
-      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
+      const discountOriginal = rDoc(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : rBase(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -1374,6 +1392,7 @@ export class SalesService {
           taxRate: l.item.taxRate ?? 0,
         })),
         discount,
+        baseDecimals,
       );
       totalTax = taxed.totalTax;
 
@@ -1389,14 +1408,11 @@ export class SalesService {
         };
       });
 
-      const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const cashPaid = round2(
-        Math.min(
-          total,
-          Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total)),
-        ),
+      const total = rBase(Math.max(0, subtotal + totalTax - discount));
+      const cashPaid = rBase(
+        Math.min(total, Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total))),
       );
-      const remainingBeforeCredit = round2(total - cashPaid);
+      const remainingBeforeCredit = rBase(total - cashPaid);
       if (walkInName) {
         assertWalkInFullyPaid("customers", {
           remaining: remainingBeforeCredit,
