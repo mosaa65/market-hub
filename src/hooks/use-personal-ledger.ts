@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRealtimeInvalidate } from "@/hooks/use-realtime-invalidate";
 import { nestApi } from "@/lib/api/nest-client";
 import type { PersonalVoucherListFilters } from "@/lib/personal-ledger/types";
 
@@ -15,19 +16,35 @@ export function usePersonalLedgerParties() {
   });
 }
 
-export function usePersonalLedgerVouchers(filters: PersonalVoucherListFilters = {}) {
+export function usePersonalLedgerVouchers(
+  filters: PersonalVoucherListFilters = {},
+  options: { enabled?: boolean } = {},
+) {
   return useQuery({
     queryKey: personalLedgerVouchersKey(filters),
     queryFn: async () => (await nestApi.personalLedger.listVouchers(filters)).vouchers,
+    enabled: options.enabled ?? true,
     staleTime: 15_000,
     retry: 1,
   });
 }
 
+export function usePersonalLedgerRealtime(enabled = true) {
+  useRealtimeInvalidate(
+    "personal-ledger",
+    ["personal_ledger_parties", "personal_ledger_vouchers"],
+    [["personal-ledger"]],
+    { enabled },
+  );
+}
+
 export function usePersonalLedgerMutations() {
   const queryClient = useQueryClient();
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["personal-ledger"] });
+  const refresh = async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["personal-ledger"],
+      refetchType: "all",
+    });
   };
 
   return {

@@ -94,7 +94,11 @@ export function PersonalPartyDetailsSheet({
       paymentCount: payments.length,
       totalReceipts: receipts.reduce((sum, v) => sum + (Number(v.amount) || 0), 0),
       receiptCount: receipts.length,
-      openingAmount: opening.reduce((sum, v) => sum + (Number(v.amount) || 0), 0),
+      openingAmount: opening.reduce(
+        (sum, v) =>
+          sum + (v.relation_type === "OPENING_PAYABLE" ? -1 : 1) * (Number(v.amount) || 0),
+        0,
+      ),
       hasOpening: opening.length > 0,
       reversedCount,
       totalCount: inCurrency.length,
@@ -356,7 +360,29 @@ export function PersonalPartyDetailsSheet({
                 <span>{isAr ? "الرصيد الافتتاحي" : "Opening balance"}</span>
                 <span className="font-mono font-semibold text-foreground">
                   {stats.hasOpening ? (
-                    <Ltr>{personalMoney(stats.openingAmount, currencyCode)}</Ltr>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Ltr>{personalMoney(Math.abs(stats.openingAmount), currencyCode)}</Ltr>
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold",
+                          stats.openingAmount > 0.005
+                            ? "text-amber-600 dark:text-amber-400"
+                            : stats.openingAmount < -0.005
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-muted-foreground",
+                        )}
+                      >
+                        {stats.openingAmount > 0.005
+                          ? isAr
+                            ? "(لك)"
+                            : "(Dr)"
+                          : stats.openingAmount < -0.005
+                            ? isAr
+                              ? "(له)"
+                              : "(Cr)"
+                            : ""}
+                      </span>
+                    </span>
                   ) : (
                     "—"
                   )}

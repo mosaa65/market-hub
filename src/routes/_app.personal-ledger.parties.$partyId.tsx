@@ -23,7 +23,11 @@ import {
   personalVoucherTypeLabel,
 } from "@/components/personal-ledger/personal-ledger-utils";
 import { useCurrencies } from "@/hooks/use-currencies";
-import { usePersonalLedgerParties, usePersonalLedgerVouchers } from "@/hooks/use-personal-ledger";
+import {
+  usePersonalLedgerParties,
+  usePersonalLedgerRealtime,
+  usePersonalLedgerVouchers,
+} from "@/hooks/use-personal-ledger";
 import { getCurrencySymbol } from "@/lib/currencies";
 import { useI18n } from "@/lib/i18n";
 import type { PersonalLedgerVoucher } from "@/lib/personal-ledger/types";
@@ -45,6 +49,7 @@ function PersonalPartyProfilePage() {
   const [voucherType, setVoucherType] = useState<PersonalVoucherDialogType | null>(null);
   const [printTarget, setPrintTarget] = useState<PersonalLedgerVoucher | null>(null);
 
+  usePersonalLedgerRealtime();
   const partiesQuery = usePersonalLedgerParties();
   const vouchersQuery = usePersonalLedgerVouchers({ partyId, limit: 5000 });
 

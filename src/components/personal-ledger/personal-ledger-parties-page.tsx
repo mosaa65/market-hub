@@ -36,7 +36,11 @@ import {
   type SortOption,
 } from "@/components/ui/table-toolbar";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
-import { usePersonalLedgerParties, usePersonalLedgerVouchers } from "@/hooks/use-personal-ledger";
+import {
+  usePersonalLedgerParties,
+  usePersonalLedgerRealtime,
+  usePersonalLedgerVouchers,
+} from "@/hooks/use-personal-ledger";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -55,6 +59,7 @@ export function PersonalLedgerPartiesPage() {
   const { lang } = useI18n();
   const ar = lang === "ar";
   const navigate = useNavigate();
+  usePersonalLedgerRealtime();
   const partiesQuery = usePersonalLedgerParties();
   const parties = useMemo(() => partiesQuery.data ?? [], [partiesQuery.data]);
   const { activeCurrencies, baseCurrency } = useCurrencies();
@@ -68,7 +73,12 @@ export function PersonalLedgerPartiesPage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PersonalLedgerParty | null>(null);
-  const [selected, setSelected] = useState<PersonalLedgerParty | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = useMemo(
+    () => (selectedId ? (parties.find((item) => item.id === selectedId) ?? null) : null),
+    [parties, selectedId],
+  );
+  const setSelected = (party: PersonalLedgerParty | null) => setSelectedId(party?.id ?? null);
   const [voucher, setVoucher] = useState<{
     type: PersonalVoucherDialogType;
     partyId: string;
@@ -78,6 +88,7 @@ export function PersonalLedgerPartiesPage() {
 
   const statementQuery = usePersonalLedgerVouchers(
     selected ? { partyId: selected.id, limit: 5000 } : { limit: 1 },
+    { enabled: Boolean(selected) },
   );
 
   // العملة المختارة من داخل نموذج الفلترة، وتعود للعملة الأساسية عند المسح.
