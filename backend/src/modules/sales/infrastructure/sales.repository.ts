@@ -12,6 +12,19 @@ export function round2(value: number): number {
   return value < 0 ? -r : r;
 }
 
+/**
+ * تصنيف إيراد السطر حسب دور الصنف وطبيعته — مصدر واحد مشترك بين البيع والمرتجع (H3).
+ * خدمة (item_nature أو item_class) ⇒ 4311، ناتج جانبي ⇒ 4211، وإلا إيراد سلع ⇒ 4111.
+ */
+export function revenueAccountCodeFromClassification(
+  itemClass: string | null | undefined,
+  itemNature: string | null | undefined,
+): string {
+  if (itemNature === "SERVICE" || itemClass === "SERVICE") return "4311";
+  if (itemClass === "BY_PRODUCT") return "4211";
+  return "4111";
+}
+
 import { PgService } from "../../../core/database/pg.service";
 import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 
@@ -674,11 +687,7 @@ export class SalesRepository {
       "SELECT item_class::text, item_nature::text FROM public.products WHERE id = $1::uuid",
       [productId],
     );
-    const itemClass = rows[0]?.item_class;
-    const itemNature = rows[0]?.item_nature;
-    if (itemNature === "SERVICE" || itemClass === "SERVICE") return "4311";
-    if (itemClass === "BY_PRODUCT") return "4211";
-    return "4111";
+    return revenueAccountCodeFromClassification(rows[0]?.item_class, rows[0]?.item_nature);
   }
 
   /**
