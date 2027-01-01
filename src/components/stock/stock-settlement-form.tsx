@@ -409,67 +409,53 @@ export function StockSettlementForm({
             ref={rootRef}
             data-form-nav-scope
             dir={isRtl ? "rtl" : "ltr"}
-            className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-0 lg:overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible p-1 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
           >
             {/* ───────────── عمود المستند والبنود */}
             <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
-                {/* ترويسة المستند المدمجة */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
-                      <Scale className="size-3.5" />
-                    </span>
-                    <h2 className="text-xs font-bold text-foreground">
-                      {isRtl ? "بنود التسوية الجردية" : "Stock count lines"}
-                    </h2>
-                    <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                      {toSystemDigits(lines.length)}
-                    </span>
-                  </div>
+                {/* أدوات المستودع المدمجة بدون ترويسة زائدة */}
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-b border-border/60 px-3 py-1.5">
+                  {warehouses.length > 0 && (
+                    <WarehousePicker
+                      options={warehouses.map((w) => ({
+                        id: w.id,
+                        name: w.name,
+                        name_ar: w.name_ar,
+                        is_default: Boolean(w.is_default),
+                      }))}
+                      value={warehouseId}
+                      onChange={setWarehouseId}
+                      lang={lang}
+                      dataFormNav
+                      onAddNew={() => setWarehouseDialogOpen(true)}
+                      className="h-9 w-auto min-w-36 rounded-xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
+                    />
+                  )}
 
-                  <div className="flex items-center gap-1.5">
-                    {warehouses.length > 0 && (
-                      <WarehousePicker
-                        options={warehouses.map((w) => ({
-                          id: w.id,
-                          name: w.name,
-                          name_ar: w.name_ar,
-                          is_default: Boolean(w.is_default),
-                        }))}
-                        value={warehouseId}
-                        onChange={setWarehouseId}
-                        lang={lang}
-                        dataFormNav
-                        onAddNew={() => setWarehouseDialogOpen(true)}
-                        className="h-9 w-auto min-w-36 rounded-xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
-                      />
-                    )}
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setWarehouseDialogOpen(true)}
+                    className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 dark:text-amber-400"
+                    title={isRtl ? "إضافة مستودع جديد" : "Add warehouse"}
+                    aria-label={isRtl ? "إضافة مستودع جديد" : "Add warehouse"}
+                  >
+                    <Plus className="size-4" />
+                  </button>
 
+                  {lines.length > 0 && (
                     <button
                       type="button"
                       tabIndex={-1}
-                      onClick={() => setWarehouseDialogOpen(true)}
-                      className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 dark:text-amber-400"
-                      title={isRtl ? "إضافة مستودع جديد" : "Add warehouse"}
-                      aria-label={isRtl ? "إضافة مستودع جديد" : "Add warehouse"}
+                      onClick={() => setLines([])}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-semibold text-muted-foreground transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600"
+                      title={isRtl ? "تفريغ كل البنود" : "Clear all lines"}
                     >
-                      <Plus className="size-4" />
+                      <Trash2 className="size-3" />
+                      <span className="hidden sm:inline">{isRtl ? "تفريغ" : "Clear"}</span>
                     </button>
-
-                    {lines.length > 0 && (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setLines([])}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-surface px-2 py-0.5 text-[10px] font-semibold text-muted-foreground transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600"
-                        title={isRtl ? "تفريغ كل البنود" : "Clear all lines"}
-                      >
-                        <Trash2 className="size-3" />
-                        <span className="hidden sm:inline">{isRtl ? "تفريغ" : "Clear"}</span>
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
 
                 {/* البحث + جدول البنود */}

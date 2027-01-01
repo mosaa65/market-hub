@@ -2171,44 +2171,11 @@ export function SalesInvoiceComposer({
             ref={rootRef}
             data-form-nav-scope
             dir={isRtl ? "rtl" : "ltr"}
-            className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
+            className="flex flex-col flex-1 min-h-0 overflow-visible gap-3 p-1 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
           >
             {/* ───────────────────────────── عمود المستند */}
             <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible lg:overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
-                {/* ترويسة المستند */}
-                {/* على الجوال تختفي هذه الترويسة، ويحل محلها صف البحث + المستودع (مطابق للمشتريات). */}
-                <div className="hidden shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2 lg:flex">
-                  <div className="flex items-center gap-2">
-                    <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
-                      <FileText className="size-3.5" />
-                    </span>
-                    <h2 className="text-xs font-bold text-foreground">
-                      {isRtl ? "بنود المستند" : "Document lines"}
-                    </h2>
-                    <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                      {toSystemDigits(cart.length)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {lastInvoice?.number && (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setLuxuryPreviewOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary transition hover:bg-primary/20"
-                        title={isRtl ? "معاينة آخر فاتورة صدرت" : "Preview last invoice"}
-                      >
-                        <Receipt className="size-3" />
-                        <span>
-                          {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
                 {/* البحث + البنود — الجسم الوحيد الذي يتمرّر */}
                 <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 sm:p-3">
                   <div className="-mx-2.5 -mt-2.5 flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:-mx-3 sm:-mt-3 sm:p-3 lg:mx-0 lg:mt-0 lg:border-0 lg:bg-none lg:p-0">
@@ -2228,6 +2195,20 @@ export function SalesInvoiceComposer({
                         }
                       />
                     </div>
+                    {lastInvoice?.number && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => setLuxuryPreviewOpen(true)}
+                        className="hidden shrink-0 items-center gap-1 rounded-xl border border-primary/20 bg-primary/10 px-2.5 py-2 text-[10px] font-bold text-primary transition hover:bg-primary/20 lg:inline-flex"
+                        title={isRtl ? "معاينة آخر فاتورة صدرت" : "Preview last invoice"}
+                      >
+                        <Receipt className="size-3" />
+                        <span>
+                          {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
+                        </span>
+                      </button>
+                    )}
                   </div>
 
                   <div

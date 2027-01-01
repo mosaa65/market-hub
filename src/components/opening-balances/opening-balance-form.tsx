@@ -626,26 +626,14 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
             ref={rootRef}
             data-form-nav-scope
             dir={isRtl ? "rtl" : "ltr"}
-            className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-0 lg:overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible p-1 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
           >
             {/* ───────────────────────────── عمود المستند والبنود */}
             <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
-                {/* ترويسة المستند المدمجة */}
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
-                      <Scale className="size-3.5" />
-                    </span>
-                    <h2 className="text-xs font-bold text-foreground">
-                      {isRtl ? "بنود القيد الافتتاحي" : "Opening balance lines"}
-                    </h2>
-                    <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                      {toSystemDigits(entry.draft.length)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
+                {/* أدوات سريعة مدمجة بدون ترويسة زائدة */}
+                {(lastSavedDoc || warehouses.length > 0 || entry.draft.length > 0) && (
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 border-b border-border/60 px-3 py-1.5">
                     {lastSavedDoc && (
                       <button
                         type="button"
@@ -702,7 +690,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                       </button>
                     )}
                   </div>
-                </div>
+                )}
 
                 {/* البحث + جدول البنود */}
                 <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
