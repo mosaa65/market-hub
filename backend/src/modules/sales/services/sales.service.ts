@@ -286,7 +286,12 @@ export class SalesService {
       });
 
       const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
+      const cashPaid = round2(
+        Math.min(
+          total,
+          Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total)),
+        ),
+      );
       const remainingBeforeCredit = round2(total - cashPaid);
       if (walkInName) {
         assertWalkInFullyPaid("customers", {
@@ -312,10 +317,43 @@ export class SalesService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      const directPaymentCurrency = (input.paymentCurrencyCode ?? "").trim().toUpperCase();
+      let directPaymentRate: number | undefined =
+        input.paymentExchangeRate != null && input.paymentExchangeRate > 0
+          ? input.paymentExchangeRate
+          : undefined;
+      if (
+        tenderSplits.length === 0 &&
+        cashPaid > 0 &&
+        directPaymentCurrency &&
+        !directPaymentRate
+      ) {
+        if (directPaymentCurrency === effective.currencyCode) {
+          directPaymentRate = fxRate;
+        } else if (directPaymentCurrency === effective.baseCurrencyCode) {
+          directPaymentRate = 1;
+        } else if (
+          this.currencyService &&
+          typeof this.currencyService.resolveRateInner === "function"
+        ) {
+          const resolved = await this.currencyService.resolveRateInner(
+            tx,
+            directPaymentCurrency,
+            effective.baseCurrencyCode,
+            input.saleDate ?? businessTodayKey(),
+            resolveCompanyContext(session).companyId,
+          );
+          directPaymentRate = resolved.rate;
+        } else {
+          throw new BusinessRuleError(
+            `يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency} — لا يمكن افتراض السعر 1`,
+          );
+        }
+      }
       // الدفع المباشر قد يكون بعملة أجنبية حتى مع بقاء الفاتورة بالعملة الأساسية.
       // نحوله إلى سطر دفع موثق ليستفيد منه سجل العميل والخزينة والتقارير.
       const directTenderSplits =
-        tenderSplits.length === 0 && cashPaid > 0 && input.paymentCurrencyCode
+        tenderSplits.length === 0 && cashPaid > 0 && directPaymentCurrency
           ? [
               {
                 method: input.paymentMethod,
@@ -324,11 +362,11 @@ export class SalesService {
                 cashboxId: input.cashboxId ?? null,
                 bankAccountId: input.bankAccountId ?? null,
                 reference: input.paymentReference ?? null,
-                currencyCode: input.paymentCurrencyCode,
-                exchangeRate: input.paymentExchangeRate ?? 1,
+                currencyCode: directPaymentCurrency,
+                exchangeRate: directPaymentRate ?? 1,
                 originalAmount:
                   input.paymentOriginalAmount ??
-                  round2(cashPaid / (input.paymentExchangeRate ?? 1)),
+                  round2(cashPaid / (directPaymentRate ?? 1)),
               },
             ]
           : [];
@@ -592,12 +630,12 @@ export class SalesService {
             debit: cashPaid,
             // M2: سطر الدفع المباشر يحمل عملة الدفع الصريحة إن وُجدت (قد تخالف
             // عملة الفاتورة)، وإلا يُوسم بعملة الفاتورة في الخطوة التالية.
-            currency_code: input.paymentCurrencyCode ?? undefined,
-            exchange_rate: input.paymentExchangeRate ?? undefined,
+            currency_code: directPaymentCurrency || undefined,
+            exchange_rate: directPaymentRate ?? undefined,
             original_debit:
               input.paymentOriginalAmount ??
-              (input.paymentExchangeRate && input.paymentExchangeRate > 0
-                ? round2(cashPaid / input.paymentExchangeRate)
+              (directPaymentRate && directPaymentRate > 0
+                ? round2(cashPaid / directPaymentRate)
                 : undefined),
             memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
           });
@@ -1352,7 +1390,12 @@ export class SalesService {
       });
 
       const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
+      const cashPaid = round2(
+        Math.min(
+          total,
+          Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total)),
+        ),
+      );
       const remainingBeforeCredit = round2(total - cashPaid);
       if (walkInName) {
         assertWalkInFullyPaid("customers", {

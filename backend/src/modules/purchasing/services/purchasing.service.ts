@@ -774,6 +774,8 @@ export class PurchasingService {
         journalLines.push({
           account_code: "2111",
           credit: remaining,
+          partner_type: "supplier",
+          partner_id: input.supplierId,
           memo: `ذمم موردين — فاتورة مشتريات ${invoiceNumber}`,
         });
       }
@@ -792,6 +794,8 @@ export class PurchasingService {
           journalLines.push({
             account_code: "2111",
             credit: cAmount,
+            partner_type: "supplier",
+            partner_id: cost.supplierId,
             currency_code: cost.currencyCode,
             exchange_rate: cost.exchangeRate,
             original_credit: cost.originalAmount,
@@ -1334,6 +1338,8 @@ export class PurchasingService {
         journalLines.push({
           account_code: "2111",
           debit: settlement.partySettled,
+          partner_type: "supplier",
+          partner_id: input.supplierId,
           memo: toSupplierCredit
             ? `رصيد لدى المورد من مرتجع ${returnNumber}`
             : `تسوية ذمم المورد ${returnNumber}`,
@@ -1645,13 +1651,43 @@ export class PurchasingService {
         (header.currency_code ?? "").trim().toUpperCase() ||
         baseCurrencyForUpdate;
       const previousRate = Number(previousSingleSplit?.exchange_rate ?? 0);
-      const directPaymentRate =
-        input.paymentExchangeRate ??
-        (input.paymentCurrencyCode == null && previousRate > 0
-          ? previousRate
-          : directPaymentCurrency != null && directPaymentCurrency === header.currency_code
-            ? fxRate
-            : 1);
+      let directPaymentRate: number;
+      if (input.paymentExchangeRate != null && input.paymentExchangeRate > 0) {
+        directPaymentRate = input.paymentExchangeRate;
+      } else if (input.paymentCurrencyCode == null && previousRate > 0) {
+        directPaymentRate = previousRate;
+      } else if (
+        directPaymentCurrency != null &&
+        directPaymentCurrency === (header.currency_code ?? "").trim().toUpperCase()
+      ) {
+        directPaymentRate = fxRate;
+      } else if (directPaymentCurrency === baseCurrencyForUpdate) {
+        directPaymentRate = 1;
+      } else if (
+        cashPaid > 0 &&
+        this.currencyService &&
+        typeof this.currencyService.resolveRateInner === "function"
+      ) {
+        const resolved = await this.currencyService.resolveRateInner(
+          tx,
+          directPaymentCurrency,
+          baseCurrencyForUpdate,
+          targetInvoiceDate ?? businessTodayKey(),
+          resolveCompanyContext(session).companyId,
+        );
+        directPaymentRate = resolved.rate;
+      } else if (cashPaid > 0 && input.paymentMethod !== "split") {
+        throw new BusinessRuleError(
+          `يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency} — لا يمكن افتراض السعر 1`,
+        );
+      } else {
+        directPaymentRate = 1;
+      }
+      if (cashPaid > 0 && !(directPaymentRate > 0)) {
+        throw new BusinessRuleError(
+          `سعر صرف الدفعة للعملة ${directPaymentCurrency} يجب أن يكون أكبر من صفر`,
+        );
+      }
       const directTenderSplits =
         input.paymentMethod !== "split" && cashPaid > 0 && directPaymentCurrency
           ? [
@@ -2060,6 +2096,8 @@ export class PurchasingService {
         journalLines.push({
           account_code: "2111",
           credit: remainingBeforeAdvance,
+          partner_type: "supplier",
+          partner_id: input.supplierId,
           memo: `ذمم موردين — فاتورة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
         });
       }
@@ -2077,6 +2115,8 @@ export class PurchasingService {
           journalLines.push({
             account_code: "2111",
             credit: cAmount,
+            partner_type: "supplier",
+            partner_id: cost.supplierId,
             currency_code: cost.currencyCode,
             exchange_rate: cost.exchangeRate,
             original_credit: cost.originalAmount,

@@ -2896,7 +2896,7 @@ export class TreasuryService {
       }
 
       const { rows } = await tx.query(
-        `SELECT id, voucher_number, status, journal_entry_id, coalesce(revision_count, 1) AS revision_count
+        `SELECT id, voucher_number, voucher_date::text AS voucher_date, status, journal_entry_id, coalesce(revision_count, 1) AS revision_count
            FROM public.treasury_vouchers
           WHERE id = $1::uuid FOR UPDATE`,
         [voucherId],
@@ -2937,6 +2937,7 @@ export class TreasuryService {
         const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
           entryId: voucher.journal_entry_id,
           reason: `عكس السند ${voucher.voucher_number}: ${input.reason.trim()}`,
+          reversalDate: voucher.voucher_date ?? null,
         });
         reversalJournalEntryId = rev.reversalId;
       }

@@ -429,7 +429,7 @@ export async function reversePackaging(
   for (const invoiceId of invoices) await deps.markSalesMovementsSuperseded(tx, invoiceId);
 
   const { rows: entries } = await tx.query(
-    `SELECT e.id::text AS id
+    `SELECT e.id::text AS id, e.entry_date::text AS entry_date
        FROM public.journal_entries e
       WHERE e.source_type = 'milling_packaging_cost'
         AND e.source_id = $1::uuid
@@ -442,10 +442,11 @@ export async function reversePackaging(
     [op.operation_id],
   );
   const reversedEntryIds: string[] = [];
-  for (const e of entries as Array<{ id: string }>) {
+  for (const e of entries as Array<{ id: string; entry_date?: string | null }>) {
     await deps.accountingService.reverseJournalEntryInner(tx, session, {
       entryId: e.id,
       reason: `مواد تعبئة الطحن ${op.operation_number}: ${reason}`,
+      ...(e.entry_date ? { reversalDate: String(e.entry_date).slice(0, 10) } : {}),
     });
     reversedEntryIds.push(e.id);
   }
