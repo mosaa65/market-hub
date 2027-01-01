@@ -13,16 +13,15 @@ import { readBaseCurrency } from "../../../common/money/money";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { CurrencyService } from "./currency.service";
-import { computeRealizedFx, computeUnrealizedFx, normalizeRate, round2 } from "./fx-calculator";
+import { computeRealizedFx, computeRevaluationDelta, round2 } from "./fx-calculator";
 
 /** أكواد حسابات فروقات العملة (Seed: 4913 أرباح، 5711 خسائر — موجود). */
 export const FX_GAIN_ACCOUNT_CODE = "4913";
 export const FX_LOSS_ACCOUNT_CODE = "5711";
 
 /**
- * اتجاه إعادة التقييم المحاسبي حسب طبيعة الحساب (من account_type في دليل الحسابات).
- * - ASSET: صعود السعر = ربح (زيادة قيمة الأصل)، هبوط = خسارة.
- * - LIABILITY: صعود السعر = خسارة (زيادة الالتزام)، هبوط = ربح.
+ * طبيعة الحساب (من account_type في دليل الحسابات) — وصفية للعرض.
+ * الربح/الخسارة يُحددان من إشارة الرصيد: Δ = الأجنبي الموقّع × السعر الجديد − الأساسي الموقّع.
  */
 export type RevaluationSide = "ASSET" | "LIABILITY";
 
@@ -43,6 +42,26 @@ interface RevaluationBalanceRow {
   currency_code: string;
   foreign_balance: string;
   base_balance: string;
+}
+
+/** بند إعادة تقييم محسوب؛ المبالغ موقّعة (مدين − دائن) وgain_loss موجب = ربح. */
+export interface RevaluationItem {
+  account_code: string;
+  account_name: string;
+  account_type: string | null;
+  side: RevaluationSide;
+  unclassified: boolean;
+  partner_type: string | null;
+  partner_id: string | null;
+  currency_code: string;
+  foreign_balance: number;
+  old_rate: number;
+  new_rate: number;
+  base_before: number;
+  base_after: number;
+  gain_loss: number;
+  /** رصيد أساسي متبقٍ بلا رصيد أجنبي (A2) — يُصفّى بالكامل. */
+  residual_only: boolean;
 }
 
 function balanceKey(
@@ -120,7 +139,8 @@ export class FxService {
   }
 
   /**
-   * جانب إعادة التقييم من نوع الحساب في دليل الحسابات (المصدر الوحيد للتصنيف).
+   * طبيعة الحساب من دليل الحسابات — للعرض والتحذير فقط.
+   * الإشارة المحاسبية للفرق تُؤخذ من إشارة الرصيد الفعلي (computeRevaluationDelta) لا من هنا.
    */
   static resolveRevaluationSide(accountType: string | null | undefined): {
     side: RevaluationSide;
@@ -130,14 +150,6 @@ export class FxService {
     if (t === "ASSET") return { side: "ASSET", unclassified: false };
     if (t === "LIABILITY") return { side: "LIABILITY", unclassified: false };
     return { side: "ASSET", unclassified: true };
-  }
-
-  /**
-   * يحدد الإشارة المحاسبية النهائية للفرق غير المحقق:
-   *   موجب = ربح غير محقق، سالب = خسارة غير محققة.
-   */
-  static accountingGainLoss(rawGainLoss: number, side: RevaluationSide): number {
-    return side === "LIABILITY" ? -rawGainLoss : rawGainLoss;
   }
 
   private async assertRevaluationRole(tx: PoolClient, session: ServerSession): Promise<void> {
@@ -152,6 +164,7 @@ export class FxService {
   /**
    * يستعلم الأرصدة الأجنبية لكل (حساب، طرف، عملة) شاملةً تسويات إعادة التقييم السابقة
    * (عبر reval_currency_code) في القيمة الأساسية فقط دون تضخيم الرصيد الأجنبي.
+   * يُعيد أيضاً الأرصدة الأساسية المتبقية التي صار رصيدها الأجنبي صفراً (A2) لتُصفّى.
    */
   private async queryForeignBalances(
     tx: PoolClient,
@@ -191,10 +204,94 @@ export class FxService {
                 ),
                 2
               ) <> 0
+           OR round(coalesce(sum(jl.debit - jl.credit), 0), 2) <> 0
         ORDER BY a.code, coalesce(jl.reval_currency_code, jl.currency_code)`,
       [date, baseCurrency],
     );
     return rows;
+  }
+
+  /**
+   * دالة الحساب الموحّدة (L3) التي تستدعيها المعاينة والترحيل معاً، فلا يختلفان أبداً.
+   * الإشارة مأخوذة من الرصيد الفعلي وليس من نوع الحساب (A4).
+   */
+  private async computeRevaluation(
+    tx: PoolClient,
+    date: string,
+    baseCurrency: string,
+    companyId: string | null,
+  ): Promise<{ items: RevaluationItem[]; missingRateCurrencies: string[] }> {
+    const balances = await this.queryForeignBalances(tx, date, baseCurrency);
+    const items: RevaluationItem[] = [];
+    const missingRateSet = new Set<string>();
+    const rateCache = new Map<string, number | null>();
+
+    for (const b of balances) {
+      const ccy = b.currency_code.trim().toUpperCase();
+      const foreignSigned = round2(Number(b.foreign_balance));
+      const baseSigned = round2(Number(b.base_balance));
+      if (foreignSigned === 0 && baseSigned === 0) continue;
+
+      let newRate = rateCache.get(ccy);
+      if (newRate === undefined) {
+        try {
+          const r = await this.currencyService.resolveRateInner(
+            tx,
+            ccy,
+            baseCurrency,
+            date,
+            companyId,
+          );
+          newRate = r.rate > 0 ? r.rate : null;
+        } catch {
+          newRate = null;
+        }
+        rateCache.set(ccy, newRate);
+      }
+      if (newRate === null) {
+        missingRateSet.add(ccy);
+        continue;
+      }
+
+      const { baseBefore, baseAfter, delta, oldRate } = computeRevaluationDelta({
+        foreignSigned,
+        baseSigned,
+        newRate,
+      });
+      const { side, unclassified } = FxService.resolveRevaluationSide(b.account_type);
+      items.push({
+        account_code: b.account_code,
+        account_name: b.account_name ?? b.account_code,
+        account_type: b.account_type,
+        side,
+        unclassified,
+        partner_type: b.partner_type,
+        partner_id: b.partner_id,
+        currency_code: ccy,
+        foreign_balance: foreignSigned,
+        old_rate: oldRate,
+        new_rate: newRate,
+        base_before: baseBefore,
+        base_after: baseAfter,
+        gain_loss: delta,
+        residual_only: foreignSigned === 0,
+      });
+    }
+    return { items, missingRateCurrencies: Array.from(missingRateSet) };
+  }
+
+  private static totals(items: Array<{ gain_loss: number }>): {
+    totalGain: number;
+    totalLoss: number;
+    net: number;
+  } {
+    const totalGain = round2(
+      items.filter((i) => i.gain_loss > 0).reduce((s, i) => s + i.gain_loss, 0),
+    );
+    const totalLoss = round2(
+      items.filter((i) => i.gain_loss < 0).reduce((s, i) => s - i.gain_loss, 0),
+    );
+    return { totalGain, totalLoss, net: round2(totalGain - totalLoss) };
   }
 
   /**
@@ -207,22 +304,7 @@ export class FxService {
   ): Promise<{
     revaluationDate: string;
     baseCurrency: string;
-    items: Array<{
-      account_code: string;
-      account_name: string;
-      account_type: string | null;
-      side: RevaluationSide;
-      unclassified: boolean;
-      partner_type: string | null;
-      partner_id: string | null;
-      currency_code: string;
-      foreign_balance: number;
-      old_rate: number;
-      new_rate: number;
-      base_before: number;
-      base_after: number;
-      gain_loss: number;
-    }>;
+    items: RevaluationItem[];
     totalGain: number;
     totalLoss: number;
     net: number;
@@ -232,93 +314,19 @@ export class FxService {
       await this.assertRevaluationRole(tx, session);
       const date = input.revaluationDate ?? businessTodayKey();
       const baseCurrency = await readBaseCurrency(tx);
-      const balances = await this.queryForeignBalances(tx, date, baseCurrency);
-
-      const items: Array<{
-        account_code: string;
-        account_name: string;
-        account_type: string | null;
-        side: RevaluationSide;
-        unclassified: boolean;
-        partner_type: string | null;
-        partner_id: string | null;
-        currency_code: string;
-        foreign_balance: number;
-        old_rate: number;
-        new_rate: number;
-        base_before: number;
-        base_after: number;
-        gain_loss: number;
-      }> = [];
-      const missingRateSet = new Set<string>();
-
-      for (const b of balances) {
-        const foreignBalance = round2(Math.abs(Number(b.foreign_balance)));
-        const baseBalance = round2(Math.abs(Number(b.base_balance)));
-        if (foreignBalance === 0) continue;
-        // الحفاظ على دقة السعر القديم (حتى 10 منازل عشرية) لتفادي فروق تقريب وهمية.
-        const oldRate = normalizeRate(baseBalance / foreignBalance) || 1;
-        let newRate = 0;
-        try {
-          const r = await this.currencyService.resolveRateInner(
-            tx,
-            b.currency_code,
-            baseCurrency,
-            date,
-            resolveCompanyContext(session).companyId,
-          );
-          newRate = r.rate;
-        } catch {
-          missingRateSet.add(b.currency_code.trim().toUpperCase());
-          continue;
-        }
-        if (!(newRate > 0)) {
-          missingRateSet.add(b.currency_code.trim().toUpperCase());
-          continue;
-        }
-        const {
-          baseBefore,
-          baseAfter,
-          gainLoss: rawGain,
-        } = computeUnrealizedFx({
-          foreignBalance,
-          oldRate,
-          newRate,
-        });
-        const { side, unclassified } = FxService.resolveRevaluationSide(b.account_type);
-        const gainLoss = FxService.accountingGainLoss(rawGain, side);
-        items.push({
-          account_code: b.account_code,
-          account_name: b.account_name ?? b.account_code,
-          account_type: b.account_type,
-          side,
-          unclassified,
-          partner_type: b.partner_type,
-          partner_id: b.partner_id,
-          currency_code: b.currency_code,
-          foreign_balance: foreignBalance,
-          old_rate: oldRate,
-          new_rate: newRate,
-          base_before: baseBefore,
-          base_after: baseAfter,
-          gain_loss: gainLoss,
-        });
-      }
-
-      const totalGain = round2(
-        items.filter((i) => i.gain_loss > 0).reduce((s, i) => s + i.gain_loss, 0),
+      const { items, missingRateCurrencies } = await this.computeRevaluation(
+        tx,
+        date,
+        baseCurrency,
+        resolveCompanyContext(session).companyId,
       );
-      const totalLoss = round2(
-        items.filter((i) => i.gain_loss < 0).reduce((s, i) => s - i.gain_loss, 0),
-      );
+      const nonZero = items.filter((i) => i.gain_loss !== 0);
       return {
         revaluationDate: date,
         baseCurrency,
-        items,
-        totalGain,
-        totalLoss,
-        net: round2(totalGain - totalLoss),
-        missingRateCurrencies: Array.from(missingRateSet),
+        items: nonZero,
+        ...FxService.totals(nonZero),
+        missingRateCurrencies,
       };
     });
   }
@@ -326,7 +334,8 @@ export class FxService {
   /**
    * ترحيل إعادة تقييم الأرصدة بعملة أجنبية (Unrealized FX).
    * - يمنع تكرار إعادة التقييم النشطة لنفس التاريخ والشركة.
-   * - يعيد احتساب الأرصدة وأسعار الصرف من الخادم (لا يثق بقيم الواجهة).
+   * - يعيد احتساب الأرصدة وأسعار الصرف من الخادم بنفس دالة المعاينة (لا يثق بقيم الواجهة).
+   * - قفل استشاري على مستوى الشركة يمنع ترحيلين متزامنين (L2).
    * - يوسم سطور التعديل بـ reval_currency_code لاحتسابها في المعاينات اللاحقة.
    */
   async postRevaluation(
@@ -360,6 +369,11 @@ export class FxService {
       const companyId = resolveCompanyContext(session).companyId;
       const baseCurrency = await readBaseCurrency(tx);
 
+      // L2: ترحيل واحد لكل شركة في اللحظة نفسها.
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        `fx_revaluation:${companyId ?? "default"}`,
+      ]);
+
       // منع ترحيل أكثر من إعادة تقييم نشطة لنفس التاريخ والشركة.
       const { rows: dupRows } = await tx.query<{ id: string }>(
         `SELECT id::text AS id
@@ -376,13 +390,18 @@ export class FxService {
         );
       }
 
-      // إعادة احتساب الأرصدة من الدفتر مباشرةً لمنع التلاعب بالرصيد أو السعر من العميل.
-      const dbBalances = await this.queryForeignBalances(tx, date, baseCurrency);
-      const balanceMap = new Map<string, RevaluationBalanceRow>();
-      for (const row of dbBalances) {
-        balanceMap.set(
-          balanceKey(row.account_code, row.partner_type, row.partner_id, row.currency_code),
-          row,
+      // إعادة احتساب الأرصدة من الدفتر مباشرةً بنفس دالة المعاينة.
+      const { items: serverItems, missingRateCurrencies } = await this.computeRevaluation(
+        tx,
+        date,
+        baseCurrency,
+        companyId,
+      );
+      const serverMap = new Map<string, RevaluationItem>();
+      for (const it of serverItems) {
+        serverMap.set(
+          balanceKey(it.account_code, it.partner_type, it.partner_id, it.currency_code),
+          it,
         );
       }
 
@@ -396,27 +415,8 @@ export class FxService {
         accountsByCode.set(code, accRows[0]);
       }
 
-      const rateCache = new Map<string, number>();
-      const resolveNewRate = async (currencyCode: string): Promise<number> => {
-        const ccy = currencyCode.trim().toUpperCase();
-        const cached = rateCache.get(ccy);
-        if (cached !== undefined) return cached;
-        const resolved = await this.currencyService.resolveRateInner(
-          tx,
-          ccy,
-          baseCurrency,
-          date,
-          companyId,
-        );
-        if (!(resolved.rate > 0)) {
-          throw new BusinessRuleError(`لا يوجد سعر صرف صالح للعملة ${ccy} بتاريخ ${date}`);
-        }
-        rateCache.set(ccy, resolved.rate);
-        return resolved.rate;
-      };
-
       const seenKeys = new Set<string>();
-      const computed = [];
+      const computed: Array<RevaluationItem & { accountId: string }> = [];
       for (const it of input.items) {
         const ccy = it.currency_code.trim().toUpperCase();
         const key = balanceKey(it.account_code, it.partner_type, it.partner_id, ccy);
@@ -424,56 +424,25 @@ export class FxService {
           throw new BusinessRuleError(`تم تكرار البند (${it.account_code} / ${ccy}) في نفس الطلب`);
         }
         seenKeys.add(key);
-
-        const dbRow = balanceMap.get(key);
-        if (!dbRow) {
+        if (missingRateCurrencies.includes(ccy)) {
+          throw new BusinessRuleError(`لا يوجد سعر صرف صالح للعملة ${ccy} بتاريخ ${date}`);
+        }
+        const serverItem = serverMap.get(key);
+        if (!serverItem) {
           throw new BusinessRuleError(
             `الرصيد الأجنبي للحساب ${it.account_code} (${ccy}) غير موجود أو تغيّر حتى تاريخ ${date} — أعد المعاينة`,
           );
         }
-        const foreignBalance = round2(Math.abs(Number(dbRow.foreign_balance)));
-        const baseBalance = round2(Math.abs(Number(dbRow.base_balance)));
-        if (foreignBalance === 0) continue;
-
-        const oldRate = normalizeRate(baseBalance / foreignBalance) || 1;
-        const newRate = await resolveNewRate(ccy);
-        const raw = computeUnrealizedFx({
-          foreignBalance,
-          oldRate,
-          newRate,
-        });
         const account = accountsByCode.get(it.account_code)!;
-        const { side, unclassified } = FxService.resolveRevaluationSide(
-          account.account_type ?? dbRow.account_type,
-        );
-        if (unclassified) {
+        if (serverItem.unclassified) {
           this.logger.warn(
-            `حساب ${it.account_code} بلا نوع (${account.account_type ?? "null"}) — عُومل كأصل افتراضيًا ويحتاج تصنيفًا في دليل الحسابات`,
+            `حساب ${it.account_code} بلا نوع (${account.account_type ?? "null"}) — يحتاج تصنيفًا في دليل الحسابات`,
           );
         }
-        const gainLoss = FxService.accountingGainLoss(raw.gainLoss, side);
-        computed.push({
-          account_code: it.account_code,
-          partner_type: it.partner_type ?? null,
-          partner_id: it.partner_id ?? null,
-          currency_code: ccy,
-          foreign_balance: foreignBalance,
-          old_rate: oldRate,
-          new_rate: newRate,
-          ...raw,
-          gainLoss,
-          side,
-          unclassified,
-          accountId: account.id,
-        });
+        computed.push({ ...serverItem, accountId: account.id });
       }
 
-      const totalGain = round2(
-        computed.filter((c) => c.gainLoss > 0).reduce((s, c) => s + c.gainLoss, 0),
-      );
-      const totalLoss = round2(
-        computed.filter((c) => c.gainLoss < 0).reduce((s, c) => s - c.gainLoss, 0),
-      );
+      const { totalGain, totalLoss } = FxService.totals(computed);
 
       let revaluationId: string;
       try {
@@ -509,9 +478,9 @@ export class FxService {
             c.foreign_balance,
             c.old_rate,
             c.new_rate,
-            c.baseBefore,
-            c.baseAfter,
-            c.gainLoss,
+            c.base_before,
+            c.base_after,
+            c.gain_loss,
           ],
         );
       }
@@ -530,9 +499,9 @@ export class FxService {
         reval_currency_code?: string | null;
       }> = [];
       for (const c of computed) {
-        if (c.gainLoss === 0) continue;
-        const amount = Math.abs(c.gainLoss);
-        if (c.gainLoss > 0) {
+        if (c.gain_loss === 0) continue;
+        const amount = Math.abs(c.gain_loss);
+        if (c.gain_loss > 0) {
           lines.push({
             account_code: c.account_code,
             debit: amount,

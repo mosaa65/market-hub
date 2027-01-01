@@ -58,3 +58,34 @@ export function normalizeRate(rate: number): number {
   // نحافظ على 10 منازل كحد أقصى (numeric(24,10)).
   return Math.round(rate * 1e10) / 1e10;
 }
+
+/**
+ * فرق إعادة التقييم بالإشارة الفعلية للرصيد (A4):
+ *   القيمة الجديدة = الرصيد الأجنبي الموقّع × سعر نهاية الفترة
+ *   الفرق Δ = القيمة الجديدة − الرصيد الأساسي الموقّع
+ * الإشارة هنا إشارة "مدين − دائن": Δ موجبة ⇒ مدين الحساب ودائن أرباح الفروق،
+ * وΔ سالبة ⇒ مدين خسائر الفروق ودائن الحساب. لا حاجة إلى نوع الحساب إطلاقاً،
+ * فتصح الحالات العكسية (بنك مكشوف، دفعة مقدمة لمورد، عميل دائن).
+ * عندما يكون الرصيد الأجنبي صفراً (A2) تكون القيمة الجديدة صفراً ويُصفّى الرصيد الأساسي المتبقي.
+ */
+export function computeRevaluationDelta(input: {
+  foreignSigned: number;
+  baseSigned: number;
+  newRate: number;
+  decimals?: number;
+}): { baseBefore: number; baseAfter: number; delta: number; oldRate: number } {
+  const decimals = input.decimals ?? 2;
+  const f = Math.pow(10, decimals);
+  const round = (v: number) => {
+    const r = Math.round((Math.abs(v) + Number.EPSILON) * f) / f;
+    return v < 0 ? -r : r;
+  };
+  const baseBefore = round(input.baseSigned);
+  const baseAfter = round(input.foreignSigned * input.newRate);
+  const foreignAbs = Math.abs(input.foreignSigned);
+  const oldRate =
+    foreignAbs > 0
+      ? normalizeRate(Math.abs(baseBefore) / foreignAbs) || input.newRate
+      : input.newRate;
+  return { baseBefore, baseAfter, delta: round(baseAfter - baseBefore), oldRate };
+}
