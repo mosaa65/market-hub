@@ -165,6 +165,7 @@ export class FxService {
    * يستعلم الأرصدة الأجنبية لكل (حساب، طرف، عملة) شاملةً تسويات إعادة التقييم السابقة
    * (عبر reval_currency_code) في القيمة الأساسية فقط دون تضخيم الرصيد الأجنبي.
    * يُعيد أيضاً الأرصدة الأساسية المتبقية التي صار رصيدها الأجنبي صفراً (A2) لتُصفّى.
+   * يقتصر على الحسابات المؤهلة حسب accounts.fx_revaluation_policy (A3).
    */
   private async queryForeignBalances(
     tx: PoolClient,
@@ -196,6 +197,8 @@ export class FxService {
             OR jl.reval_currency_code IS NOT NULL
           )
           AND a.code NOT IN ('4913', '5711')
+          -- A3: البنود النقدية فقط (IAS 21)؛ الإيرادات والمصروفات والمخزون والدفعات المقدمة تبقى بسعرها التاريخي.
+          AND public.fx_account_is_revaluable(a.fx_revaluation_policy, a.account_type::text, a.code)
         GROUP BY a.code, a.name_ar, a.account_type, jl.partner_type, jl.partner_id, coalesce(jl.reval_currency_code, jl.currency_code)
        HAVING round(
                 coalesce(
