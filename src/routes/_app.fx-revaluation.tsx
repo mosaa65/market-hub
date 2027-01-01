@@ -112,8 +112,8 @@ function FxRevaluationPage() {
       });
       toast.success(
         isAr
-          ? `تم اعتماد إعادة التقييم — ربح ${money(res.totalGain)} / خسارة ${money(res.totalLoss)}`
-          : `Revaluation posted — gain ${money(res.totalGain)} / loss ${money(res.totalLoss)}`,
+          ? `تم اعتماد إعادة التقييم — ربح ${money(res.totalGain)} / خسارة ${money(res.totalLoss)}${res.autoReversalDate ? ` — يُعكس تلقائياً بتاريخ ${res.autoReversalDate}` : ""}`
+          : `Revaluation posted — gain ${money(res.totalGain)} / loss ${money(res.totalLoss)}${res.autoReversalDate ? ` — auto-reversed on ${res.autoReversalDate}` : ""}`,
       );
       if (res.unclassifiedAccounts?.length) {
         toast.warning(

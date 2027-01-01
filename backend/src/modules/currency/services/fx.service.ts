@@ -73,6 +73,14 @@ function balanceKey(
   return `${accountCode}|${partnerType ?? ""}|${partnerId ?? ""}|${currencyCode.trim().toUpperCase()}`;
 }
 
+/** التاريخ التالي لمفتاح تاريخ YYYY-MM-DD (تقويمي، بدون منطقة زمنية). */
+export function nextDateKey(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  if (!m) throw new BusinessRuleError(`تاريخ غير صالح: ${date}`);
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1));
+  return d.toISOString().slice(0, 10);
+}
+
 @Injectable()
 export class FxService {
   private readonly logger = new Logger(FxService.name);
@@ -359,6 +367,8 @@ export class FxService {
   ): Promise<{
     revaluationId: string;
     journalEntryId: string;
+    autoReversalEntryId: string;
+    autoReversalDate: string;
     totalGain: number;
     totalLoss: number;
     unclassifiedAccounts: string[];
@@ -392,6 +402,28 @@ export class FxService {
           `توجد إعادة تقييم نشطة مسبقاً بتاريخ ${date} — اعكسها أولاً قبل إعادة التقييم`,
         );
       }
+
+      // A6: لا تُرحَّل إعادة تقييم بتاريخ أقدم من آخر إعادة تقييم مرحّلة للشركة.
+      const { rows: laterRows } = await tx.query<{ revaluation_date: string }>(
+        `SELECT revaluation_date::text AS revaluation_date
+           FROM public.fx_revaluations
+          WHERE revaluation_date > $1::date
+            AND status = 'POSTED'
+            AND company_id IS NOT DISTINCT FROM $2::uuid
+          ORDER BY revaluation_date DESC
+          LIMIT 1`,
+        [date, companyId],
+      );
+      if (laterRows.length > 0) {
+        throw new BusinessRuleError(
+          `توجد إعادة تقييم مرحّلة بتاريخ لاحق (${laterRows[0].revaluation_date}) — لا يمكن التقييم بتاريخ أقدم ${date}`,
+        );
+      }
+
+      // A1: العكس التلقائي بتاريخ اليوم التالي يتطلب فترة مالية مفتوحة لذلك التاريخ.
+      const autoReversalDate = nextDateKey(date);
+      await this.assertOpenForRevaluation(tx, date);
+      await this.assertOpenForRevaluation(tx, autoReversalDate);
 
       // إعادة احتساب الأرصدة من الدفتر مباشرةً بنفس دالة المعاينة.
       const { items: serverItems, missingRateCurrencies } = await this.computeRevaluation(
@@ -568,9 +600,22 @@ export class FxService {
         lines,
       });
 
+      // A1: عكس تلقائي في اليوم التالي — يبقى الفرق غير المحقق في قوائم تاريخ T فقط،
+      // ويُحسب المحقق عند السداد من سعر المستند الأصلي دون ازدواج ولا رصيد معلّق.
+      const autoReversal = await this.accountingService.reverseJournalEntryInner(tx, session, {
+        entryId,
+        reason: `عكس تلقائي لإعادة تقييم فروق العملة بتاريخ ${date}`,
+        reversalDate: autoReversalDate,
+      });
+
       await tx.query(
-        `UPDATE public.fx_revaluations SET status = 'POSTED', journal_entry_id = $2::uuid WHERE id = $1::uuid`,
-        [revaluationId, entryId],
+        `UPDATE public.fx_revaluations
+            SET status = 'POSTED',
+                journal_entry_id = $2::uuid,
+                auto_reversal_entry_id = $3::uuid,
+                auto_reversal_date = $4::date
+          WHERE id = $1::uuid`,
+        [revaluationId, entryId, autoReversal.reversalId, autoReversalDate],
       );
 
       const unclassifiedAccounts = Array.from(
@@ -579,6 +624,8 @@ export class FxService {
       return {
         revaluationId,
         journalEntryId: entryId,
+        autoReversalEntryId: autoReversal.reversalId,
+        autoReversalDate,
         totalGain,
         totalLoss,
         unclassifiedAccounts,
@@ -587,8 +634,12 @@ export class FxService {
   }
 
   /**
-   * عكس إعادة تقييم مرحّلة (C-3): يعكس قيد اليومية عبر AccountingService
-   * ويحدّث حالة إعادة التقييم إلى REVERSED لإتاحة إعادة التقييم لنفس التاريخ.
+   * إلغاء إعادة تقييم مرحّلة (C-3 / A6).
+   * - الجديدة (لها عكس تلقائي بتاريخ T+1): يُنشأ قيد إلغاء بتاريخ T يعاكس قيد التقييم،
+   *   ويُعكس قيد العكس التلقائي بتاريخه T+1، فيصبح الأثر صفراً في كل تاريخ.
+   * - القديمة (بلا عكس تلقائي): يُعكس قيد التقييم بتاريخ الطلب، والافتراضي اليوم التالي
+   *   لتاريخ التقييم وليس تاريخ اليوم.
+   * في الحالتين تصبح الحالة REVERSED ويُتاح التقييم مجدداً لنفس التاريخ.
    */
   async reverseRevaluation(
     session: ServerSession,
@@ -600,10 +651,16 @@ export class FxService {
         id: string;
         status: string;
         journal_entry_id: string | null;
+        auto_reversal_entry_id: string | null;
+        auto_reversal_date: string | null;
         revaluation_date: string;
+        company_id: string | null;
       }>(
         `SELECT id::text AS id, status, journal_entry_id::text AS journal_entry_id,
-                revaluation_date::text AS revaluation_date
+                auto_reversal_entry_id::text AS auto_reversal_entry_id,
+                auto_reversal_date::text AS auto_reversal_date,
+                revaluation_date::text AS revaluation_date,
+                company_id::text AS company_id
            FROM public.fx_revaluations
           WHERE id = $1::uuid
           FOR UPDATE`,
@@ -617,12 +674,55 @@ export class FxService {
       if (rv.status !== "POSTED" || !rv.journal_entry_id) {
         throw new BusinessRuleError("لا يمكن عكس إعادة تقييم غير مرحّلة");
       }
+      const reason = input.reason?.trim() || "بدون سبب";
 
-      const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
-        entryId: rv.journal_entry_id,
-        reason: `عكس إعادة تقييم فروق العملة (${rv.revaluation_date}): ${input.reason.trim()}`,
-        reversalDate: input.reversalDate ?? businessTodayKey(),
-      });
+      // A6: الإلغاء يتم بترتيب زمني عكسي — لا تُلغى إعادة تقييم تليها أخرى مرحّلة.
+      const { rows: laterRows } = await tx.query<{ revaluation_date: string }>(
+        `SELECT revaluation_date::text AS revaluation_date
+           FROM public.fx_revaluations
+          WHERE revaluation_date > $1::date
+            AND status = 'POSTED'
+            AND company_id IS NOT DISTINCT FROM $2::uuid
+          LIMIT 1`,
+        [rv.revaluation_date, rv.company_id],
+      );
+      if (laterRows.length > 0) {
+        throw new BusinessRuleError(
+          `ألغِ إعادة التقييم اللاحقة (${laterRows[0].revaluation_date}) أولاً قبل إلغاء تقييم ${rv.revaluation_date}`,
+        );
+      }
+
+      let reversalEntryId: string;
+      if (rv.auto_reversal_entry_id && rv.auto_reversal_date) {
+        if (input.reversalDate && input.reversalDate !== rv.revaluation_date) {
+          throw new BusinessRuleError(
+            `إلغاء إعادة تقييم ذات عكس تلقائي يتم بتاريخها ${rv.revaluation_date} فقط`,
+          );
+        }
+        await this.assertOpenForRevaluation(tx, rv.revaluation_date);
+        await this.assertOpenForRevaluation(tx, rv.auto_reversal_date);
+        const cancel = await this.postCancellationEntry(tx, session, {
+          entryId: rv.journal_entry_id,
+          revaluationId: rv.id,
+          date: rv.revaluation_date,
+          reason,
+        });
+        await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: rv.auto_reversal_entry_id,
+          reason: `إلغاء إعادة تقييم فروق العملة (${rv.revaluation_date}): ${reason}`,
+          reversalDate: rv.auto_reversal_date,
+        });
+        reversalEntryId = cancel;
+      } else {
+        const reversalDate = input.reversalDate ?? nextDateKey(rv.revaluation_date);
+        await this.assertOpenForRevaluation(tx, reversalDate);
+        const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: rv.journal_entry_id,
+          reason: `عكس إعادة تقييم فروق العملة (${rv.revaluation_date}): ${reason}`,
+          reversalDate,
+        });
+        reversalEntryId = rev.reversalId;
+      }
 
       await tx.query(
         `UPDATE public.fx_revaluations
@@ -631,10 +731,82 @@ export class FxService {
                 reversal_entry_id = $2::uuid,
                 reversed_by = $3::uuid
           WHERE id = $1::uuid`,
-        [rv.id, rev.reversalId, session.userId],
+        [rv.id, reversalEntryId, session.userId],
       );
 
-      return { revaluationId: rv.id, reversalEntryId: rev.reversalId };
+      return { revaluationId: rv.id, reversalEntryId };
     });
+  }
+
+  /** قيد إلغاء بتاريخ التقييم نفسه يعاكس سطور قيد التقييم (قيد التقييم معكوس تلقائياً مسبقاً). */
+  private async postCancellationEntry(
+    tx: PoolClient,
+    session: ServerSession,
+    args: { entryId: string; revaluationId: string; date: string; reason: string },
+  ): Promise<string> {
+    const { rows } = await tx.query<{
+      account_code: string;
+      debit: string;
+      credit: string;
+      partner_type: string | null;
+      partner_id: string | null;
+      currency_code: string | null;
+      exchange_rate: string | null;
+      original_debit: string | null;
+      original_credit: string | null;
+      reval_currency_code: string | null;
+    }>(
+      `SELECT a.code AS account_code, jl.debit::text AS debit, jl.credit::text AS credit,
+              jl.partner_type::text AS partner_type, jl.partner_id::text AS partner_id,
+              jl.currency_code::text AS currency_code, jl.exchange_rate::text AS exchange_rate,
+              jl.original_debit::text AS original_debit, jl.original_credit::text AS original_credit,
+              jl.reval_currency_code::text AS reval_currency_code
+         FROM public.journal_lines jl
+         JOIN public.accounts a ON a.id = jl.account_id
+        WHERE jl.entry_id = $1::uuid
+        ORDER BY jl.created_at, jl.id`,
+      [args.entryId],
+    );
+    if (rows.length === 0) {
+      throw new BusinessRuleError("قيد إعادة التقييم بلا سطور — لا يمكن إلغاؤه");
+    }
+    const num = (v: string | null) => (v == null ? null : Number(v));
+    const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
+      memo: `إلغاء إعادة تقييم فروق العملة (${args.date}) — ${args.reason}`,
+      entryDate: args.date,
+      sourceType: "fx_revaluation_cancel",
+      sourceId: args.revaluationId,
+      isSystem: true,
+      currencyCode: rows[0].currency_code ?? undefined,
+      exchangeRate: 1,
+      lines: rows.map((l) => ({
+        account_code: l.account_code,
+        debit: Number(l.credit),
+        credit: Number(l.debit),
+        partner_type: l.partner_type,
+        partner_id: l.partner_id,
+        memo: `إلغاء: ${args.reason}`,
+        currency_code: l.currency_code,
+        exchange_rate: num(l.exchange_rate),
+        original_debit: num(l.original_credit),
+        original_credit: num(l.original_debit),
+        reval_currency_code: l.reval_currency_code,
+      })),
+    });
+    return entryId;
+  }
+
+  private async assertOpenForRevaluation(tx: PoolClient, date: string): Promise<void> {
+    const { rows } = await tx.query<{ status: string | null }>(
+      `SELECT status::text AS status FROM public.fiscal_periods
+        WHERE $1::date BETWEEN start_date AND end_date LIMIT 1`,
+      [date],
+    );
+    if (rows.length > 0 && rows[0].status === "CLOSED") {
+      throw new BusinessRuleError(
+        `الفترة المالية المحتوية على ${date} مقفلة — إعادة التقييم وعكسها التلقائي يتطلبان فترتين مفتوحتين`,
+      );
+    }
+    await this.accountingService.assertPeriodOpen(tx, date);
   }
 }

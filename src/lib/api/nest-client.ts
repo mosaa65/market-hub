@@ -409,6 +409,8 @@ export const nestApi = {
         ok: true;
         revaluationId: string;
         journalEntryId: string;
+        autoReversalEntryId?: string;
+        autoReversalDate?: string;
         totalGain: number;
         totalLoss: number;
         unclassifiedAccounts: string[];

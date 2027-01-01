@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ServerSession } from "../../../core/auth/session-context";
-import { FxService, FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "./fx.service";
+import { FxService, nextDateKey, FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "./fx.service";
 
 const session: ServerSession = {
   userId: "33333333-3333-4333-8333-333333333333",
@@ -102,6 +102,7 @@ function buildFxService(
       captured.reversed = input;
       return { reversalId: "je-rev-1", entryNumber: "JE-REV-1" };
     },
+    assertPeriodOpen: async () => undefined,
   };
   const identityRepo = { hasRole: async () => true };
   const service = new FxService(
@@ -570,4 +571,44 @@ test("preview and post return identical figures (single computation path, L3)", 
   assert.equal(posted.totalLoss, preview.totalLoss);
   assert.equal(preview.totalGain, 10000);
   assert.equal(preview.totalLoss, 4000);
+});
+
+// ── A1: العكس التلقائي في اليوم التالي ─────────────────────────────────────────
+
+test("nextDateKey crosses month, year and leap-day boundaries", () => {
+  assert.equal(nextDateKey("2027-03-31"), "2027-04-01");
+  assert.equal(nextDateKey("2027-12-31"), "2028-01-01");
+  assert.equal(nextDateKey("2028-02-28"), "2028-02-29");
+  assert.equal(nextDateKey("2027-02-28"), "2027-03-01");
+});
+
+test("A1: postRevaluation auto-reverses the entry on the next day", async () => {
+  const { service, captured } = buildFxService(
+    { "1211": "ASSET" },
+    {
+      rates: { USD: 2600 },
+      dbBalances: [
+        {
+          account_code: "1211",
+          account_name: "ذمم",
+          account_type: "ASSET",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "100",
+          base_balance: "250000",
+        },
+      ],
+    },
+  );
+  const res = await service.postRevaluation(session, {
+    revaluationDate: "2027-03-31",
+    items: [{ account_code: "1211", currency_code: "USD" }],
+  });
+  assert.equal(res.autoReversalDate, "2027-04-01");
+  assert.equal(res.autoReversalEntryId, "je-rev-1");
+  assert.equal(captured.reversed.entryId, "je-1");
+  assert.equal(captured.reversed.reversalDate, "2027-04-01");
+  const upd = captured.updates.find((u) => u.sql.includes("auto_reversal_entry_id"));
+  assert.deepEqual(upd?.params, ["rv-1", "je-1", "je-rev-1", "2027-04-01"]);
 });

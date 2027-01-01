@@ -141,15 +141,16 @@ describe("إعادة تقييم فروق العملة — تكامل PostgreSQL"
     );
   }
 
-  async function balance(account: string, partnerId?: string): Promise<number> {
+  async function balance(account: string, partnerId?: string, asOf?: string): Promise<number> {
     const { rows } = await client.query(
       `SELECT coalesce(sum(jl.debit - jl.credit), 0)::numeric AS b
          FROM public.journal_lines jl
          JOIN public.journal_entries je ON je.id = jl.entry_id
          JOIN public.accounts a ON a.id = jl.account_id
         WHERE a.code = $1 AND je.status IN ('POSTED', 'REVERSED')
-          AND ($2::uuid IS NULL OR jl.partner_id = $2::uuid)`,
-      [account, partnerId ?? null],
+          AND ($2::uuid IS NULL OR jl.partner_id = $2::uuid)
+          AND ($3::date IS NULL OR je.entry_date <= $3::date)`,
+      [account, partnerId ?? null, asOf ?? null],
     );
     return Number(rows[0].b);
   }
@@ -179,8 +180,12 @@ describe("إعادة تقييم فروق العملة — تكامل PostgreSQL"
       items: [{ account_code: "1101", currency_code: "USD" }],
     });
     assert.equal(res.totalLoss, 10000);
-    assert.equal(await balance("1101"), -260000);
-    assert.equal(await balance("5711"), 10000);
+    assert.equal(await balance("1101", undefined, "2027-03-31"), -260000);
+    assert.equal(await balance("5711", undefined, "2027-03-31"), 10000);
+    // A1: يُعكس تلقائياً في اليوم التالي.
+    assert.equal(res.autoReversalDate, "2027-04-01");
+    assert.equal(await balance("1101"), -250000);
+    assert.equal(await balance("5711"), 0);
   });
 
   test("A5: reversing a revaluation then re-running it reproduces the same difference", async () => {
@@ -206,7 +211,10 @@ describe("إعادة تقييم فروق العملة — تكامل PostgreSQL"
       reason: "IT",
       reversalDate: "2027-03-31",
     });
+    // الإلغاء يزيل الأثر في تاريخ التقييم وما بعده.
+    assert.equal(await balance("1211", customer.id, "2027-03-31"), 250000);
     assert.equal(await balance("1211", customer.id), 250000);
+    assert.equal(await balance("4913"), 0);
     const again = await fx.previewRevaluation(session, { revaluationDate: "2027-03-31" });
     assert.equal(again.items.find((i: any) => i.partner_id === customer.id)?.gain_loss, 10000);
   });
@@ -227,5 +235,88 @@ describe("إعادة تقييم فروق العملة — تكامل PostgreSQL"
     const ar = preview.items.find((i: any) => i.partner_id === customer.id);
     assert.equal(ar.residual_only, true);
     assert.equal(ar.gain_loss, -10000);
+  });
+
+  test("A1: invoice → revaluation → settlement leaves no stranded balance and no double gain", async () => {
+    const customer = { type: "customer", id: randomUUID() };
+    await post("2027-03-10", [
+      fxLine("1211", "D", 100, 2500, customer),
+      fxLine("4111", "C", 100, 2500),
+    ]);
+    await setRate("USD", 2600, "2027-03-31");
+    await fx.postRevaluation(session, {
+      revaluationDate: "2027-03-31",
+      items: [
+        {
+          account_code: "1211",
+          partner_type: "customer",
+          partner_id: customer.id,
+          currency_code: "USD",
+        },
+      ],
+    });
+    assert.equal(await balance("1211", customer.id, "2027-03-31"), 260000);
+    // سند قبض بسعر 2650 والفرق المحقق من سعر الفاتورة (كما تفعل الخزينة).
+    await post("2027-04-15", [
+      fxLine("1101", "D", 100, 2650),
+      fxLine("1211", "C", 100, 2500, customer),
+      baseLine("4913", "C", 15000),
+    ]);
+    assert.equal(await balance("1211", customer.id), 0);
+    // إجمالي الربح = 100 × (2650 − 2500) = 15,000 مرة واحدة فقط.
+    assert.equal(-(await balance("4913")), 15000);
+    await setRate("USD", 2700, "2027-04-30");
+    const preview = await fx.previewRevaluation(session, { revaluationDate: "2027-04-30" });
+    assert.equal(
+      preview.items.find((i: any) => i.partner_id === customer.id),
+      undefined,
+    );
+  });
+
+  test("A6: a revaluation dated before the latest posted one is rejected", async () => {
+    const customer = { type: "customer", id: randomUUID() };
+    await post("2027-03-10", [
+      fxLine("1211", "D", 100, 2500, customer),
+      fxLine("4111", "C", 100, 2500),
+    ]);
+    await setRate("USD", 2600, "2027-03-20");
+    await setRate("USD", 2650, "2027-03-31");
+    const item = {
+      account_code: "1211",
+      partner_type: "customer",
+      partner_id: customer.id,
+      currency_code: "USD",
+    };
+    await fx.postRevaluation(session, { revaluationDate: "2027-03-31", items: [item] });
+    await assert.rejects(
+      fx.postRevaluation(session, { revaluationDate: "2027-03-20", items: [item] }),
+      /بتاريخ لاحق/,
+    );
+  });
+
+  test("A1: posting needs the next-day period open for the auto-reversal", async () => {
+    const customer = { type: "customer", id: randomUUID() };
+    await post("2027-03-10", [
+      fxLine("1211", "D", 100, 2500, customer),
+      fxLine("4111", "C", 100, 2500),
+    ]);
+    await setRate("USD", 2600, "2027-03-31");
+    await client.query(
+      "UPDATE public.fiscal_periods SET status = 'CLOSED' WHERE '2027-04-01'::date BETWEEN start_date AND end_date",
+    );
+    await assert.rejects(
+      fx.postRevaluation(session, {
+        revaluationDate: "2027-03-31",
+        items: [
+          {
+            account_code: "1211",
+            partner_type: "customer",
+            partner_id: customer.id,
+            currency_code: "USD",
+          },
+        ],
+      }),
+      /مقفلة/,
+    );
   });
 });
