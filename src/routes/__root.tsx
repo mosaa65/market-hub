@@ -24,6 +24,7 @@ import { I18nProvider } from "@/lib/i18n";
 import { AuthProvider } from "@/lib/auth";
 import { ModulesProvider } from "@/lib/modules";
 import { ThemeProvider, THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { TABLE_THEME_BOOT_SCRIPT } from "@/lib/table-theme/table-theme";
 import { Toaster } from "@/components/ui/sonner";
 import { ConfirmHost } from "@/components/ui/confirm-host";
 import { IosInstallPrompt } from "@/components/IosInstallPrompt";
@@ -162,6 +163,8 @@ function RootShell({ children }: { children: ReactNode }) {
          * قبل أول رسم، فلا يومض التطبيق بالوضع الفاتح ثم ينقلب ليلاً.
          */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        {/* مظهر الجداول قبل أول رسم أيضاً — لا وميض بالمظهر الافتراضي. */}
+        <script dangerouslySetInnerHTML={{ __html: TABLE_THEME_BOOT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: IOS_ZOOM_GUARD_SCRIPT }} />
       </head>
       <body>

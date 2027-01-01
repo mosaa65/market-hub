@@ -58,6 +58,7 @@ import {
   Crown,
   HardDriveDownload,
   PanelLeft,
+  Table2,
   MessageSquare,
   PackageCheck,
   Wheat,
@@ -167,6 +168,7 @@ const ICONS: Record<string, LucideIcon> = {
   "catalog-settings": PackageSearch,
   "backup-settings": HardDriveDownload,
   "sidebar-navigation-settings": PanelLeft,
+  "table-appearance-settings": Table2,
 };
 
 export function routeIcon(id: string): LucideIcon {
