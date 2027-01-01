@@ -76,6 +76,7 @@ import {
   type CostPool,
 } from "@/lib/production/cost-allocation";
 import { MillingOperationCosts } from "@/components/milling/milling-operation-costs";
+import { calculateDirectLaborCost, referenceLaborUnits } from "@/lib/milling/labor-cost";
 import {
   ProductionIconButton,
   ProductionSection,
@@ -424,44 +425,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     },
     [fuelIds],
   );
-
-  /* أجور العمالة المباشرة = عدد وحدات المواد الأولية × أجر الوحدة (الافتراضي 100).
-   * يُنشأ السطر مرة واحدة، ثم يتبع مبلغه العدد حتى يعدّله المستخدم يدوياً. */
-  const laborPerBag = costsSettings.data?.productionLaborDefault ?? 0;
-  const autoLaborAmount =
-    laborPerBag > 0 && rawUnitsCount > 0 ? Math.round(rawUnitsCount * laborPerBag * 100) / 100 : 0;
-  useEffect(() => {
-    if (isEditMode || !canDirectPostCosts) return;
-    if (!costsSettings.isSuccess || costsSettings.data.enabled === false) return;
-    const laborCategory = eligibleCostCategories.find((c) => c.account_code === "5251");
-    if (!laborCategory || !(laborPerBag > 0)) return;
-    setDirectCosts((current) => {
-      const idx = current.findIndex((line) => line.autoLabor);
-      const amount = autoLaborAmount > 0 ? String(autoLaborAmount) : "";
-      if (idx >= 0) {
-        if (current[idx].amount === amount) return current;
-        return current.map((line, i) => (i === idx ? { ...line, amount } : line));
-      }
-      if (laborSeeded.current || current.length > 0) return current;
-      laborSeeded.current = true;
-      return [
-        {
-          ...blankDirectCost(laborCategory.id),
-          amount,
-          note: "أجور عمالة مباشرة",
-          autoLabor: true,
-        },
-      ];
-    });
-  }, [
-    isEditMode,
-    canDirectPostCosts,
-    costsSettings.isSuccess,
-    costsSettings.data,
-    eligibleCostCategories,
-    laborPerBag,
-    autoLaborAmount,
-  ]);
 
   const products = data?.products ?? [];
   /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
@@ -1011,11 +974,49 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         units: Math.round((mass / fuelReferenceKg) * 1000) / 1000,
         word: `كيس ${fmtNum(fuelReferenceKg)} كجم`,
         byMass: true,
+        massKg: mass,
       };
     }
-    return { units: rawUnitsCount, word: "وحدة", byMass: false };
+    return { units: rawUnitsCount, word: "وحدة", byMass: false, massKg: null };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, productsById, fuelIds, lineMassKg, fuelReferenceKg, rawUnitsCount]);
+
+  const laborPerBag = costsSettings.data?.productionLaborDefault ?? 0;
+  const laborUnits = referenceLaborUnits(dieselBasis.massKg, rawUnitsCount);
+  const laborUnitWord = dieselBasis.massKg != null ? "كيس 50 كجم" : "وحدة";
+  const autoLaborAmount = calculateDirectLaborCost(laborUnits, laborPerBag);
+  useEffect(() => {
+    if (isEditMode || !canDirectPostCosts) return;
+    if (!costsSettings.isSuccess || costsSettings.data.enabled === false) return;
+    const laborCategory = eligibleCostCategories.find((c) => c.account_code === "5251");
+    if (!laborCategory || !(laborPerBag > 0)) return;
+    setDirectCosts((current) => {
+      const idx = current.findIndex((line) => line.autoLabor);
+      const amount = autoLaborAmount > 0 ? String(autoLaborAmount) : "";
+      if (idx >= 0) {
+        if (current[idx].amount === amount) return current;
+        return current.map((line, i) => (i === idx ? { ...line, amount } : line));
+      }
+      if (laborSeeded.current || current.length > 0) return current;
+      laborSeeded.current = true;
+      return [
+        {
+          ...blankDirectCost(laborCategory.id),
+          amount,
+          note: "أجور عمالة مباشرة",
+          autoLabor: true,
+        },
+      ];
+    });
+  }, [
+    isEditMode,
+    canDirectPostCosts,
+    costsSettings.isSuccess,
+    costsSettings.data,
+    eligibleCostCategories,
+    laborPerBag,
+    autoLaborAmount,
+  ]);
 
   /** حصص المواد الخام من أساس الديزل — تُعرض في «عرض المزيد» داخل بطاقة الديزل. */
   const dieselBreakdown = useMemo(() => {
@@ -1717,7 +1718,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         autoLabor: Boolean(line.autoLabor),
         autoHint:
           isLabor && laborPerBag > 0
-            ? `${fmtNum(rawUnitsCount)} وحدة × ${fmtNum(laborPerBag)}`
+            ? `${fmtNum(laborUnits)} ${laborUnitWord} × ${fmtNum(laborPerBag)}`
             : null,
         canRecalc: isLabor && laborPerBag > 0 && !line.autoLabor,
       };
@@ -2374,7 +2375,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       }
                       onRecalc={(line) =>
                         updateDirectCost(line.index, {
-                          amount: String(Math.round(rawUnitsCount * laborPerBag * 100) / 100),
+                          amount: String(autoLaborAmount),
                           autoLabor: true,
                         })
                       }
@@ -2398,7 +2399,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       accentClassName="from-sky-400/25 to-sky-500/5 text-sky-600 ring-sky-500/20"
                       icon={Coins}
                       title="لا توجد تكاليف مباشرة (اختياري)"
-                      hint="أجور العمالة تُضاف تلقائياً من الإعدادات حسب عدد وحدات المواد الخام. الإيجار والكهرباء والصيانة المشتركة تُسجّل كمصروفات عامة."
+                      hint="أجور العمالة تُحسب تلقائياً حسب وزن المواد الخام على أساس كيس 50 كجم، أو حسب عدد الوحدات عند تعذر معرفة الوزن. الإيجار والكهرباء والصيانة المشتركة تُسجّل كمصروفات عامة."
                     />
                   )}
                 </ProductionSection>

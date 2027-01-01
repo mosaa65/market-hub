@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { distributeFeeAmount, equivalentFeeBags, feeBagFactor } from "../fee-units";
+import { calculateDirectLaborCost, referenceLaborUnits } from "../labor-cost";
+
+describe("أجور العمالة على أساس كيس 50 كجم", () => {
+  it("يحسب نصف الأجر للكيس 25 كجم", () => {
+    const units = referenceLaborUnits(25, 1);
+    expect(units).toBe(0.5);
+    expect(calculateDirectLaborCost(units, 100)).toBe(50);
+  });
+  it("يحسب الأجر الكامل للكيس 50 كجم", () => {
+    expect(calculateDirectLaborCost(referenceLaborUnits(50, 1), 100)).toBe(100);
+  });
+  it("يبقي احتساب الوحدة القديمة عند تعذر معرفة الوزن", () => {
+    expect(referenceLaborUnits(null, 2)).toBe(2);
+    expect(calculateDirectLaborCost(referenceLaborUnits(null, 2), 100)).toBe(200);
+  });
+});
 
 describe("أجور الطحن بكيس 50 كجم", () => {
   it("كيس 50 كجم يُحتسب كيساً كاملاً", () => {

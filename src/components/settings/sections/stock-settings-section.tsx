@@ -623,7 +623,10 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
                   <div className="grid gap-3 pt-2 sm:grid-cols-2">
                     <div className="grid gap-1.5">
                       <Label className="text-xs font-semibold">
-                        {t("أجر العمالة المباشرة لكل كيس مطحون", "Direct labor per milled bag")}
+                        {t(
+                          "أجر العمالة المباشرة لكل كيس مرجعي (50 كجم)",
+                          "Direct labor per 50 kg reference bag",
+                        )}
                       </Label>
                       <AmountInput
                         min={0}
