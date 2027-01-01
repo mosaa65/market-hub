@@ -25,13 +25,13 @@ import { RecordsView } from "@/components/ui/records-view";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { VortexMetricCard } from "@/components/vortex-ui";
 import {
   TableToolbar,
-  VortexMetricCard,
   type FilterDefinition,
   type FilterValues,
   type SortOption,
-} from "@/components/vortex-ui";
+} from "@/components/ui/table-toolbar";
 import {
   SignedAmount,
   VoucherDateStamp,
@@ -310,8 +310,8 @@ export function PersonalLedgerRegister({
         if (sort.key === "amount") return (a.amount - b.amount) * direction;
         if (sort.key === "party") return a.party_name.localeCompare(b.party_name, "ar") * direction;
         return (
-          (a.voucher_date.localeCompare(b.voucher_date) || a.created_at.localeCompare(b.created_at)) *
-          direction
+          (a.voucher_date.localeCompare(b.voucher_date) ||
+            a.created_at.localeCompare(b.created_at)) * direction
         );
       }
       switch (sortKey) {

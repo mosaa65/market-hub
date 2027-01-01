@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 import { BarChart3, Coins, HandCoins, Receipt, Wallet } from "lucide-react";
-import { ProfileActivityChart, type ChartMonth } from "@/components/contacts/profile/profile-activity-chart";
+import {
+  ProfileActivityChart,
+  type ChartMonth,
+} from "@/components/contacts/profile/profile-activity-chart";
 import { ProfileStatCard } from "@/components/contacts/profile/profile-stat-card";
 import { monthKey } from "@/components/customers/profile/profile-months";
 import { Ltr } from "@/components/ltr-value";

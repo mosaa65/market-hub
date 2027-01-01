@@ -1,14 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  FileText,
-  Loader2,
-  Phone,
-  Sparkles,
-  User,
-  Wallet,
-  X,
-} from "lucide-react";
+import { Check, FileText, Loader2, Phone, Sparkles, User, Wallet, X } from "lucide-react";
 import { CountrySelector } from "@/components/country-selector";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";

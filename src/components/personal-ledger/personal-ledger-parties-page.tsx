@@ -28,18 +28,15 @@ import { PersonalPartyFormDialog } from "./personal-party-form-dialog";
 import { PersonalPartyDetailsSheet } from "./personal-party-details-sheet";
 import { Button } from "@/components/ui/button";
 import { RecordsView } from "@/components/ui/records-view";
+import { VortexMetricCard } from "@/components/vortex-ui";
 import {
   TableToolbar,
-  VortexMetricCard,
   type FilterDefinition,
   type FilterValues,
   type SortOption,
-} from "@/components/vortex-ui";
+} from "@/components/ui/table-toolbar";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
-import {
-  usePersonalLedgerParties,
-  usePersonalLedgerVouchers,
-} from "@/hooks/use-personal-ledger";
+import { usePersonalLedgerParties, usePersonalLedgerVouchers } from "@/hooks/use-personal-ledger";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -374,7 +371,7 @@ export function PersonalLedgerPartiesPage() {
         key: "lastMovement",
         header: ar ? "آخر حركة" : "Last movement",
         sortable: true,
-        hideBelow: "xl",
+        hideBelow: "lg",
         sortValue: (p) => personalLastMovementDate(p, currencyCode) ?? "",
         cell: (party) => {
           const d = personalLastMovementDate(party, currencyCode);
@@ -533,7 +530,9 @@ export function PersonalLedgerPartiesPage() {
               },
               label: ar ? "ترتيب" : "Sort",
             }}
-            viewToggle={<RecordsViewToggle value={viewMode} onChange={(mode) => setViewMode(mode)} />}
+            viewToggle={
+              <RecordsViewToggle value={viewMode} onChange={(mode) => setViewMode(mode)} />
+            }
             action={
               <PrimaryAction
                 label={ar ? "إضافة شخص" : "Add Person"}
@@ -959,4 +958,3 @@ function PartyActions({
     </>
   );
 }
-

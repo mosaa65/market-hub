@@ -23,10 +23,7 @@ import {
   personalVoucherTypeLabel,
 } from "@/components/personal-ledger/personal-ledger-utils";
 import { useCurrencies } from "@/hooks/use-currencies";
-import {
-  usePersonalLedgerParties,
-  usePersonalLedgerVouchers,
-} from "@/hooks/use-personal-ledger";
+import { usePersonalLedgerParties, usePersonalLedgerVouchers } from "@/hooks/use-personal-ledger";
 import { getCurrencySymbol } from "@/lib/currencies";
 import { useI18n } from "@/lib/i18n";
 import type { PersonalLedgerVoucher } from "@/lib/personal-ledger/types";
@@ -106,7 +103,13 @@ function PersonalPartyProfilePage() {
             ? ""
             : personalVoucherMethodLabel(printTarget, isAr),
         status:
-          printTarget.status === "POSTED" ? (isAr ? "ساري" : "Posted") : isAr ? "معكوس" : "Reversed",
+          printTarget.status === "POSTED"
+            ? isAr
+              ? "ساري"
+              : "Posted"
+            : isAr
+              ? "معكوس"
+              : "Reversed",
         subtotal: printTarget.amount,
         tax: 0,
         discount: 0,
@@ -177,11 +180,7 @@ function PersonalPartyProfilePage() {
             vouchers={vouchers}
           />
 
-          <PersonalPartyActivityChart
-            vouchers={vouchers}
-            currencyCode={currencyCode}
-            isAr={isAr}
-          />
+          <PersonalPartyActivityChart vouchers={vouchers} currencyCode={currencyCode} isAr={isAr} />
 
           <PersonalPartyActivityLedger
             vouchers={vouchers}
@@ -193,11 +192,7 @@ function PersonalPartyProfilePage() {
         </div>
       </div>
 
-      <PersonalPartyFormDialog
-        open={editOpen}
-        initial={party}
-        onClose={() => setEditOpen(false)}
-      />
+      <PersonalPartyFormDialog open={editOpen} initial={party} onClose={() => setEditOpen(false)} />
 
       <PersonalLedgerVoucherDialog
         open={voucherType !== null}

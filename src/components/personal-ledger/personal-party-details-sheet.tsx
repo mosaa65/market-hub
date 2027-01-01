@@ -102,7 +102,8 @@ export function PersonalPartyDetailsSheet({
       recent: [...inCurrency]
         .sort(
           (a, b) =>
-            b.voucher_date.localeCompare(a.voucher_date) || b.created_at.localeCompare(a.created_at),
+            b.voucher_date.localeCompare(a.voucher_date) ||
+            b.created_at.localeCompare(a.created_at),
         )
         .slice(0, 5),
     };

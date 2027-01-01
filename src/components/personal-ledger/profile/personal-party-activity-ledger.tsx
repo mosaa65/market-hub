@@ -37,7 +37,8 @@ export function PersonalPartyActivityLedger({
         .filter((v) => v.currency_code === currencyCode)
         .sort(
           (a, b) =>
-            b.voucher_date.localeCompare(a.voucher_date) || b.created_at.localeCompare(a.created_at),
+            b.voucher_date.localeCompare(a.voucher_date) ||
+            b.created_at.localeCompare(a.created_at),
         ),
     [vouchers, currencyCode],
   );
@@ -77,7 +78,8 @@ export function PersonalPartyActivityLedger({
               {isAr ? "سجل الحركات والسندات" : "Movements & Vouchers"}
             </h2>
             <p className="text-[11px] text-muted-foreground">
-              {toSystemDigits(String(visible.length))} {isAr ? "حركة" : "movements"} · {currencyCode}
+              {toSystemDigits(String(visible.length))} {isAr ? "حركة" : "movements"} ·{" "}
+              {currencyCode}
             </p>
           </div>
         </div>
@@ -99,7 +101,13 @@ export function PersonalPartyActivityLedger({
             { id: "RECEIPT", label: isAr ? "قبض" : "Receipts", count: counts.RECEIPT },
             { id: "PAYMENT", label: isAr ? "صرف" : "Payments", count: counts.PAYMENT },
             ...(counts.OPENING
-              ? [{ id: "OPENING" as const, label: isAr ? "افتتاحي" : "Opening", count: counts.OPENING }]
+              ? [
+                  {
+                    id: "OPENING" as const,
+                    label: isAr ? "افتتاحي" : "Opening",
+                    count: counts.OPENING,
+                  },
+                ]
               : []),
             ...(counts.REVERSED
               ? [
@@ -151,25 +159,17 @@ export function PersonalPartyActivityLedger({
           <table className="w-full min-w-[600px] text-xs">
             <thead className="bg-muted/30 text-[11px] text-muted-foreground">
               <tr>
-                <th className="px-4 py-2.5 text-start font-bold">
-                  {isAr ? "السند" : "Voucher"}
-                </th>
-                <th className="px-3 py-2.5 text-start font-bold">
-                  {isAr ? "التاريخ" : "Date"}
-                </th>
+                <th className="px-4 py-2.5 text-start font-bold">{isAr ? "السند" : "Voucher"}</th>
+                <th className="px-3 py-2.5 text-start font-bold">{isAr ? "التاريخ" : "Date"}</th>
                 <th className="px-3 py-2.5 text-start font-bold">
                   {isAr ? "طريقة الدفع" : "Method"}
                 </th>
                 <th className="px-3 py-2.5 text-start font-bold">
                   {isAr ? "البيان" : "Description"}
                 </th>
-                <th className="px-3 py-2.5 text-end font-bold">
-                  {isAr ? "المبلغ" : "Amount"}
-                </th>
+                <th className="px-3 py-2.5 text-end font-bold">{isAr ? "المبلغ" : "Amount"}</th>
                 {onPrint ? (
-                  <th className="px-4 py-2.5 text-end font-bold">
-                    {isAr ? "إجراء" : "Action"}
-                  </th>
+                  <th className="px-4 py-2.5 text-end font-bold">{isAr ? "إجراء" : "Action"}</th>
                 ) : null}
               </tr>
             </thead>
@@ -217,7 +217,11 @@ export function PersonalPartyActivityLedger({
                               : "text-foreground",
                       )}
                     >
-                      {v.voucher_type === "RECEIPT" ? "+ " : v.voucher_type === "PAYMENT" ? "− " : ""}
+                      {v.voucher_type === "RECEIPT"
+                        ? "+ "
+                        : v.voucher_type === "PAYMENT"
+                          ? "− "
+                          : ""}
                       <Ltr>{personalMoney(v.amount, v.currency_code)}</Ltr>
                     </span>
                   </td>

@@ -191,8 +191,7 @@ export function useVoucherSettlement(
   // كل سند دفع يجب أن يخرج من وعاء مالي واضح. نطبّق الوعاء الافتراضي
   // بعد تحميل الكتالوج، مع احترام أي وعاء اختاره المستخدم أو مرّره النموذج.
   React.useEffect(() => {
-    if (editing || !resolvedMethod || settlement.cashboxId || settlement.bankAccountId)
-      return;
+    if (editing || !resolvedMethod || settlement.cashboxId || settlement.bankAccountId) return;
     const ledgerKind = resolvedMethod.ledgerKind;
     const vessel =
       ledgerKind === "CASH"

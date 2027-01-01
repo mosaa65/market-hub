@@ -152,9 +152,11 @@ export function PersonalLedgerVoucherDialog({
                   (m) => m.ledgerKind === "WALLET" && m.defaultAccount?.id === wallet.account_id,
                 )
               : undefined;
-            const active =
-              activeWalletId === wallet.id ||
-              (matchedMethod ? payment.methodId === matchedMethod.id : false);
+            const active = payment.settlement.bankAccountId
+              ? payment.settlement.bankAccountId === wallet.id
+              : matchedMethod && payment.methodId === matchedMethod.id
+                ? true
+                : activeWalletId === wallet.id;
             const walletName = ar ? wallet.name_ar : wallet.name_en || wallet.name_ar;
             return (
               <button
