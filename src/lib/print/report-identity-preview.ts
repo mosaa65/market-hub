@@ -10,7 +10,6 @@ import {
   renderKpis,
   renderLuxuryHeader,
   renderMetaRibbon,
-  renderSectionTitle,
   renderSignatures,
   type LuxuryCompany,
 } from "@/lib/print/luxury-document";
@@ -33,37 +32,44 @@ export function buildReportIdentityPreviewHtml(
     { label: "التاريخ", align: "start" as const },
     { label: "رقم القيد", align: "start" as const },
     { label: "البيان", align: "start" as const },
-    { label: "مدين", align: "end" as const },
-    { label: "دائن", align: "end" as const },
-    { label: "الرصيد", align: "end" as const },
+    { label: "مدين", align: "center" as const },
+    { label: "دائن", align: "center" as const },
+    { label: "الرصيد الجاري", align: "center" as const },
   ];
   const head = cols.map((c) => luxuryHeadCell(c.label, lang, c.align)).join("");
-  const rows = SAMPLE_ROWS.map(
-    (r) =>
-      `<tr>${r.map((v, i) => luxuryCell(v, { lang, align: cols[i].align, className: i === 5 ? "strong" : "" })).join("")}</tr>`,
-  ).join("");
+  // رمز العملة في الجدول حسب الإعداد (آخر عمود مالي / الكل / بدون).
+  const unitFor = (i: number) =>
+    identity.tableCurrency === "none"
+      ? undefined
+      : identity.tableCurrency === "all" || i === 5
+        ? currency
+        : undefined;
+  const cell = (v: string, i: number) =>
+    i >= 3 && v !== "—"
+      ? luxuryCell("", { lang, align: "center", numeric: true, html: moneyHtml(v, unitFor(i)) })
+      : luxuryCell(v, { lang, align: cols[i].align });
+  const rows = SAMPLE_ROWS.map((r) => `<tr>${r.map(cell).join("")}</tr>`).join("");
   const body = `
   ${renderLuxuryHeader({ lang, company, title: "دفتر الأستاذ", kicker: "التقارير المالية", identity })}
   ${renderMetaRibbon(
     [
-      { label: "الحساب", value: "1101 — الصندوق الرئيسي" },
-      { label: "الفترة", value: "2027-01-01 — 2027-01-31" },
+      { label: "البيان", value: "حركة الحساب من 2027-01-01 إلى 2027-01-31" },
+      { label: "التاريخ", value: "2027-01-31" },
       { label: "العملة", value: currency },
+      { label: "عدد السجلات", value: "4" },
     ],
     lang,
   )}
   ${renderKpis(
     [
-      { label: "إجمالي المدين", html: moneyHtml("1,890,000.00", currency), tone: "neg" },
-      { label: "إجمالي الدائن", html: moneyHtml("820,000.00", currency), tone: "pos" },
-      { label: "الرصيد الختامي", html: moneyHtml("3,570,000.00", currency), tone: "ink" },
-      { label: "عدد القيود", value: "4" },
+      { label: "إجمالي المدين", html: moneyHtml("1,890,000.00", currency) },
+      { label: "إجمالي الدائن", html: moneyHtml("820,000.00", currency) },
+      { label: "الرصيد", html: moneyHtml("3,570,000.00", currency), tone: "gold" },
     ],
     lang,
   )}
-  ${renderSectionTitle("تفاصيل الحركات", lang)}
   <table class="lx-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody>
-  <tfoot><tr class="lx-total"><td colspan="3" class="lx-total-label">الإجمالي</td>${luxuryCell("1,890,000.00", { lang, align: "end" })}${luxuryCell("820,000.00", { lang, align: "end" })}${luxuryCell("3,570,000.00", { lang, align: "end" })}</tr></tfoot></table>
+  <tfoot><tr class="lx-total"><td colspan="3" class="lx-total-label">الإجمالي</td>${cell("1,890,000.00", 3)}${cell("820,000.00", 4)}${cell("3,570,000.00", 5)}</tr></tfoot></table>
   ${renderSignatures(lang, ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"], { identity })}`;
   return luxuryDocument({ lang, title: "معاينة هوية التقارير", body, identity });
 }

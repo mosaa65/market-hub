@@ -104,6 +104,11 @@ check(
 );
 check("rows do not split across pages", report.includes("tr { page-break-inside:avoid"));
 check("page counter in margin", report.includes("counter(pages)"));
+check(
+  "page frame band on every page by default",
+  report.includes("@bottom-center") && report.includes("@top-center"),
+);
+check("first page has no top band", report.includes("@page :first"));
 check("totals row kept", report.includes("61,770"));
 check("signatures shown by default", report.includes("lx-sigs"));
 check("rtl document", report.includes('dir="rtl"'));
@@ -131,6 +136,21 @@ check("logo hidden when off", !lean.includes("example.com/logo.png"));
 check("address hidden when off", !lean.includes("شارع الزبيري"));
 check("page numbers hidden when off", !lean.includes("counter(pages)"));
 check("issue stamp hidden when off", !lean.includes('class="lx-issue"'));
+check(
+  "table currency defaults to last column and rejects bad values",
+  normalizeReportIdentity({}).tableCurrency === "last" &&
+    normalizeReportIdentity({ tableCurrency: "bogus" }).tableCurrency === "last" &&
+    normalizeReportIdentity({ tableCurrency: "none" }).tableCurrency === "none",
+);
+check(
+  "page frame can be turned off",
+  !luxuryDocument({
+    lang: "ar",
+    title: "x",
+    body: "",
+    identity: normalizeReportIdentity({ showPageFrame: false, showPageNumbers: false }),
+  }).includes("@bottom-center"),
+);
 
 cacheCompanyProfile({
   ...row,

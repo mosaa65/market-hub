@@ -23,6 +23,7 @@ import {
   reportIdentityFromRow,
   normalizeReportIdentity,
   type ReportIdentity,
+  type ReportTableCurrency,
 } from "@/lib/print/report-identity";
 import { buildReportIdentityPreviewHtml } from "@/lib/print/report-identity-preview";
 import { uploadCompanyLogo } from "@/lib/printing/company-logo-upload";
@@ -113,6 +114,19 @@ const TOGGLES: {
     hintAr: "زخرفة خفيفة في زاوية الرأس فقط",
     hintEn: "Subtle corner ornament only",
   },
+  {
+    key: "showPageFrame",
+    ar: "إطار الصفحة",
+    en: "Page frame",
+    hintAr: "موجة علوية وشريط سفلي برقم الصفحة في كل صفحة",
+    hintEn: "Top wave and bottom band with the page number on every page",
+  },
+];
+
+const TABLE_CURRENCY_OPTIONS: { value: ReportTableCurrency; ar: string; en: string }[] = [
+  { value: "last", ar: "آخر عمود مالي", en: "Last money column" },
+  { value: "all", ar: "كل الأعمدة المالية", en: "Every money column" },
+  { value: "none", ar: "بدون رمز", en: "No symbol" },
 ];
 
 /**
@@ -403,6 +417,40 @@ export function ReportIdentitySection({
                   }
                 />
               ))}
+            </div>
+            <div className="mt-3 space-y-1.5 border-t border-border/50 pt-3">
+              <div className="text-xs font-semibold text-foreground">
+                {t("رمز العملة داخل الجداول", "Currency symbol in tables")}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {t(
+                  "العملة تظهر دائماً في شريط البيانات وبطاقات الإجماليات",
+                  "The currency always shows in the info strip and total cards",
+                )}
+              </p>
+              <div
+                role="radiogroup"
+                aria-label={t("رمز العملة داخل الجداول", "Currency symbol in tables")}
+                className="inline-flex flex-wrap gap-1 rounded-lg border border-border/60 p-1"
+              >
+                {TABLE_CURRENCY_OPTIONS.map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={identity.tableCurrency === o.value}
+                    disabled={!canEdit}
+                    onClick={() => updateIdentity({ tableCurrency: o.value })}
+                    className={cn(
+                      "h-8 rounded-md px-3 text-xs font-medium text-muted-foreground transition",
+                      identity.tableCurrency === o.value &&
+                        "bg-primary text-primary-foreground shadow-sm",
+                    )}
+                  >
+                    {isAr ? o.ar : o.en}
+                  </button>
+                ))}
+              </div>
             </div>
           </SettingsPanel>
 

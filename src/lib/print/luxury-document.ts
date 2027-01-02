@@ -34,6 +34,8 @@ import {
   DEFAULT_REPORT_IDENTITY,
   identityPalette,
   normalizeReportIdentity,
+  tint,
+  type IdentityPalette,
   type ReportIdentity,
 } from "@/lib/print/report-identity";
 
@@ -208,6 +210,73 @@ export const LUXURY_FONTS_LINK = `<link rel="preconnect" href="https://fonts.goo
 
 export type LuxuryPaper = "A4" | "A5";
 
+interface PageGeometry {
+  widthMm: number;
+  topMm: number;
+  bottomMm: number;
+  sideMm: number;
+}
+
+/** أبعاد الورقة وهوامشها — الشريط السفلي يُرسم بعرض الورقة الفعلي بلا تمطيط. */
+export function pageGeometry(paper: LuxuryPaper, orientation: LuxuryOrientation): PageGeometry {
+  const a5 = paper === "A5";
+  const [short, long] = a5 ? [148, 210] : [210, 297];
+  return {
+    widthMm: orientation === "landscape" ? long : short,
+    topMm: a5 ? 10 : 13,
+    bottomMm: a5 ? 14 : 18,
+    sideMm: a5 ? 8 : 10,
+  };
+}
+
+function svgDataUri(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** يعكس الرسم أفقياً للمستندات الإنجليزية (الزخرفة على الطرف المقابل). */
+function mirrorFor(lang: LuxuryLang, width: number): string {
+  return lang === "ar" ? "" : ` transform="translate(${width} 0) scale(-1 1)"`;
+}
+
+/**
+ * الشريط السفلي لكل صفحة: موجة كحلية بحافة ذهبية تصعد نحو طرف البداية،
+ * وأثر فضي خفيف، وأيقونة أعمدة ذهبية بجانب رقم الصفحة في طرف النهاية.
+ */
+function bottomBandSvg(p: IdentityPalette, g: PageGeometry, lang: LuxuryLang): string {
+  const W = g.widthMm;
+  const H = g.bottomMm;
+  const x = (v: number) => ((v / 210) * W).toFixed(2);
+  const y = (v: number) => ((v / 18) * H).toFixed(2);
+  const bx = g.sideMm;
+  const by = H - (H > 15 ? 7.6 : 6.2);
+  const bh = H > 15 ? 4.6 : 3.8;
+  const bars = [0.55, 0.8, 1]
+    .map(
+      (f, i) =>
+        `<rect x="${(bx + i * 1.9).toFixed(2)}" y="${(by + bh * (1 - f)).toFixed(2)}" width="1.35" height="${(bh * f).toFixed(2)}" rx=".25" fill="${i === 2 ? p.gold : p.gold2}"/>`,
+    )
+    .join("");
+  const barsG = lang === "ar" ? bars : `<g transform="translate(${W} 0) scale(-1 1)">${bars}</g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><g${mirrorFor(lang, W)}>
+<path d="M0 ${y(12.2)}C${x(60)} ${y(4.4)} ${x(128)} ${y(9.4)} ${x(210)} ${y(1.2)}V${y(3.6)}C${x(128)} ${y(11.8)} ${x(60)} ${y(7.4)} 0 ${y(15)}Z" fill="${tint(p.ink, 0.9)}"/>
+<path d="M${x(70)} ${y(18)}C${x(122)} ${y(11.6)} ${x(168)} ${y(6)} ${x(210)} ${y(2.6)}V${y(5.2)}C${x(170)} ${y(8.4)} ${x(128)} ${y(13.4)} ${x(92)} ${y(18)}Z" fill="${p.gold}"/>
+<path d="M${x(92)} ${y(18)}C${x(128)} ${y(13.4)} ${x(170)} ${y(8.4)} ${x(210)} ${y(5.2)}V${y(18)}Z" fill="${p.ink}"/>
+<path d="M${x(124)} ${y(18)}C${x(152)} ${y(14.6)} ${x(182)} ${y(11.6)} ${x(210)} ${y(10)}" stroke="${p.ink2}" stroke-width=".5" fill="none"/>
+<path d="M0 ${y(17.2)}C${x(40)} ${y(14.2)} ${x(80)} ${y(12.6)} ${x(122)} ${y(11.4)}" stroke="${p.gold2}" stroke-width=".35" fill="none" opacity=".8"/>
+</g>${barsG}</svg>`;
+}
+
+/** موجة علوية نحيفة لصفحات التقرير بعد الأولى. */
+function topBandSvg(p: IdentityPalette, g: PageGeometry, lang: LuxuryLang): string {
+  const W = g.widthMm;
+  const H = g.topMm;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><g${mirrorFor(lang, W)}>
+<path d="M0 0H${(W * 0.3).toFixed(2)}C${(W * 0.2).toFixed(2)} ${(H * 0.2).toFixed(2)} ${(W * 0.1).toFixed(2)} ${(H * 0.5).toFixed(2)} 0 ${(H * 0.78).toFixed(2)}Z" fill="${p.ink}"/>
+<path d="M0 ${(H * 0.78).toFixed(2)}C${(W * 0.1).toFixed(2)} ${(H * 0.5).toFixed(2)} ${(W * 0.2).toFixed(2)} ${(H * 0.2).toFixed(2)} ${(W * 0.3).toFixed(2)} 0H${(W * 0.325).toFixed(2)}C${(W * 0.22).toFixed(2)} ${(H * 0.26).toFixed(2)} ${(W * 0.11).toFixed(2)} ${(H * 0.6).toFixed(2)} 0 ${(H * 0.92).toFixed(2)}Z" fill="${p.gold}"/>
+<path d="M${(W * 0.34).toFixed(2)} 0C${(W * 0.24).toFixed(2)} ${(H * 0.32).toFixed(2)} ${(W * 0.12).toFixed(2)} ${(H * 0.7).toFixed(2)} 0 ${H}" stroke="${tint(p.ink, 0.86)}" stroke-width=".6" fill="none"/>
+</g></svg>`;
+}
+
 export function luxuryStyles(opts: {
   lang: LuxuryLang;
   density?: LuxuryDensity;
@@ -230,21 +299,36 @@ export function luxuryStyles(opts: {
   const headFont = density === "dense" ? 8.4 : density === "compact" ? 9.2 : 10;
   const padY = density === "dense" ? 3.6 : density === "compact" ? 4.6 : 5.8;
   const padX = density === "dense" ? 4 : density === "compact" ? 5.5 : 8;
-  const pageCorner = lang === "ar" ? "bottom-left" : "bottom-right";
   // «2 / 1» تنعكس في RTL؛ الصيغة اللفظية لا تحتمل الالتباس.
   const pageCounter =
     lang === "ar"
       ? `"صفحة " counter(page) " من " counter(pages)`
       : `"Page " counter(page) " of " counter(pages)`;
-  const pageNumbers = identity.showPageNumbers
-    ? `@${pageCorner} { content: ${pageCounter}; direction:${lang === "ar" ? "rtl" : "ltr"}; font-family: 'Cairo', sans-serif; font-size: 8.5pt; font-weight:700; color: ${p.ink}; }`
+  // الهوامش الجانبية صفر حتى يمتد إطار الصفحة (الموجة والشريط السفلي) من
+  // حافة الورقة إلى حافتها؛ الحشو الجانبي للمحتوى يأتي من ‎.lx-page‎.
+  const geo = pageGeometry(paper, orientation);
+  const frame = identity.showPageFrame;
+  // الحشو يُضاف إلى عرض صندوق الهامش، فيُطرح من العرض حتى يبقى الشريط بعرض الورقة.
+  const numberInset = frame ? geo.sideMm + 7 : geo.sideMm;
+  const bottomBox =
+    frame || identity.showPageNumbers
+      ? `@bottom-center { content: ${identity.showPageNumbers ? pageCounter : '""'}; width:${geo.widthMm - numberInset}mm;
+    ${frame ? `background: url("${svgDataUri(bottomBandSvg(p, geo, lang))}") no-repeat center bottom / 100% 100%;` : ""}
+    direction:${lang === "ar" ? "rtl" : "ltr"}; text-align:${end}; vertical-align:bottom;
+    padding-${end}:${numberInset}mm; padding-bottom:${frame ? (a5 ? 2.6 : 3.4) : 4}mm;
+    font-family: 'Cairo', sans-serif; font-size: ${a5 ? 8 : 9}pt; font-weight:800; color: ${p.ink}; }`
+      : "";
+  const topBox = frame
+    ? `@top-center { content:""; width:${geo.widthMm}mm;
+    background: url("${svgDataUri(topBandSvg(p, geo, lang))}") no-repeat center top / 100% 100%; }`
     : "";
-  const margins = a5 ? "9mm 8mm 11mm" : "11mm 10mm 14mm";
 
   return `
-@page { size: ${paper} ${orientation}; margin: ${margins};
-  ${pageNumbers}
+@page { size: ${paper} ${orientation}; margin: ${geo.topMm}mm 0 ${geo.bottomMm}mm 0;
+  ${topBox}
+  ${bottomBox}
 }
+@page :first { margin-top: 0; ${frame ? "@top-center { content:none; background:none; }" : ""} }
 * { box-sizing: border-box; }
 :root {
   --ink:${p.ink}; --ink-2:${p.ink2}; --gold:${p.gold}; --gold-2:${p.gold2}; --gold-soft:${p.goldSoft};
@@ -262,74 +346,79 @@ bdi, .lx-n { unicode-bidi:isolate; font-variant-numeric: tabular-nums; }
 .lx-ic { width:1.15em; height:1.15em; flex:0 0 auto; vertical-align:-0.2em; }
 
 /* ── Decorations (corner only — never behind data) ───── */
-.lx-deco { position:absolute; top:0; ${start}:0; width:${a5 ? 90 : 128}px; height:${a5 ? 58 : 80}px; pointer-events:none; z-index:0; }
+.lx-deco { position:absolute; top:0; ${end}:0; width:${a5 ? "52mm" : "74mm"}; height:${a5 ? "31mm" : "44mm"}; pointer-events:none; z-index:0; }
 .lx-deco svg { width:100%; height:100%; display:block; }
-.lx-deco.end { ${start}:auto; ${end}:0; transform:scaleX(-1); opacity:.55; }
+${lang === "ar" ? "" : ".lx-deco svg { transform:scaleX(-1); }"}
+.lx-screen-foot { display:none; }
 
 /* ── Issue stamp ─────────────────────────────────────── */
 .lx-masthead { position:relative; z-index:1; display:grid; grid-template-columns:1fr auto 1fr; align-items:start; gap:10px; }
-.lx-issue { grid-column:3; justify-self:end; display:flex; flex-direction:column; gap:2px; font-size:${px(9.4)};
-  color:var(--ink); padding-top:2px; text-align:${start}; }
-.lx-issue .row { display:flex; align-items:center; gap:5px; white-space:nowrap; }
-.lx-issue .row .lx-ic { color:var(--ink); width:13px; height:13px; }
-.lx-issue .k { color:var(--muted); font-weight:600; }
+.lx-issue { grid-column:1; grid-row:1; justify-self:start; display:flex; flex-direction:column; gap:5px; font-size:${px(9.8)};
+  color:var(--ink); padding-top:${a5 ? 2 : 6}px; text-align:${start}; }
+.lx-issue .row { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+.lx-issue .row .lx-ic { color:var(--ink); width:${px(15)}; height:${px(15)}; }
+.lx-issue .k { color:var(--ink-2); font-weight:600; }
 .lx-issue .v { font-weight:800; }
 
 /* ── Centered brand ─────────────────────────────────── */
-.lx-brandc { grid-column:2; text-align:center; display:flex; flex-direction:column; align-items:center; min-width:0; max-width:${a5 ? "96mm" : "120mm"}; }
-.lx-logo { width:${a5 ? 58 : 74}px; height:${a5 ? 58 : 74}px; display:grid; place-items:center; margin-bottom:3px; }
+.lx-brandc { grid-column:2; grid-row:1; text-align:center; display:flex; flex-direction:column; align-items:center; min-width:0; max-width:${a5 ? "96mm" : "120mm"}; }
+.lx-logo { max-width:${a5 ? 118 : 150}px; height:${a5 ? 66 : 86}px; display:grid; place-items:center; margin-bottom:4px; }
 .lx-logo img { max-width:100%; max-height:100%; object-fit:contain; }
-.lx-mono { width:${a5 ? 50 : 62}px; height:${a5 ? 50 : 62}px; border-radius:50%; display:grid; place-items:center; margin-bottom:4px;
+.lx-mono { width:${a5 ? 56 : 72}px; height:${a5 ? 56 : 72}px; border-radius:50%; display:grid; place-items:center; margin-bottom:4px;
   background:radial-gradient(circle at 30% 25%,var(--ink-2),var(--ink)); color:var(--gold-2);
   font-family:'Amiri',serif; font-size:${px(28)}; font-weight:700; border:2px solid var(--gold); box-shadow:0 0 0 3px #fff, 0 0 0 4px var(--gold-2); }
-.lx-co { font-family:'Cairo',sans-serif; font-size:${px(21)}; font-weight:900; line-height:1.25; color:var(--ink); }
+.lx-co { font-family:'Cairo',sans-serif; font-size:${px(24)}; font-weight:900; line-height:1.25; color:var(--ink); }
 .lx-co-sub { font-size:${px(9.5)}; color:var(--muted); margin-top:1px; }
-.lx-tagline { display:flex; align-items:center; gap:10px; margin-top:2px; font-size:${px(10.5)}; font-weight:600; color:var(--ink-2); width:100%; justify-content:center; }
-.lx-tagline::before, .lx-tagline::after { content:""; flex:0 1 64px; border-top:1.4px solid var(--gold); }
-.lx-co-lines { margin-top:4px; display:flex; flex-wrap:wrap; justify-content:center; gap:2px 16px; font-size:${px(9.4)}; color:var(--ink-2); font-weight:600; }
-.lx-co-lines span { display:inline-flex; align-items:center; gap:4px; }
-.lx-co-lines .lx-ic { color:var(--gold); width:12px; height:12px; }
+.lx-tagline { display:flex; align-items:center; gap:14px; margin-top:3px; font-size:${px(11.5)}; font-weight:700; color:var(--ink); width:${a5 ? "88mm" : "112mm"}; max-width:100%; justify-content:center; white-space:nowrap; }
+.lx-tagline::before, .lx-tagline::after { content:""; flex:1 1 0; min-width:24px; border-top:1.6px solid var(--gold); }
+.lx-co-lines { margin-top:6px; display:flex; flex-wrap:wrap; justify-content:center; gap:2px 26px; font-size:${px(10)}; color:var(--ink); font-weight:700; }
+.lx-co-lines span { display:inline-flex; align-items:center; gap:5px; }
+.lx-co-lines .lx-ic { color:var(--ink); width:${px(13)}; height:${px(13)}; }
 
 /* ── Title banner ───────────────────────────────────── */
-.lx-titlebar { position:relative; display:flex; flex-direction:column; align-items:center; margin:${a5 ? 8 : 11}px 0 ${a5 ? 8 : 11}px; break-after:avoid; page-break-after:avoid; }
-.lx-titlebar::before { content:""; position:absolute; ${start}:0; ${end}:0; top:calc(100% - 12px); border-top:1.3px solid var(--gold); z-index:0; }
-.lx-title-pill { position:relative; z-index:1; display:inline-flex; align-items:center; gap:10px; padding:${a5 ? "5px 26px" : "7px 38px"};
-  background:linear-gradient(135deg,var(--ink-2),var(--ink)); color:#fff; border-radius:16px;
-  clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%); box-shadow:0 0 0 2px #fff; }
-.lx-title-pill .lx-ic { color:var(--gold-2); width:${a5 ? 20 : 26}px; height:${a5 ? 20 : 26}px; }
-.lx-title { font-family:'Cairo',sans-serif; font-size:${px(21)}; font-weight:900; margin:0; line-height:1.25; color:#fff; }
-.lx-kicker { position:relative; z-index:1; margin-top:-3px; display:inline-block; font-size:${px(10)}; font-weight:800; color:var(--ink);
-  background:linear-gradient(180deg,var(--gold-2),var(--gold)); border-radius:0 0 12px 12px; padding:2px 26px 3px; box-shadow:0 0 0 2px #fff; }
+.lx-titlebar { position:relative; display:flex; flex-direction:column; align-items:center; margin:${a5 ? 10 : 14}px 0 ${a5 ? 9 : 12}px; break-after:avoid; page-break-after:avoid; }
+.lx-titlebar.has-kicker::before { content:""; position:absolute; ${start}:${a5 ? 4 : 6}mm; ${end}:${a5 ? 4 : 6}mm; bottom:${px(12)}; border-top:1.5px solid var(--gold); z-index:0; }
+.lx-title-pill { position:relative; z-index:1; display:inline-flex; align-items:center; justify-content:center; gap:${px(14)}; min-width:${a5 ? "56%" : "50%"};
+  padding:${a5 ? "7px 40px" : "10px 64px"};
+  background:linear-gradient(135deg,var(--ink-2),var(--ink)); color:#fff; border-radius:20px;
+  clip-path:polygon(6% 0,94% 0,100% 50%,94% 100%,6% 100%,0 50%); }
+.lx-title-pill .lx-ic { color:var(--gold-2); width:${a5 ? 24 : 32}px; height:${a5 ? 24 : 32}px; stroke-width:1.5; }
+.lx-title { font-family:'Cairo',sans-serif; font-size:${px(25)}; font-weight:900; margin:0; line-height:1.3; color:#fff; }
+.lx-kicker { position:relative; z-index:1; margin-top:${px(-5)}; display:inline-block; font-size:${px(11.5)}; font-weight:800; color:var(--ink);
+  background:linear-gradient(180deg,var(--gold-2),var(--gold) 70%); border-radius:999px; padding:${px(3)} ${px(42)} ${px(4)}; box-shadow:0 0 0 2.5px #fff; }
 .lx-docno { position:relative; z-index:1; margin-top:4px; font-size:${px(9.6)}; color:var(--ink-2); font-weight:700; background:#fff; padding:0 8px; }
 
 /* ── Meta ribbon ──────────────────────────────────────── */
-.lx-ribbon { display:flex; flex-wrap:wrap; border:1.2px solid var(--line-2); border-radius:11px;
-  background:var(--ivory); overflow:hidden; margin-bottom:10px; break-inside:avoid; page-break-inside:avoid; }
-.lx-ribbon .it { flex:1 1 120px; padding:6px 12px; border-${end}:1px solid var(--line-2); min-width:0; }
+.lx-ribbon { display:flex; flex-wrap:wrap; border:1.3px solid var(--line-2); border-radius:12px;
+  background:linear-gradient(180deg,#fff,var(--ivory)); overflow:hidden; margin-bottom:${px(12)}; padding:${px(7)} 0; break-inside:avoid; page-break-inside:avoid; }
+.lx-ribbon .it { flex:1 1 110px; padding:${px(3)} ${px(14)}; border-${end}:1.2px solid var(--line-2); min-width:0; text-align:center; }
+.lx-ribbon .it.wide { flex:1.7 1 170px; text-align:${start}; }
 .lx-ribbon .it:last-child { border-${end}:0; }
-.lx-ribbon .k { display:flex; align-items:center; gap:5px; font-size:${px(9)}; color:var(--ink); font-weight:800; }
-.lx-ribbon .k .lx-ic { color:var(--ink); width:14px; height:14px; }
-.lx-ribbon .v { font-size:${px(10.8)}; font-weight:700; color:var(--ink); overflow-wrap:anywhere; margin-top:1px; }
+.lx-ribbon .k { display:flex; align-items:center; justify-content:center; gap:6px; font-size:${px(10.6)}; color:var(--ink); font-weight:800; }
+.lx-ribbon .it.wide .k { justify-content:flex-start; }
+.lx-ribbon .k .lx-ic { color:var(--ink); width:${px(17)}; height:${px(17)}; }
+.lx-ribbon .v bdi, .lx-kpi .v bdi, .lx-issue bdi { white-space:nowrap; }
+.lx-ribbon .v { font-size:${px(12)}; font-weight:700; color:var(--ink); overflow-wrap:anywhere; margin-top:${px(4)}; line-height:1.45; }
 
 /* ── KPI cards ────────────────────────────────────────── */
-.lx-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(${a5 ? 104 : 124}px,1fr)); gap:8px; margin:0 0 12px; }
-.lx-kpi { position:relative; border:1.2px solid var(--line-2); border-radius:10px; background:#fff;
+.lx-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(${a5 ? 104 : 130}px,1fr)); gap:${px(12)}; margin:0 0 ${px(16)}; }
+.lx-kpi { position:relative; border:1.3px solid var(--line-2); border-radius:11px; background:#fff;
   overflow:hidden; break-inside:avoid; page-break-inside:avoid; display:flex; flex-direction:column; }
-.lx-kpi .k { display:flex; align-items:center; gap:6px; background:var(--ink); color:#fff; font-size:${px(9.6)}; font-weight:800; line-height:1.3;
-  padding:5px 11px; border-bottom:2px solid var(--gold); }
-.lx-kpi .k .lx-ic { color:var(--gold-2); width:15px; height:15px; }
-.lx-kpi .v { font-size:${px(15.5)}; font-weight:900; padding:6px 11px 2px; color:var(--ink); line-height:1.3; overflow-wrap:anywhere; background:linear-gradient(180deg,#fff,var(--ivory)); flex:1; }
+.lx-kpi .k { display:flex; align-items:center; gap:${px(9)}; background:linear-gradient(135deg,var(--ink-2),var(--ink)); color:#fff; font-size:${px(12.5)}; font-weight:800; line-height:1.3;
+  padding:${px(7)} ${px(16)}; }
+.lx-kpi .k .lx-ic { color:var(--gold-2); width:${px(22)}; height:${px(22)}; }
+.lx-kpi .v { font-size:${px(21)}; font-weight:900; padding:${px(9)} ${px(14)} ${px(8)}; color:var(--ink); line-height:1.3; overflow-wrap:anywhere; text-align:center; background:linear-gradient(180deg,#fff,var(--ivory)); flex:1; }
 .lx-kpi .h { font-size:${px(8.4)}; color:var(--muted); padding:0 11px 5px; background:var(--ivory); }
 .lx-kpi.pos .v { color:var(--pos); } .lx-kpi.neg .v { color:var(--neg); } .lx-kpi.warn .v { color:var(--warn); }
-.lx-kpi.gold .k { background:linear-gradient(180deg,var(--gold-2),var(--gold)); color:var(--ink); border-bottom-color:var(--ink); }
-.lx-kpi.gold .k .lx-ic { color:var(--ink); }
+.lx-kpi.gold .k { background:linear-gradient(180deg,var(--gold-2),var(--gold) 75%); color:#fff; }
+.lx-kpi.gold .k .lx-ic { color:#fff; }
 .lx-kpi.ink { border-color:var(--ink); }
-.lx-kpi.ink .k { background:linear-gradient(180deg,var(--gold-2),var(--gold)); color:var(--ink); border-bottom-color:var(--ink); }
+.lx-kpi.ink .k { background:linear-gradient(180deg,var(--gold-2),var(--gold) 75%); color:var(--ink); }
 .lx-kpi.ink .k .lx-ic { color:var(--ink); }
 .lx-kpi.ink .v { background:linear-gradient(135deg,var(--ink-2),var(--ink)); color:#fff; }
 .lx-kpi.ink .h { background:var(--ink); color:rgba(255,255,255,.72); }
 .lx-money { display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap; }
-.lx-cur { font-size:.7em; font-weight:700; color:var(--gold); }
+.lx-cur { font-size:.72em; font-weight:800; color:var(--gold); }
 .lx-kpi.ink .lx-cur { color:var(--gold-2); }
 
 /* ── Cards (party / summary) ──────────────────────────── */
@@ -357,18 +446,18 @@ bdi, .lx-n { unicode-bidi:isolate; font-variant-numeric: tabular-nums; }
 /* ── Tables ───────────────────────────────────────────── */
 section { page-break-inside:auto; }
 table.lx-table { width:100%; border-collapse:separate; border-spacing:0; table-layout:auto;
-  font-size:${px(tableFont)}; margin-bottom:8px; border:1.2px solid var(--line-2); border-radius:10px; }
+  font-size:${px(tableFont)}; margin-bottom:8px; border:1.3px solid var(--line-2); border-radius:11px; }
 thead { display:table-header-group; }
 tfoot { display:table-row-group; } /* grand totals print once, at the end */
 tr { page-break-inside:avoid; break-inside:avoid; }
 .lx-table thead th { background:var(--ink); color:#fff; font-weight:800; font-size:${px(headFont)};
-  padding:${(padY + 2.2) * k}px ${padX * k}px; text-align:${start}; vertical-align:middle; line-height:1.3;
-  white-space:normal; border-bottom:2px solid var(--gold); border-${end}:1px solid rgba(255,255,255,.14); }
+  padding:${(padY + 4) * k}px ${padX * k}px; text-align:center !important; vertical-align:middle; line-height:1.3;
+  white-space:normal; border-bottom:0; border-${end}:1px solid rgba(255,255,255,.16); }
 .lx-table thead th:last-child { border-${end}:0; }
-.lx-table thead tr:first-child th:first-child { border-top-${start}-radius:9px; }
-.lx-table thead tr:first-child th:last-child { border-top-${end}-radius:9px; }
+.lx-table thead tr:first-child th:first-child { border-top-${start}-radius:10px; }
+.lx-table thead tr:first-child th:last-child { border-top-${end}-radius:10px; }
 .lx-table td { padding:${padY * k}px ${padX * k}px; border-bottom:1px solid var(--line); border-${end}:1px solid var(--line); vertical-align:middle;
-  line-height:1.45; overflow-wrap:anywhere; word-break:normal; font-weight:600; }
+  line-height:1.45; overflow-wrap:anywhere; word-break:normal; font-weight:700; color:var(--ink); }
 .lx-table td:last-child { border-${end}:0; }
 .lx-table tbody tr:nth-child(odd) td { background:var(--zebra); }
 .lx-table tbody tr:nth-child(even) td { background:#fff; }
@@ -429,25 +518,26 @@ tr { page-break-inside:avoid; break-inside:avoid; }
 .lx-notes { margin-top:12px; border:1px dashed var(--line-2); border-radius:9px; padding:7px 11px; font-size:${px(9.6)}; color:var(--muted);
   break-inside:avoid; page-break-inside:avoid; background:var(--ivory); }
 .lx-notes b { color:var(--ink); }
-.lx-sigs { display:grid; grid-template-columns:repeat(var(--sig-cols,3),1fr); margin-top:${a5 ? 16 : 24}px; break-inside:avoid; page-break-inside:avoid; }
-.lx-sig { text-align:center; padding:0 14px; border-${end}:1.4px solid var(--gold); }
+.lx-sigs { display:grid; grid-template-columns:repeat(var(--sig-cols,3),1fr); margin-top:${a5 ? 18 : 30}px; break-inside:avoid; page-break-inside:avoid; }
+.lx-sig { text-align:center; padding:${px(4)} ${px(22)} ${px(2)}; border-${end}:1.6px solid var(--gold); }
 .lx-sig:last-child { border-${end}:0; }
-.lx-sig .t { display:inline-flex; align-items:center; gap:6px; font-size:${px(11)}; font-weight:800; color:var(--ink); }
-.lx-sig .t .lx-ic { color:var(--ink); width:17px; height:17px; }
-.lx-sig .pad { height:${a5 ? 24 : 32}px; }
-.lx-sig .line { border-top:1.2px solid var(--ink); margin:0 6px; }
+.lx-sig .t { display:inline-flex; align-items:center; gap:${px(9)}; font-size:${px(12.5)}; font-weight:800; color:var(--ink); }
+.lx-sig .t .lx-ic { color:var(--ink); width:${px(22)}; height:${px(22)}; }
+.lx-sig .pad { height:${a5 ? 24 : 34}px; }
+.lx-sig .line { border-top:1.3px solid var(--ink); margin:0 ${px(8)}; }
 .lx-sig .sub { font-size:${px(8.2)}; color:var(--muted); margin-top:2px; }
 .lx-endnote { margin-top:10px; font-size:${px(8.8)}; color:var(--muted); text-align:center; break-inside:avoid; page-break-inside:avoid; }
 
 @media screen {
   body { background:#e9e5dc; padding:18px 0; }
-  .lx-page { max-width:${a5 ? (orientation === "landscape" ? "194mm" : "132mm") : orientation === "landscape" ? "277mm" : "190mm"}; background:#fff; padding:${a5 ? "9mm 8mm" : "11mm 10mm"}; border-radius:6px;
-    box-shadow:0 16px 50px rgba(13,27,42,.18); }
-  .lx-deco { top:0; }
+  .lx-page { max-width:${geo.widthMm}mm; background:#fff; padding:${a5 ? "9mm" : "11mm"} ${geo.sideMm}mm 0; border-radius:6px;
+    box-shadow:0 16px 50px rgba(13,27,42,.18); overflow:hidden; }
+  .lx-screen-foot { display:block; position:relative; height:${geo.bottomMm}mm; margin:${a5 ? 8 : 12}mm -${geo.sideMm}mm 0;
+    ${frame ? `background:url("${svgDataUri(bottomBandSvg(p, geo, lang))}") no-repeat center bottom / 100% 100%;` : ""} }
 }
 @media print {
   html, body { background:#fff !important; }
-  .lx-page { max-width:none; padding:0; box-shadow:none; }
+  .lx-page { max-width:none; padding:${a5 ? 7 : 9}mm ${geo.sideMm}mm 0; box-shadow:none; }
 }
 `;
 }
@@ -499,8 +589,28 @@ export function issueStamp(
   return { date, time: `${pad2(h12)}:${pad2(d.getMinutes())} ${suffix}` };
 }
 
-const DECO_SVG = (ink: string, gold: string) =>
-  `<svg viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><path d="M160 0H0v100C30 60 80 26 160 14z" fill="${ink}"/><path d="M0 100C34 56 86 24 160 12v5C92 29 40 58 6 100z" fill="${gold}"/><path d="M0 74C30 44 70 22 124 8" stroke="${gold}" stroke-width="1" fill="none" opacity=".55"/></svg>`;
+/** زخرفة زاوية الصفحة الأولى: كحلي بنقش سداسي خفيف وموجة ذهبية وأثر فضي. */
+const DECO_SVG = (p: IdentityPalette) => {
+  const hex = (cx: number, cy: number, r: number) => {
+    const pts = Array.from({ length: 6 }, (_, i) => {
+      const a = (Math.PI / 3) * i + Math.PI / 6;
+      return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+    }).join(" ");
+    return `<polygon points="${pts}"/>`;
+  };
+  const cells: string[] = [];
+  for (let row = 0; row < 6; row++)
+    for (let col = 0; col < 12; col++) cells.push(hex(col * 26 + (row % 2) * 13, row * 22.5, 14));
+  return `<svg viewBox="0 0 300 178" preserveAspectRatio="none" aria-hidden="true">
+<defs><clipPath id="lxdc"><path d="M0 0H252C186 18 110 56 0 150Z"/></clipPath>
+<linearGradient id="lxdg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${p.gold}"/><stop offset=".55" stop-color="${p.gold2}"/><stop offset="1" stop-color="${p.gold}"/></linearGradient></defs>
+<path d="M0 0H252C186 18 110 56 0 150Z" fill="${p.ink}"/>
+<g clip-path="url(#lxdc)" fill="none" stroke="${p.ink2}" stroke-width="1.1" opacity=".9">${cells.join("")}</g>
+<path d="M0 150C110 56 186 18 252 0H276C200 24 124 64 0 166Z" fill="url(#lxdg)"/>
+<path d="M0 166C124 64 200 24 276 0H300C214 30 136 76 0 178Z" fill="${tint(p.ink, 0.9)}"/>
+<path d="M0 116C84 52 150 20 206 0" stroke="${p.gold}" stroke-width="1.2" fill="none" opacity=".55"/>
+</svg>`;
+};
 
 /** أيقونة العنوان حسب نوع المستند. */
 function titleIcon(title: string): string {
@@ -580,19 +690,16 @@ export function renderLuxuryHeader(opts: {
   const stamp = issueStamp(opts.issuedAt, lang);
   const issue = identity.showIssuedAt
     ? `<div class="lx-issue">
-        <div class="row">${icon("calendar")}<span class="k">${ar ? "تاريخ الإصدار:" : "Issued:"}</span><span class="v">${num(stamp.date)}</span></div>
+        <div class="row">${icon("calendar")}<span class="k">${ar ? "تاريخ إصدار التقرير:" : "Issued:"}</span><span class="v">${num(stamp.date)}</span></div>
         <div class="row">${icon("clock")}<span class="k">${ar ? "الوقت:" : "Time:"}</span><span class="v"><bdi dir="ltr" class="lx-n">${esc(stamp.time)}</bdi></span></div>
       </div>`
     : "";
 
-  const deco = identity.showDecorations
-    ? `<div class="lx-deco">${DECO_SVG(p.ink, p.gold)}</div>`
-    : "";
+  const deco = identity.showDecorations ? `<div class="lx-deco">${DECO_SVG(p)}</div>` : "";
 
   return `
   ${deco}
   <header class="lx-masthead">
-    <div></div>
     <div class="lx-brandc">
       ${logoBlock}
       ${info && identity.showCompanyName && name ? `<div class="lx-co">${bidiText(name, lang)}</div>` : ""}
@@ -602,7 +709,7 @@ export function renderLuxuryHeader(opts: {
     </div>
     ${issue}
   </header>
-  <div class="lx-titlebar">
+  <div class="lx-titlebar${opts.kicker ? " has-kicker" : ""}">
     <div class="lx-title-pill">${icon(opts.titleIcon ?? titleIcon(opts.title))}<h1 class="lx-title">${bidiText(cleanLabel(opts.title, lang), lang)}</h1></div>
     ${opts.kicker ? `<span class="lx-kicker">${bidiText(cleanLabel(opts.kicker, lang), lang)}</span>` : ""}
     ${opts.docLine ? `<div class="lx-docno">${bidiText(opts.docLine, lang)}</div>` : ""}
@@ -616,6 +723,8 @@ export interface LuxuryMetaItem {
   /** HTML جاهز (يتجاوز value). */
   html?: string;
   icon?: string;
+  /** عنصر نصي طويل (مثل البيان) يأخذ مساحة أكبر ويُحاذى للبداية. */
+  wide?: boolean;
 }
 
 export function renderMetaRibbon(items: LuxuryMetaItem[], lang: LuxuryLang): string {
@@ -624,7 +733,7 @@ export function renderMetaRibbon(items: LuxuryMetaItem[], lang: LuxuryLang): str
   return `<div class="lx-ribbon">${visible
     .map(
       (i) =>
-        `<div class="it"><div class="k">${icon(i.icon ?? iconForLabel(i.label))}<span>${esc(cleanLabel(i.label, lang))}</span></div><div class="v">${
+        `<div class="it${(i.wide ?? /بيان|scope/i.test(i.label)) ? " wide" : ""}"><div class="k">${icon(i.icon ?? iconForLabel(i.label))}<span>${esc(cleanLabel(i.label, lang))}</span></div><div class="v">${
           i.html ?? bidiText(i.value, lang)
         }</div></div>`,
     )
@@ -701,9 +810,7 @@ export function renderSignatures(
   return `<div class="lx-sigs" style="--sig-cols:${list.length}">${list
     .map(
       (l, i) =>
-        `<div class="lx-sig"><div class="t">${icon(signatureIcon(l, i))}<span>${esc(l)}</span></div><div class="pad"></div><div class="line"></div><div class="sub">${
-          ar ? "الاسم والتوقيع" : "Name & signature"
-        }</div></div>`,
+        `<div class="lx-sig"><div class="t">${icon(signatureIcon(l, i))}<span>${esc(l)}</span></div><div class="pad"></div><div class="line"></div></div>`,
     )
     .join("")}</div>`;
 }
@@ -741,7 +848,7 @@ export function luxuryDocument(opts: {
 ${LUXURY_FONTS_LINK}
 <style data-paper-id="${paperId}">${luxuryStyles({ lang, density: opts.density, orientation: opts.orientation, paper: opts.paper, identity: opts.identity })}${opts.extraCss ?? ""}</style>
 </head>
-<body><div class="lx-page">${opts.body}</div></body></html>`;
+<body><div class="lx-page">${opts.body}<div class="lx-screen-foot" aria-hidden="true"></div></div></body></html>`;
 }
 
 /** خلية جدول: رقمية → معزولة LTR ولا تلتف؛ نصية → عربية تلتف داخل العرض. */

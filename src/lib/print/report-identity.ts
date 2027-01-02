@@ -32,7 +32,14 @@ export interface ReportIdentity {
   showPageNumbers: boolean;
   /** الزخارف الهندسية الخفيفة في زاوية الرأس. */
   showDecorations: boolean;
+  /** إطار الصفحة: موجة علوية وشريط سفلي يحمل رقم الصفحة في كل صفحة. */
+  showPageFrame: boolean;
+  /** رمز العملة في خلايا الجداول: آخر عمود مالي فقط، كل الأعمدة، أو بدون. */
+  tableCurrency: ReportTableCurrency;
 }
+
+export type ReportTableCurrency = "last" | "all" | "none";
+export const REPORT_TABLE_CURRENCY_MODES: ReportTableCurrency[] = ["last", "all", "none"];
 
 export const DEFAULT_PRIMARY_COLOR = "#0f1f3a";
 export const DEFAULT_ACCENT_COLOR = "#b8914f";
@@ -52,6 +59,8 @@ export const DEFAULT_REPORT_IDENTITY: ReportIdentity = {
   signatureLabels: [],
   showPageNumbers: true,
   showDecorations: true,
+  showPageFrame: true,
+  tableCurrency: "last",
 };
 
 /** باليتة مقترحة للون الأساسي. */
@@ -108,6 +117,10 @@ export function normalizeReportIdentity(raw: unknown): ReportIdentity {
     signatureLabels: labels.some(Boolean) ? labels : [],
     showPageNumbers: bool(r.showPageNumbers, d.showPageNumbers),
     showDecorations: bool(r.showDecorations, d.showDecorations),
+    showPageFrame: bool(r.showPageFrame, d.showPageFrame),
+    tableCurrency: REPORT_TABLE_CURRENCY_MODES.includes(r.tableCurrency as ReportTableCurrency)
+      ? (r.tableCurrency as ReportTableCurrency)
+      : d.tableCurrency,
   };
 }
 

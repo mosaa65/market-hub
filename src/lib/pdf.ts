@@ -130,7 +130,9 @@ import {
   bidiText,
   cleanLabel,
   companyFromProfile,
+  currentReportIdentity,
   densityFor,
+  isNumericText,
   luxuryCell,
   luxuryDocument,
   luxuryHeadCell,
@@ -353,9 +355,19 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
   const cur = data.currency ?? "ر.ي";
   const company = luxuryCompanyFor(data);
 
+  const identity = currentReportIdentity();
   const isNumericCol = (c: ReportColumn) => c.format === "money" || c.format === "number";
+  // الأرقام في وسط الخلية مثل رأسها — أسهل قراءة في جداول القيود الضيقة.
   const align = (c: ReportColumn): LuxuryAlign =>
-    isNumericCol(c) ? "end" : c.align === "center" ? "center" : "start";
+    isNumericCol(c) || c.align === "center" ? "center" : "start";
+  // رمز العملة حسب إعداد الهوية: في آخر عمود مالي فقط (الرصيد الجاري عادةً)،
+  // أو في كل الأعمدة المالية، أو بدونه (العملة مذكورة في شريط البيانات).
+  const moneyKeys = data.columns.filter((c) => c.format === "money").map((c) => c.key);
+  const unitFor = (c: ReportColumn): string | undefined => {
+    if (identity.tableCurrency === "none") return undefined;
+    if (identity.tableCurrency === "all") return cur;
+    return c.key === moneyKeys[moneyKeys.length - 1] ? cur : undefined;
+  };
 
   const render = (val: string | number | undefined, c: ReportColumn): string => {
     if (val === undefined || val === null || val === "")
@@ -363,14 +375,14 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
     if (c.format === "money" && typeof val === "number")
       return luxuryCell("", {
         lang,
-        align: "end",
+        align: align(c),
         numeric: true,
-        html: moneyHtml(formatAmountNumber(val), cur),
+        html: moneyHtml(formatAmountNumber(val), unitFor(c)),
       });
     if (c.format === "number" && typeof val === "number")
       return luxuryCell("", {
         lang,
-        align: "end",
+        align: align(c),
         numeric: true,
         html: num(val.toLocaleString("en-US")),
       });
@@ -415,7 +427,10 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
   ${renderKpis(
     data.summaryCards?.map((s) => ({
       label: s.label,
-      value: s.value,
+      // مبلغ بلا رمز عملة ← يُلحق رمز عملة التقرير (عدا بطاقات العدد والنسب).
+      ...(isNumericText(s.value) && !/عدد|count|records|%|نسبة/i.test(`${s.label} ${s.value}`)
+        ? { html: moneyHtml(String(s.value).trim(), cur) }
+        : { value: s.value }),
       tone:
         toneFromColor(s.color) ??
         (/^(الرصيد|الرصيد الختامي|صافي|Balance)/.test(s.label.trim()) ? "gold" : undefined),
