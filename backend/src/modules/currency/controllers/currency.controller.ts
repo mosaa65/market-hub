@@ -5,6 +5,8 @@ import {
   Post,
   Body,
   Query,
+  Param,
+  ParseUUIDPipe,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -135,6 +137,17 @@ export class CurrencyController {
     const result = await this.fxService.listRevaluations(session, {
       limit: Number.isFinite(parsed) ? parsed : undefined,
     });
+    return { ok: true, ...result };
+  }
+
+  @Get("revaluation/:id/lines")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "سطور عملية إعادة تقييم واحدة" })
+  async getRevaluationLines(
+    @CurrentUser() session: ServerSession,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    const result = await this.fxService.getRevaluationLines(session, id);
     return { ok: true, ...result };
   }
 

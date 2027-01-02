@@ -377,6 +377,7 @@ export const nestApi = {
           unclassified: boolean;
           partner_type: string | null;
           partner_id: string | null;
+          partner_name?: string | null;
           currency_code: string;
           foreign_balance: number;
           old_rate: number;
@@ -384,6 +385,7 @@ export const nestApi = {
           base_before: number;
           base_after: number;
           gain_loss: number;
+          residual_only?: boolean;
         }>;
         totalGain: number;
         totalLoss: number;
@@ -437,6 +439,25 @@ export const nestApi = {
           line_count: number;
         }>;
       }>(`currency/revaluation/history?limit=${limit}`),
+
+    getRevaluationLines: (revaluationId: string) =>
+      request<{
+        ok: true;
+        items: Array<{
+          account_code: string;
+          account_name: string | null;
+          partner_type: string | null;
+          partner_id: string | null;
+          partner_name?: string | null;
+          currency_code: string;
+          foreign_balance: number;
+          old_rate: number;
+          new_rate: number;
+          base_before: number;
+          base_after: number;
+          gain_loss: number;
+        }>;
+      }>(`currency/revaluation/${encodeURIComponent(revaluationId)}/lines`),
 
     reverseRevaluation: (dto: { revaluationId: string; reason: string; reversalDate?: string }) =>
       request<{ ok: true; revaluationId: string; reversalEntryId: string }>(

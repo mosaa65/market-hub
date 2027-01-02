@@ -331,4 +331,29 @@ describe("إعادة تقييم فروق العملة — تكامل PostgreSQL"
       /مقفلة/,
     );
   });
+  test("U3: preview and history lines carry the customer name", async () => {
+    const id = randomUUID();
+    await client.query("INSERT INTO public.customers (id, name) VALUES ($1::uuid, 'شركة الأمل')", [
+      id,
+    ]);
+    const customer = { type: "customer", id };
+    await post("2027-03-10", [
+      fxLine("1211", "D", 100, 2500, customer),
+      fxLine("4111", "C", 100, 2500),
+    ]);
+    await setRate("USD", 2600, "2027-03-31");
+    const preview = await fx.previewRevaluation(session, { revaluationDate: "2027-03-31" });
+    const row = preview.items.find((i: any) => i.partner_id === id);
+    assert.equal(row?.partner_name, "شركة الأمل");
+    const res = await fx.postRevaluation(session, {
+      revaluationDate: "2027-03-31",
+      items: [
+        { account_code: "1211", partner_type: "customer", partner_id: id, currency_code: "USD" },
+      ],
+    });
+    const lines = await fx.getRevaluationLines(session, res.revaluationId);
+    assert.equal(lines.items.length, 1);
+    assert.equal(lines.items[0].partner_name, "شركة الأمل");
+    assert.equal(lines.items[0].gain_loss, 10000);
+  });
 });

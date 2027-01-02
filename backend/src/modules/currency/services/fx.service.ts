@@ -33,6 +33,21 @@ export interface RealizedFxResult {
   accountCode: string | null;
 }
 
+export interface RevaluationLineRow {
+  account_code: string;
+  account_name: string | null;
+  partner_type: string | null;
+  partner_id: string | null;
+  partner_name?: string | null;
+  currency_code: string;
+  foreign_balance: number;
+  old_rate: number;
+  new_rate: number;
+  base_before: number;
+  base_after: number;
+  gain_loss: number;
+}
+
 interface RevaluationBalanceRow {
   account_code: string;
   account_name: string | null;
@@ -53,6 +68,8 @@ export interface RevaluationItem {
   unclassified: boolean;
   partner_type: string | null;
   partner_id: string | null;
+  /** اسم العميل/المورد للعرض (U3)؛ null إن لم يوجد طرف أو لم يُعثر عليه. */
+  partner_name?: string | null;
   currency_code: string;
   foreign_balance: number;
   old_rate: number;
@@ -347,6 +364,7 @@ export class FxService {
         resolveCompanyContext(session).companyId,
       );
       const nonZero = items.filter((i) => i.gain_loss !== 0);
+      await FxService.attachPartnerNames(tx, nonZero);
       return {
         revaluationDate: date,
         baseCurrency,
@@ -859,6 +877,71 @@ export class FxService {
           LIMIT $2`,
         [companyId, limit],
       );
+      return { items: rows };
+    });
+  }
+
+  /** يضيف أسماء العملاء والموردين للعرض فقط (U3)؛ لا يؤثر في الحساب أو مفتاح الرصيد. */
+  private static async attachPartnerNames(
+    tx: PoolClient,
+    items: Array<{
+      partner_type: string | null;
+      partner_id: string | null;
+      partner_name?: string | null;
+    }>,
+  ): Promise<void> {
+    const ids = (type: string) =>
+      Array.from(
+        new Set(
+          items
+            .filter((i) => i.partner_id && (i.partner_type ?? "").toLowerCase() === type)
+            .map((i) => i.partner_id as string),
+        ),
+      );
+    const customers = ids("customer");
+    const suppliers = ids("supplier");
+    const names = new Map<string, string>();
+    if (customers.length > 0 || suppliers.length > 0) {
+      const { rows } = await tx.query<{ kind: string; id: string; name: string }>(
+        `SELECT 'customer' AS kind, id::text AS id, name FROM public.customers WHERE id = ANY($1::uuid[])
+         UNION ALL
+         SELECT 'supplier' AS kind, id::text AS id, name FROM public.suppliers WHERE id = ANY($2::uuid[])`,
+        [customers, suppliers],
+      );
+      for (const r of rows) names.set(`${r.kind}|${r.id}`, r.name);
+    }
+    for (const i of items) {
+      i.partner_name = i.partner_id
+        ? (names.get(`${(i.partner_type ?? "").toLowerCase()}|${i.partner_id}`) ?? null)
+        : null;
+    }
+  }
+
+  /** سطور عملية إعادة تقييم واحدة لعرض تفاصيلها في السجل. */
+  async getRevaluationLines(
+    session: ServerSession,
+    revaluationId: string,
+  ): Promise<{ items: RevaluationLineRow[] }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertRevaluationRole(tx, session);
+      const companyId = resolveCompanyContext(session).companyId;
+      const { rows } = await tx.query<RevaluationLineRow>(
+        `SELECT a.code AS account_code, a.name_ar AS account_name,
+                l.partner_type, l.partner_id::text AS partner_id,
+                l.currency_code::text AS currency_code,
+                l.foreign_balance::float8 AS foreign_balance,
+                l.old_rate::float8 AS old_rate, l.new_rate::float8 AS new_rate,
+                l.base_before::float8 AS base_before, l.base_after::float8 AS base_after,
+                l.gain_loss::float8 AS gain_loss
+           FROM public.fx_revaluation_lines l
+           JOIN public.fx_revaluations r ON r.id = l.revaluation_id
+           JOIN public.accounts a ON a.id = l.account_id
+          WHERE l.revaluation_id = $1::uuid
+            AND ($2::uuid IS NULL OR r.company_id IS NOT DISTINCT FROM $2::uuid)
+          ORDER BY l.currency_code, a.code, l.id`,
+        [revaluationId, companyId],
+      );
+      await FxService.attachPartnerNames(tx, rows);
       return { items: rows };
     });
   }
