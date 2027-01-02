@@ -80,7 +80,7 @@
 | `20261231000048` | طبقة بيانات التقارير: إضافة `payment_method` (إصلاح D1) و`warehouse_id` و`created_by` و`payment_status` واسم الطرف إلى نهاية `sales_register` و`purchase_register`، وعروض مسطحة جديدة (صف لكل صف مصدر) لرؤوس الفواتير والمرتجعات والسندات ودفاتر العملاء والموردين وحركات المخزون. لا تجميع ولا حساب في SQL؛ الحساب في خادم التطبيق |
 | `20261231000049` | جدول `saved_reports` لحفظ إعدادات التقارير مع RLS: الخاص لمالكه، والمشترك للموظفين النشطين، والكتابة للمالك فقط. بلا مُشغّلات |
 | `20261231000050` | فهارس جلب صفوف التقارير على التاريخ والطرف والحالة والمستودع وربط البنود بالرؤوس |
-| `20270101000015` | سحب التنفيذ الموروث من `PUBLIC` و`anon` لدالتي تصنيف مصدر الخزينة ومشغّل إسناد الوعاء؛ مع الحفاظ على `authenticated` و`service_role` |
+| `20270101000015` | سحب التنفيذ الموروث من `PUBLIC` و`anon` لدالة تصنيف مصدر الخزينة؛ مع الحفاظ على `authenticated` و`service_role` |
 | `20270101000016` | سندات شخصية بلا تصنيف طبيعة الحركة (`relation_type` اختياري للقبض/الصرف، إلزامي للافتتاحي) ولقطة طريقة الدفع (`payment_method_id`/`payment_method_name`) دون ربط بصناديق المنشأة |
 | `20270101000017` | مفتاح اختياري `company_settings.invoice_currency_enabled`: تفعيل حقل «عملة الفاتورة» المستقل عن «عملة الدفع» في المبيعات والمشتريات (false = عملة المستند الأساسية كما هو الآن) |
 | `20270101000018` | M-2 (تكملة): إضافة FK `currency_code → currencies(code)` لجداول سطور المستندات (sales_invoice_items، purchase_invoice_items، sales_return_items، purchase_return_items) والأوعية (cashboxes، company_bank_accounts) بعد رفض القيم اليتيمة |
@@ -94,6 +94,7 @@
 | `20270103000002` | A3/L1 (IAS 21): `accounts.fx_revaluation_policy` (`AUTO`/`MONETARY`/`NONE`) ودالة `fx_account_is_revaluable` — إعادة ترجمة البنود النقدية فقط واستبعاد غير النقدية |
 | `20270103000003` | A1/A2/A6/D1: قيد عكس تلقائي لإعادة التقييم بتاريخ T+1 (أعمدة إضافية على `fx_revaluations`) حتى لا يزدوج الفرق المحقق مع غير المحقق |
 | `20270103000004` | سحب تنفيذ `tg_set_sales_invoice_date()` من `PUBLIC` و`anon` و`authenticated` وإبقاؤه لـ`service_role` — لتجاوز بوابة التحقق (الترحيل `…0005` أُنشئت الدالة بمنحة PUBLIC الافتراضية) |
+| `20270103000005` | سحب التنفيذ الموروث من `PUBLIC` و`anon` عن دالتي تصنيف مصدر الخزينة ومشغّل إسناد الوعاء؛ مع الحفاظ على `authenticated` و`service_role` |
 
 
 تُزرع الحسابات والتصنيفات النظامية من `supabase/seeds/01_system/` بعد الترحيلات.
@@ -225,12 +226,11 @@
 أما «مسحوبات المالك» فتبقى عملية منفصلة تخص سحب أموال المنشأة. الكتابة تمر عبر
 خادم NestJS، والقراءة المباشرة محكومة بـ RLS على `owner_user_id`.
 
-## `20270101000015_revoke_anon_function_execute.sql` — صلاحيات الدوال
+## `20270101000015_revoke_anon_on_treasury_source_group.sql` — صلاحيات الدالة
 
 يعالج منح PostgreSQL الافتراضي `EXECUTE` لـ`PUBLIC` الذي جعل `anon` قادرًا على
-تنفيذ `fn_treasury_source_group(text)` و`trg_assign_real_vessel()`. يسحب الترحيل
-الوصول عن `PUBLIC` و`anon`، ويبقي صلاحية `authenticated` و`service_role` اللازمة
-للتطبيق ومسارات الترحيل. لا يغيّر بيانات أو سلوك الدالتين.
+تنفيذ `fn_treasury_source_group(text)`. يسحب الترحيل الوصول عن `PUBLIC` و`anon`،
+ويبقي صلاحية `authenticated` و`service_role`. لا يغيّر البيانات أو سلوك الدالة.
 
 ## `20270101000016_personal_ledger_unclassified_vouchers.sql` — سندات شخصية بلا تصنيف
 
@@ -239,6 +239,13 @@
 الافتتاحي. يضيف `payment_method_id` ولقطة `payment_method_name` من كتالوج طرق
 الدفع الموحّد دون أي ربط بصناديق المنشأة أو حساباتها. أثر السند على الرصيد
 يُشتق من نوعه: الصرف يزيد ما للمالك عند الجهة، والقبض ينقصه.
+
+## `20270103000005_revoke_anon_function_execute.sql` — صلاحيات الدوال
+
+يعالج منح PostgreSQL الافتراضي `EXECUTE` لـ`PUBLIC` على
+`fn_treasury_source_group(text)` و`trg_assign_real_vessel()`. يسحب الترحيل
+الوصول عن `PUBLIC` و`anon`، ويبقي صلاحية `authenticated` و`service_role`.
+إعادة سحب الصلاحية عن دالة مصدر الخزينة مقصودة وآمنة بعد ترحيل `00015`.
 
 ## أين ذهبت التعديلات الأمامية المدمجة؟
 

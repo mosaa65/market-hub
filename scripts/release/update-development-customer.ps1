@@ -41,8 +41,14 @@ function Invoke-Git([string[]]$Arguments) {
 function Invoke-DockerCompose([string[]]$Arguments) {
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
+    $output = [System.Collections.Generic.List[string]]::new()
     try {
-        $output = @(& docker compose @script:ComposeArgs @Arguments 2>&1)
+        & docker compose @script:ComposeArgs @Arguments 2>&1 | ForEach-Object {
+            $line = if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() }
+            else { [string]$_ }
+            $output.Add($line)
+            Write-Host $line
+        }
         $exitCode = $LASTEXITCODE
     }
     finally {
