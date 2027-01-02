@@ -1,12 +1,14 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, RefreshCw, AlertTriangle } from "lucide-react";
+import { CheckCircle2, RefreshCw, AlertTriangle, Undo2, History } from "lucide-react";
 import { toast } from "sonner";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { nestApi } from "@/lib/api/nest-client";
+import { todayKey } from "@/lib/time/business-date";
+import { confirmAction } from "@/components/ui/confirm-host";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,6 +47,8 @@ type RevaluationItem = {
   gain_loss: number;
 };
 
+type HistoryRow = Awaited<ReturnType<typeof nestApi.currency.listRevaluations>>["items"][number];
+
 type Preview = {
   revaluationDate: string;
   baseCurrency: string;
@@ -58,12 +62,31 @@ type Preview = {
 function FxRevaluationPage() {
   const { lang } = useI18n();
   const isAr = lang === "ar";
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  // U4: تاريخ العمل المحلي وليس UTC.
+  const [date, setDate] = useState(() => todayKey());
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(false);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryError(null);
+    try {
+      const res = await nestApi.currency.listRevaluations(50);
+      setHistory(res.items ?? []);
+    } catch (err) {
+      setHistoryError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
 
   const loadPreview = useCallback(async () => {
     setLoading(true);
@@ -95,6 +118,15 @@ function FxRevaluationPage() {
       );
       return;
     }
+    // U2: تأكيد يعرض أثر القيد قبل الترحيل.
+    const ok = await confirmAction({
+      title: isAr ? "اعتماد إعادة التقييم؟" : "Post revaluation?",
+      description: isAr
+        ? `سيُرحَّل قيد بتاريخ ${preview.revaluationDate}: ربح ${money(preview.totalGain)} / خسارة ${money(preview.totalLoss)} على ${preview.items.length} بنداً، ويُعكس تلقائياً في اليوم التالي.`
+        : `An entry dated ${preview.revaluationDate} will be posted: gain ${money(preview.totalGain)} / loss ${money(preview.totalLoss)} on ${preview.items.length} lines, auto-reversed the next day.`,
+      confirmLabel: isAr ? "اعتماد وترحيل" : "Post",
+    });
+    if (!ok) return;
     setPosting(true);
     try {
       const res = await nestApi.currency.postRevaluation({
@@ -123,13 +155,47 @@ function FxRevaluationPage() {
         );
       }
       setNotes("");
-      await loadPreview();
+      await Promise.all([loadPreview(), loadHistory()]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
       setPosting(false);
     }
-  }, [preview, notes, isAr, loadPreview]);
+  }, [preview, notes, isAr, loadPreview, loadHistory]);
+
+  const handleCancel = useCallback(
+    async (row: HistoryRow) => {
+      const reason = cancelReason.trim();
+      if (!reason) {
+        toast.error(isAr ? "اكتب سبب الإلغاء أولاً" : "Enter a cancellation reason first");
+        return;
+      }
+      const ok = await confirmAction({
+        title: isAr ? "إلغاء إعادة التقييم؟" : "Cancel revaluation?",
+        description: isAr
+          ? `سيُلغى أثر تقييم ${row.revaluation_date} بالكامل بقيود معاكسة، ويمكن إعادة التقييم لنفس التاريخ بعدها.`
+          : `The ${row.revaluation_date} revaluation will be fully cancelled with offsetting entries; you can revalue that date again afterwards.`,
+        confirmLabel: isAr ? "إلغاء التقييم" : "Cancel revaluation",
+        tone: "danger",
+      });
+      if (!ok) return;
+      setCancellingId(row.id);
+      try {
+        await nestApi.currency.reverseRevaluation({ revaluationId: row.id, reason });
+        toast.success(isAr ? "تم إلغاء إعادة التقييم" : "Revaluation cancelled");
+        setCancelReason("");
+        await Promise.all([loadHistory(), preview ? loadPreview() : Promise.resolve()]);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err));
+      } finally {
+        setCancellingId(null);
+      }
+    },
+    [cancelReason, isAr, loadHistory, loadPreview, preview],
+  );
+
+  // الإلغاء بترتيب زمني عكسي: الأحدث المرحّل فقط.
+  const latestPostedId = history.find((h) => h.status === "POSTED")?.id ?? null;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
@@ -316,6 +382,90 @@ function FxRevaluationPage() {
                 : "Pick a date then press Preview to see foreign balances and expected differences."}
             </div>
           )}
+
+          {/* U1: سجل العمليات السابقة مع الإلغاء */}
+          <div className="rounded-xl border border-border/60 bg-card">
+            <div className="flex flex-wrap items-center gap-2 border-b border-border/60 p-3">
+              <History className="size-4 text-muted-foreground" />
+              <p className="text-sm font-semibold">
+                {isAr ? "سجل إعادات التقييم" : "Revaluation history"}
+              </p>
+              <div className="flex-1" />
+              <Input
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="h-8 w-64"
+                placeholder={isAr ? "سبب الإلغاء (مطلوب للإلغاء)" : "Cancellation reason"}
+              />
+            </div>
+            {historyError ? (
+              <p className="p-3 text-sm text-destructive">{historyError}</p>
+            ) : history.length === 0 ? (
+              <p className="p-6 text-center text-sm text-muted-foreground">
+                {isAr ? "لا توجد عمليات إعادة تقييم مرحّلة بعد." : "No posted revaluations yet."}
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{isAr ? "التاريخ" : "Date"}</TableHead>
+                      <TableHead>{isAr ? "القيد" : "Entry"}</TableHead>
+                      <TableHead>{isAr ? "العكس التلقائي" : "Auto-reversal"}</TableHead>
+                      <TableHead className="text-end">{isAr ? "ربح" : "Gain"}</TableHead>
+                      <TableHead className="text-end">{isAr ? "خسارة" : "Loss"}</TableHead>
+                      <TableHead>{isAr ? "الحالة" : "Status"}</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {history.map((h) => (
+                      <TableRow key={h.id}>
+                        <TableCell className="font-mono text-xs">{h.revaluation_date}</TableCell>
+                        <TableCell className="font-mono text-xs">{h.entry_number ?? "—"}</TableCell>
+                        <TableCell className="font-mono text-xs">
+                          {h.auto_reversal_date
+                            ? `${h.auto_reversal_date} (${h.auto_reversal_entry_number ?? "—"})`
+                            : isAr
+                              ? "لا يوجد (قديم)"
+                              : "none (legacy)"}
+                        </TableCell>
+                        <TableCell className="text-end font-mono text-xs text-emerald-600">
+                          {money(h.total_gain)}
+                        </TableCell>
+                        <TableCell className="text-end font-mono text-xs text-rose-600">
+                          {money(h.total_loss)}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {h.status === "REVERSED"
+                            ? isAr
+                              ? "ملغاة"
+                              : "Cancelled"
+                            : isAr
+                              ? "مرحّلة"
+                              : "Posted"}
+                        </TableCell>
+                        <TableCell className="text-end">
+                          {h.id === latestPostedId && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1"
+                              disabled={cancellingId === h.id}
+                              onClick={() => void handleCancel(h)}
+                            >
+                              <Undo2 className="size-3.5" />
+                              {isAr ? "إلغاء" : "Cancel"}
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

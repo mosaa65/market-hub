@@ -419,6 +419,25 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    listRevaluations: (limit = 50) =>
+      request<{
+        ok: true;
+        items: Array<{
+          id: string;
+          revaluation_date: string;
+          status: string;
+          total_gain: number;
+          total_loss: number;
+          notes: string | null;
+          auto_reversal_date: string | null;
+          entry_number: string | null;
+          auto_reversal_entry_number: string | null;
+          reversed_at: string | null;
+          created_at: string;
+          line_count: number;
+        }>;
+      }>(`currency/revaluation/history?limit=${limit}`),
+
     reverseRevaluation: (dto: { revaluationId: string; reason: string; reversalDate?: string }) =>
       request<{ ok: true; revaluationId: string; reversalEntryId: string }>(
         "currency/revaluation/reverse",

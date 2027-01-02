@@ -73,6 +73,21 @@ function balanceKey(
   return `${accountCode}|${partnerType ?? ""}|${partnerId ?? ""}|${currencyCode.trim().toUpperCase()}`;
 }
 
+export interface RevaluationHistoryRow {
+  id: string;
+  revaluation_date: string;
+  status: string;
+  total_gain: number;
+  total_loss: number;
+  notes: string | null;
+  auto_reversal_date: string | null;
+  entry_number: string | null;
+  auto_reversal_entry_number: string | null;
+  reversed_at: string | null;
+  created_at: string;
+  line_count: number;
+}
+
 /** التاريخ التالي لمفتاح تاريخ YYYY-MM-DD (تقويمي، بدون منطقة زمنية). */
 export function nextDateKey(date: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
@@ -618,6 +633,16 @@ export class FxService {
         [revaluationId, entryId, autoReversal.reversalId, autoReversalDate],
       );
 
+      await this.audit(tx, session, "fx.revaluation.posted", revaluationId, {
+        revaluation_date: date,
+        journal_entry_id: entryId,
+        auto_reversal_entry_id: autoReversal.reversalId,
+        auto_reversal_date: autoReversalDate,
+        total_gain: totalGain,
+        total_loss: totalLoss,
+        items: computed.length,
+      });
+
       const unclassifiedAccounts = Array.from(
         new Set(computed.filter((c) => c.unclassified).map((c) => c.account_code)),
       );
@@ -734,6 +759,13 @@ export class FxService {
         [rv.id, reversalEntryId, session.userId],
       );
 
+      await this.audit(tx, session, "fx.revaluation.reversed", rv.id, {
+        revaluation_date: rv.revaluation_date,
+        reversal_entry_id: reversalEntryId,
+        mode: rv.auto_reversal_entry_id ? "cancel_with_auto_reversal" : "legacy_reversal",
+        reason,
+      });
+
       return { revaluationId: rv.id, reversalEntryId };
     });
   }
@@ -794,6 +826,55 @@ export class FxService {
       })),
     });
     return entryId;
+  }
+
+  /** سجل إعادات التقييم (الأحدث أولاً) لشاشة الإدارة. */
+  async listRevaluations(
+    session: ServerSession,
+    input: { limit?: number } = {},
+  ): Promise<{ items: RevaluationHistoryRow[] }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertRevaluationRole(tx, session);
+      const companyId = resolveCompanyContext(session).companyId;
+      const limit = Math.min(Math.max(Math.trunc(input.limit ?? 50), 1), 200);
+      const { rows } = await tx.query<RevaluationHistoryRow>(
+        `SELECT r.id::text AS id,
+                r.revaluation_date::text AS revaluation_date,
+                r.status,
+                r.total_gain::float8 AS total_gain,
+                r.total_loss::float8 AS total_loss,
+                r.notes,
+                r.auto_reversal_date::text AS auto_reversal_date,
+                je.entry_number AS entry_number,
+                ar.entry_number AS auto_reversal_entry_number,
+                r.reversed_at::text AS reversed_at,
+                r.created_at::text AS created_at,
+                (SELECT count(*)::int FROM public.fx_revaluation_lines l WHERE l.revaluation_id = r.id) AS line_count
+           FROM public.fx_revaluations r
+           LEFT JOIN public.journal_entries je ON je.id = r.journal_entry_id
+           LEFT JOIN public.journal_entries ar ON ar.id = r.auto_reversal_entry_id
+          WHERE r.status IN ('POSTED', 'REVERSED')
+            AND ($1::uuid IS NULL OR r.company_id IS NOT DISTINCT FROM $1::uuid)
+          ORDER BY r.revaluation_date DESC, r.created_at DESC
+          LIMIT $2`,
+        [companyId, limit],
+      );
+      return { items: rows };
+    });
+  }
+
+  private async audit(
+    tx: PoolClient,
+    session: ServerSession,
+    action: string,
+    revaluationId: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.audit_logs (action, entity_type, entity_id, actor_id, payload)
+       VALUES ($1, 'fx_revaluation', $2::uuid, $3::uuid, $4::jsonb)`,
+      [action, revaluationId, session.userId, JSON.stringify(payload)],
+    );
   }
 
   private async assertOpenForRevaluation(tx: PoolClient, date: string): Promise<void> {

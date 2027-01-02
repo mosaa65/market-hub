@@ -127,6 +127,17 @@ export class CurrencyController {
     return { ok: true, ...result };
   }
 
+  @Get("revaluation/history")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "سجل عمليات إعادة تقييم فروق العملة (الأحدث أولاً)" })
+  async listRevaluations(@CurrentUser() session: ServerSession, @Query("limit") limit?: string) {
+    const parsed = limit ? Number(limit) : undefined;
+    const result = await this.fxService.listRevaluations(session, {
+      limit: Number.isFinite(parsed) ? parsed : undefined,
+    });
+    return { ok: true, ...result };
+  }
+
   @Post("revaluation")
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({

@@ -215,6 +215,18 @@ describe("إعادة تقييم فروق العملة — تكامل PostgreSQL"
     assert.equal(await balance("1211", customer.id, "2027-03-31"), 250000);
     assert.equal(await balance("1211", customer.id), 250000);
     assert.equal(await balance("4913"), 0);
+    const history = await fx.listRevaluations(session);
+    const row = history.items.find((r: any) => r.id === first.revaluationId);
+    assert.equal(row.status, "REVERSED");
+    assert.equal(row.auto_reversal_date, "2027-04-01");
+    const { rows: audits } = await client.query(
+      "SELECT action FROM public.audit_logs WHERE entity_id = $1::uuid ORDER BY created_at",
+      [first.revaluationId],
+    );
+    assert.deepEqual(
+      audits.map((a: any) => a.action),
+      ["fx.revaluation.posted", "fx.revaluation.reversed"],
+    );
     const again = await fx.previewRevaluation(session, { revaluationDate: "2027-03-31" });
     assert.equal(again.items.find((i: any) => i.partner_id === customer.id)?.gain_loss, 10000);
   });
