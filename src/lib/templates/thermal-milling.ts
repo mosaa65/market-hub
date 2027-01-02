@@ -20,7 +20,7 @@ import {
 } from "@/lib/printing/barcode-qr";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
-import { renderInvoiceRightsFooter, UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
+import { UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
 import { getPrintSettings } from "./settings-store";
 
 /**
@@ -411,7 +411,6 @@ export function renderThermalMillingTemplate(
     <div class="dashed-divider"></div>
 
     ${opts.showFooter && L.thanks ? `<div class="footer-note">${esc(L.thanks)}</div>` : ""}
-    ${renderInvoiceRightsFooter(rtl)}
   </div>
 </body>
 </html>`;

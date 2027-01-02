@@ -54,8 +54,14 @@ const PRINT_DEFAULTS_VERSION_KEY = "vortex_print_defaults_version";
 /*
  * الإصدار 5: قرار تشغيلي جديد — الطباعة اليدوية فقط: "السلوك الافتراضي متوقف"،
  * والباركود وQR مغلقان افتراضياً في كل المستندات، ويرفعها المستخدم نفسه إن أراد.
+ *
+ * الإصدار 6: هوية التقارير الموحدة — مستندات A4/A5 التي كانت على القالب
+ * الافتراضي القديم «فاتورة مبسطة» (milling-clean) تنتقل إلى «هوية المنشأة
+ * الموحدة» (vortex-identity). أي قالب اختاره المستخدم بنفسه يبقى كما هو.
  */
-const PRINT_DEFAULTS_VERSION = "5";
+const PRINT_DEFAULTS_VERSION = "6";
+const PREVIOUS_PAGE_DEFAULT_TEMPLATE = "milling-clean";
+export const DEFAULT_PAGE_TEMPLATE = "vortex-identity";
 const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
   customer_invoice: {
     templateId: "thermal-milling",
@@ -65,7 +71,7 @@ const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
     behavior: "ask",
   },
   purchase_invoice: {
-    templateId: "milling-clean",
+    templateId: "vortex-identity",
     theme: "standard",
     paperId: "a4",
     method: "browser",
@@ -79,7 +85,7 @@ const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
     behavior: "ask",
   },
   inventory_document: {
-    templateId: "milling-clean",
+    templateId: "vortex-identity",
     theme: "standard",
     paperId: "a4",
     method: "browser",
@@ -93,7 +99,7 @@ const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
     behavior: "ask",
   },
   payment_receipt: {
-    templateId: "milling-clean",
+    templateId: "vortex-identity",
     theme: "standard",
     paperId: "a4",
     method: "browser",
@@ -206,7 +212,16 @@ export function getUnifiedPrintSettings(): UnifiedPrintSettings {
       overrides: Object.fromEntries(
         Object.entries(previous.overrides).map(([type, override]) => [
           type,
-          { ...override, behavior: "off", showBarcode: false, showQrCode: false },
+          {
+            ...override,
+            behavior: "off",
+            showBarcode: false,
+            showQrCode: false,
+            templateId:
+              override?.templateId === PREVIOUS_PAGE_DEFAULT_TEMPLATE
+                ? DEFAULT_PAGE_TEMPLATE
+                : override?.templateId,
+          },
         ]),
       ) as UnifiedPrintSettings["overrides"],
     });

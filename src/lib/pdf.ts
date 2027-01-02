@@ -138,7 +138,6 @@ import {
   num,
   orientationFor,
   renderKpis,
-  renderLuxuryFooter,
   renderLuxuryHeader,
   renderMetaRibbon,
   renderSignatures,
@@ -173,7 +172,7 @@ export function getDefaultArabicLabels(): Labels {
 
 export function generateInvoicePDF(doc: InvoiceDoc) {
   const labels = getDefaultArabicLabels();
-  printInvoice(doc, "standard", labels, true);
+  printInvoice(doc, "vortex-identity", labels, true);
 }
 
 async function generateInvoicePdfBlob(doc: InvoiceDoc) {
@@ -194,7 +193,7 @@ async function shareInvoicePDF(doc: InvoiceDoc) {
   }
 
   const labels = getDefaultArabicLabels();
-  printInvoice(doc, "standard", labels, true);
+  printInvoice(doc, "vortex-identity", labels, true);
   return Promise.resolve();
 }
 
@@ -398,9 +397,8 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
         .join("")}</tr></tfoot>`
     : "";
 
-  const issued = formatFormalDateTime(new Date(), { isRtl: rtl }).full;
   const html = `
-  ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "تقرير محاسبي" : "Accounting report" })}
+  ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "التقارير المالية" : "Financial reports" })}
   ${renderMetaRibbon(
     [
       {
@@ -418,13 +416,14 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
     data.summaryCards?.map((s) => ({
       label: s.label,
       value: s.value,
-      tone: toneFromColor(s.color),
+      tone:
+        toneFromColor(s.color) ??
+        (/^(الرصيد|الرصيد الختامي|صافي|Balance)/.test(s.label.trim()) ? "gold" : undefined),
     })),
     lang,
   )}
   <table class="lx-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${totals}</table>
-  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}
-  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
+  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}`;
 
   return luxuryDocument({
     lang,
@@ -512,7 +511,6 @@ export function buildFinancialStatementHtml(data: FinancialStatementData): strin
       )}</span></div>`
     : "";
 
-  const issued = formatFormalDateTime(new Date(), { isRtl: rtl }).full;
   const html = `
   ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "القوائم المالية" : "Financial statements" })}
   ${renderMetaRibbon(
@@ -528,8 +526,7 @@ export function buildFinancialStatementHtml(data: FinancialStatementData): strin
   )}
   ${content}
   ${grand}
-  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}
-  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
+  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}`;
 
   return luxuryDocument({ lang, title: data.title, body: html });
 }

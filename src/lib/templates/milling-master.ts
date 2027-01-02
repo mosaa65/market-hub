@@ -16,11 +16,7 @@ import {
   type FinancialRowRenderer,
 } from "./financial-blocks";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
-import {
-  COMPANY_RIGHTS_TEXT,
-  renderUniversalFooter,
-  UNIVERSAL_FOOTER_CSS,
-} from "@/lib/printing/footer";
+import { renderUniversalFooter, UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
 import {
   buildDocumentQrPayload,
@@ -534,7 +530,6 @@ export function renderMillingMasterTemplate(
     </div>`
         : ""
     }
-    <div style="text-align:center;font-size:7.5px;color:#9ca3af;padding:2px 0">${COMPANY_RIGHTS_TEXT}</div>
   </div>
 </body>
 </html>`;
@@ -929,7 +924,6 @@ export function renderMillingThermalTemplate(
     ${barcodeHtml ? `<div class="code-wrap">${barcodeHtml}</div>` : ""}
     ${qrHtml ? `<div class="code-wrap">${qrHtml}</div>` : ""}
     ${opts.showFooter ? renderUniversalFooter(companyProfile, rtl, true) : ""}
-    <div class="mt-rights">${COMPANY_RIGHTS_TEXT}</div>
   </main>
 </body>
 </html>`;
