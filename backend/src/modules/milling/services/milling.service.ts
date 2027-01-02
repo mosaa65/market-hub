@@ -97,10 +97,14 @@ interface MillingFeeInvoiceInput {
 /** تصنيفات أصناف الأمانات القابلة للتسليم للعميل: الحبوب الخام ونواتج الطحن. */
 const CUSTODY_DELIVERY_ITEM_CLASSES = new Set(["RAW_MATERIAL", "FINISHED_GOOD", "BY_PRODUCT"]);
 /**
- * نواتج الطحن (دقيق، نخالة…) — وحدها يجوز تسليمها بالسالب عند تفعيل
- * company_settings.allow_negative_custody_delivery؛ الحبوب الخام تبقى مقيدة برصيدها الفعلي.
+ * نواتج الطحن والحبوب الخام يجوز تسليمها بالسالب عند تفعيل
+ * company_settings.allow_negative_custody_delivery؛ الواجهة تعرض الحبوب الخام في ظرف مستقل.
  */
-const CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES = new Set(["FINISHED_GOOD", "BY_PRODUCT"]);
+const CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES = new Set([
+  "RAW_MATERIAL",
+  "FINISHED_GOOD",
+  "BY_PRODUCT",
+]);
 
 @Injectable()
 export class MillingService {
@@ -622,7 +626,7 @@ export class MillingService {
    * قواعد تسليم الأمانات لكل صنف من بيانات الكتالوج داخل المعاملة:
    * الصنف يجب أن يكون موجوداً ونشطاً ومؤهلاً للأمانات (is_custody_item) وبتصنيف أمانة معروف،
    * وإلا يُرفض الطلب حتى لو أُرسل مباشرة إلى الـ API دون المرور بالواجهة.
-   * allowsNegative صحيح فقط لنواتج الطحن عند تفعيل إعداد التسليم بالسالب.
+   * allowsNegative صحيح عند تفعيل إعداد التسليم بالسالب لأي صنف أمانة مؤهل.
    */
   private async resolveCustodyDeliveryRules(
     tx: any,
@@ -648,7 +652,7 @@ export class MillingService {
       rules.set(key, {
         name: item.name,
         itemClass,
-        // السالب لنواتج الطحن المؤهلة فقط؛ المواد الخام لا تتجاوز رصيدها حتى مع تفعيل الإعداد.
+        // السماح مركزي من إعداد المنشأة، مع بقاء اختيار الحبوب الخام مسؤولية الواجهة.
         allowsNegative:
           companyAllowsNegative && CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES.has(itemClass),
       });
@@ -2442,7 +2446,12 @@ export class MillingService {
         const { milledQty, prepaidApplied } = await this.consumePrepaidForMilling(tx, session, {
           customerId: input.customerId,
           warehouseId: input.warehouseId,
-          grains: input.grains,
+          // يثبت التحويل نوع أسطر DTO الاختيارية قبل تمريرها إلى خدمة الاستهلاك.
+          grains: input.grains.map((grain) => ({
+            itemId: grain.itemId!,
+            bags: Number(grain.bags ?? 0),
+            kg: Number(grain.kg ?? 0),
+          })),
           basis,
           operationId,
           reference: referenceNumber,
@@ -3468,7 +3477,25 @@ export class MillingService {
         if (!input.serviceItemId) {
           throw new BusinessRuleError("معرف صنف خدمة الطحن مطلوب");
         }
-        const feeInput: MillingFeeInvoiceInput = { ...input, serviceItemId: input.serviceItemId };
+        // يثبت الحقول المطلوبة للفوترة بعد تحقق مسار الخدمة، لأن DTO يسمح بها
+        // اختيارياً في مرحلة الاستلام العيني.
+        const feeInput: MillingFeeInvoiceInput = {
+          customerId: input.customerId!,
+          warehouseId: input.warehouseId!,
+          serviceItemId: input.serviceItemId,
+          serviceTotal: Number(input.serviceTotal ?? 0),
+          discount: Number(input.discount ?? 0),
+          paymentMethod: input.paymentMethod!,
+          cashboxId: input.cashboxId ?? null,
+          bankAccountId: input.bankAccountId ?? null,
+          paymentMethodId: input.paymentMethodId ?? null,
+          paymentReference: input.paymentReference ?? null,
+          paid: Number(input.paid ?? 0),
+          paymentSplits: input.paymentSplits ?? null,
+          notes: input.notes ?? null,
+          feeQuantity: Number(input.feeQuantity ?? 0),
+          documentDate: input.documentDate ?? null,
+        };
 
         const settlement = await this.prepareFeeSettlement(tx, feeInput);
         const { gross, total, advanceApplied, effectivePaid, finalRemaining } = settlement;

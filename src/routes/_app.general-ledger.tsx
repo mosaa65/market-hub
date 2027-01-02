@@ -51,6 +51,7 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { lineForeignCurrency, type LineCurrencyInfo } from "@/lib/accounting/currency-columns";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { useToastSetter } from "@/hooks/use-toast-message";
+import { fetchAllPagedRows } from "@/lib/accounting/financial-statements";
 
 /**
  * T-17: دفتر الأستاذ العام.
@@ -221,9 +222,8 @@ function GeneralLedgerPage() {
     setLoading(true);
     setError(null);
 
-    /* سطور القيود المرحّلة داخل الفترة + الرصيد الافتتاحي قبلها (جلب صفحات كامل بدون حد 1000). */
-    const PAGE = 1000;
-    type RawLedgerLine = {
+    /* سطور القيود المرحّلة داخل الفترة + الرصيد الافتتاحي قبلها، تُقرأ على صفحات متتالية لتفادي حد 1000 صف (C1). */
+    type RawGlLine = {
       id: string;
       debit: number | null;
       credit: number | null;
@@ -241,66 +241,71 @@ function GeneralLedgerPage() {
       };
     };
 
-    const mapped: RawLedgerLine[] = [];
-    for (let from = 0; ; from += PAGE) {
-      let q = supabase
-        .from("journal_lines" as never)
-        .select(
-          "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
-        )
-        .in("journal_entries.status", ["POSTED", "REVERSED"])
-        .gte("journal_entries.entry_date", fromDate)
-        .lte("journal_entries.entry_date", toDate)
-        .order("id", { ascending: true })
-        .range(from, from + PAGE - 1);
+    let mapped: RawGlLine[] = [];
+    let truncated = false;
+    try {
+      const res = await fetchAllPagedRows<RawGlLine>((from, to) => {
+        let q = supabase
+          .from("journal_lines" as never)
+          .select(
+            "id,debit,credit,currency_code,original_debit,original_credit,exchange_rate,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
+          )
+          .in("journal_entries.status", ["POSTED", "REVERSED"])
+          .gte("journal_entries.entry_date", fromDate)
+          .lte("journal_entries.entry_date", toDate);
 
-      if (accountCode && accountScope.ids.length > 0) {
-        q = q.in("account_id", accountScope.ids);
-      }
+        if (accountCode && accountScope.ids.length > 0) {
+          q = q.in("account_id", accountScope.ids);
+        }
 
-      const { data, error: qErr } = await q;
-      if (qErr) {
-        setError(qErr.message);
-        setRows([]);
-        setLoading(false);
-        return;
-      }
+        return q.order("id", { ascending: true }).range(from, to);
+      });
+      mapped = res.rows;
+      truncated = res.truncated;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setRows([]);
+      setLoading(false);
+      return;
+    }
 
-      const batch = (data ?? []) as unknown as RawLedgerLine[];
-      mapped.push(...batch);
-      if (batch.length < PAGE) break;
+    if (truncated) {
+      setError(
+        ar
+          ? "تجاوزت حركات الفترة الحد الأقصى للعرض (250,000 سطر) — ضيّق نطاق التاريخ أو اختر حساباً."
+          : "Ledger exceeded the maximum row limit (250,000 rows) — narrow the date range or pick an account.",
+      );
     }
 
     // حساب الرصيد الافتتاحي (< fromDate) للحساب/المجموعة المحددة ليبدأ الرصيد الجاري منه.
     let openingRunning = 0;
     if (fromDate) {
-      for (let from = 0; ; from += PAGE) {
-        let oq = supabase
-          .from("journal_lines" as never)
-          .select("id,debit,credit,accounts(code),journal_entries!inner(entry_date,status)")
-          .in("journal_entries.status", ["POSTED", "REVERSED"])
-          .lt("journal_entries.entry_date", fromDate)
-          .order("id", { ascending: true })
-          .range(from, from + PAGE - 1);
-
-        if (accountCode && accountScope.ids.length > 0) {
-          oq = oq.in("account_id", accountScope.ids);
-        }
-
-        const { data: opData, error: opErr } = await oq;
-        if (opErr) break;
-        const opBatch = (opData ?? []) as unknown as Array<{
+      try {
+        const opening = await fetchAllPagedRows<{
           debit: number | null;
           credit: number | null;
           accounts: { code: string } | null;
-        }>;
-        for (const l of opBatch) {
+        }>((from, to) => {
+          let oq = supabase
+            .from("journal_lines" as never)
+            .select("id,debit,credit,accounts(code),journal_entries!inner(entry_date,status)")
+            .in("journal_entries.status", ["POSTED", "REVERSED"])
+            .lt("journal_entries.entry_date", fromDate);
+
+          if (accountCode && accountScope.ids.length > 0) {
+            oq = oq.in("account_id", accountScope.ids);
+          }
+
+          return oq.order("id", { ascending: true }).range(from, to);
+        });
+        for (const l of opening.rows) {
           if (accountCode && (!l.accounts?.code || !accountScope.codes.has(l.accounts.code))) {
             continue;
           }
           openingRunning += Number(l.debit ?? 0) - Number(l.credit ?? 0);
         }
-        if (opBatch.length < PAGE) break;
+      } catch {
+        openingRunning = 0;
       }
     }
 

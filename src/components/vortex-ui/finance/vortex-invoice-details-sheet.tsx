@@ -1361,7 +1361,13 @@ function InvoiceProfitCard({
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
           <TrendingUp className={cn("size-4", PROFIT_TONE_TEXT[tone])} />
-          {isRtl ? "هامش الربح" : "Profit margin"}
+          {analysis?.hasEstimates || analysis?.hasUnknown
+            ? isRtl
+              ? "هامش الربح المؤكد"
+              : "Confirmed profit margin"
+            : isRtl
+              ? "هامش الربح"
+              : "Profit margin"}
         </span>
         <span className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
           <Lock className="size-3" />
@@ -1436,6 +1442,44 @@ function InvoiceProfitCard({
             </div>
           )}
 
+          {analysis?.estimatedSummary && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                <span>
+                  {isRtl
+                    ? "أرباح تقديرية (مفصولة عن الإجمالي المؤكد)"
+                    : "Estimated profit (excluded from confirmed total)"}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="block text-[10px] text-muted-foreground">
+                    {isRtl ? "مبيعات تقديرية" : "Est. sales"}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums">
+                    {fmt(analysis.estimatedSummary.revenue)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-muted-foreground">
+                    {isRtl ? "تكلفة حالية" : "Est. cost"}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-muted-foreground">
+                    {fmt(analysis.estimatedSummary.cost)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-muted-foreground">
+                    {isRtl ? "ربح تقديري" : "Est. profit"}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                    {fmt(analysis.estimatedSummary.profit)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1">
             <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
               <span className="h-full bg-muted-foreground/40" style={{ width: `${costShare}%` }} />
@@ -1474,8 +1518,15 @@ function InvoiceProfitCard({
               {analysis?.hasEstimates && (
                 <li className="text-amber-700 dark:text-amber-300">
                   {isRtl
-                    ? "بعض البنود بلا حركة مخزون فقُدّرت تكلفتها بسعر التكلفة الحالي."
-                    : "Some lines have no stock movement; their cost uses the current cost price."}
+                    ? "بعض البنود بلا حركة مخزون فقُدّرت تكلفتها بسعر التكلفة الحالي وفُصلت عن إجمالي الربح المؤكد."
+                    : "Some lines have no stock movement; their estimated profit is separated from the confirmed total."}
+                </li>
+              )}
+              {analysis?.hasUnknown && analysis.unknownRevenue > 0 && (
+                <li className="text-muted-foreground">
+                  {isRtl
+                    ? `توجد بنود بقيمة ${fmt(analysis.unknownRevenue)} بلا تكلفة مسجلة ومستبعدة من الربح المؤكد.`
+                    : `Lines totaling ${fmt(analysis.unknownRevenue)} have no recorded cost and are excluded from confirmed profit.`}
                 </li>
               )}
               {hasReturns && (

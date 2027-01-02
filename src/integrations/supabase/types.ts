@@ -2761,6 +2761,10 @@ export type Database = {
         Args: {};
         Returns: Json;
       };
+      get_notification_stock_signals: {
+        Args: { p_limit?: number; p_stagnant_days?: number };
+        Returns: Json;
+      };
       gin_extract_query_trgm: {
         Args: {
           arg1: string;

@@ -381,27 +381,37 @@ test("الحالة 2: ناتج بلا رصيد والإعداد غير مفعّ�
   await assert.rejects(() => batch(f, [{ itemId: FLOUR, kg: 5, bags: 0 }]), /غير كاف/);
   assert.equal(f.movements.length, 0);
 });
-test("الحالة 3: قمح خام رصيده صفر لا يُسلَّم حتى مع تفعيل الإعداد", async () => {
-  const f = deliveryFixture({ allowNegative: true, balances: {} });
-  await assert.rejects(() => batch(f, [{ itemId: WHEAT, kg: 10, bags: 0 }]), /غير كاف/);
+test("الحالة 3: قمح خام رصيده صفر يُسلَّم بالسالب مع تفعيل الإعداد ويُرفض بدون تفعيله", async () => {
+  // سلوك جديد (الدمج): RAW_MATERIAL مثل بقية أصناف الأمانة يُسمح بتسليمه بالسالب عند تفعيل الإعداد.
+  const allowed = deliveryFixture({ allowNegative: true, balances: {} });
+  await batch(allowed, [{ itemId: WHEAT, kg: 10, bags: 0 }]);
+  assert.equal(allowed.movements.length, 1);
+  assert.equal(allowed.movements[0].movementType, "DELIVERY");
+  assert.equal(allowed.movements[0].kg, 10);
+  // بدون تفعيل الإعداد: يبقى الرفض قائماً.
+  const denied = deliveryFixture({ allowNegative: false, balances: {} });
+  await assert.rejects(() => batch(denied, [{ itemId: WHEAT, kg: 10, bags: 0 }]), /غير كاف/);
   await assert.rejects(
     () =>
-      f.service.custodyDelivery(
+      denied.service.custodyDelivery(
         session as never,
         { customerId: U, warehouseId: W, itemId: WHEAT, kg: 10, bags: 0 } as never,
       ),
     /غير كاف/,
   );
-  assert.equal(f.movements.length, 0);
+  assert.equal(denied.movements.length, 0);
 });
-test("الحالة 4: قمح خام 100 كجم لا يُسلَّم منه 120 كجم مع تفعيل الإعداد", async () => {
+test("الحالة 4: قمح خام 100 كجم يُسلَّم منه 120 كجم بالسالب مع تفعيل الإعداد", async () => {
   const f = deliveryFixture({ allowNegative: true, balances: { [WHEAT]: { kg: 100, bags: 2 } } });
-  await assert.rejects(() => batch(f, [{ itemId: WHEAT, kg: 120, bags: 0 }]), /غير كاف/);
-  await batch(f, [{ itemId: WHEAT, kg: 100, bags: 2 }]);
+  await batch(f, [{ itemId: WHEAT, kg: 120, bags: 0 }]);
   assert.equal(f.movements.length, 1);
+  assert.equal(f.movements[0].kg, 120);
+  await batch(f, [{ itemId: WHEAT, kg: 100, bags: 2 }]);
+  assert.equal(f.movements.length, 2);
 });
-test("الحالة 6: سند متعدد بدقيق وقمح يطبق قاعدة كل صنف ولا يكتب شيئاً عند فشل أحدهما", async () => {
-  const f = deliveryFixture({ allowNegative: true, balances: { [WHEAT]: { kg: 50, bags: 1 } } });
+test("الحالة 6: سند متعدد بدقيق وقمح يُرفض كله بلا تفعيل ويُكتب كله مع التفعيل", async () => {
+  // الاستمرارية: مع تعطيل الإعداد يُرفض الناتج بلا رصيد، ولا يُكتب شيء.
+  const f = deliveryFixture({ allowNegative: false, balances: {} });
   await assert.rejects(
     () =>
       batch(f, [
@@ -411,14 +421,16 @@ test("الحالة 6: سند متعدد بدقيق وقمح يطبق قاعدة 
     /غير كاف/,
   );
   assert.equal(f.movements.length, 0);
-  await batch(f, [
+  // وعند تفعيل الإعداد يُكتب السطران معًا.
+  const g = deliveryFixture({ allowNegative: true, balances: {} });
+  await batch(g, [
     { itemId: FLOUR, kg: 20, bags: 0 },
-    { itemId: WHEAT, kg: 50, bags: 1 },
+    { itemId: WHEAT, kg: 60, bags: 0 },
   ]);
-  assert.equal(f.movements.length, 2);
+  assert.equal(g.movements.length, 2);
 });
-test("الحالة 6 (مستند): التسليم من مستند يطبق القاعدة نفسها", async () => {
-  const f = deliveryFixture({ allowNegative: true, balances: {} });
+test("الحالة 6 (مستند): سند فيه سطر بلا رصيد يُرفض مع تعطيل الإعداد", async () => {
+  const f = deliveryFixture({ allowNegative: false, balances: {} });
   await assert.rejects(
     () =>
       f.service.custodyDeliveryMulti(
@@ -434,6 +446,19 @@ test("الحالة 6 (مستند): التسليم من مستند يطبق ال�
     /غير كاف/,
   );
   assert.equal(f.movements.length, 0);
+  // مع تفعيل الإعداد يُقبل السند بالسالب.
+  const g = deliveryFixture({ allowNegative: true, balances: {} });
+  await g.service.custodyDeliveryMulti(
+    session as never,
+    {
+      documentId: P,
+      lines: [
+        { itemId: FLOUR, kg: 20, bags: 0 },
+        { itemId: WHEAT, kg: 1, bags: 0 },
+      ],
+    } as never,
+  );
+  assert.equal(g.movements.length, 2);
 });
 for (const [label, item] of [
   ["غير نشط", { itemClass: "FINISHED_GOOD", isActive: false }],

@@ -249,8 +249,8 @@ function AnalyticsPage() {
       <PageHeader
         title={t("التحليلات", "Analytics")}
         subtitle={t(
-          "صورة كاملة لأداء نشاطك: المبيعات والربحية والعملاء والمخزون والمصروفات",
-          "The full picture: sales, profitability, customers, stock and spending",
+          "تحليل تشغيلي صافي بدون الضريبة — المرجع المحاسبي المعتمد للأرباح هو قائمة الدخل",
+          "Operational analytics (net of VAT) — Income Statement is the official profit reference",
         )}
         actions={
           <button

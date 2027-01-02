@@ -118,3 +118,90 @@ test("sales return inherits the original invoice currency and rate", async () =>
   assert.equal(captured.journal.currencyCode, "USD");
   assert.equal(captured.journal.exchangeRate, 2650);
 });
+
+test("H3: sales return classifies item_nature=SERVICE onto revenue account 4311 even when item_class is not SERVICE", async () => {
+  const captured: { journal?: any } = {};
+
+  const txRunner = {
+    withTransaction: (fn: (tx: any) => Promise<any>) =>
+      fn({
+        query: async (sql: string) => {
+          if (sql.includes("FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE")) {
+            return {
+              rows: [
+                {
+                  customer_id: CUSTOMER_ID,
+                  warehouse_id: "wh-1",
+                  status: "confirmed",
+                  subtotal: "500",
+                  discount: "0",
+                  total: "500",
+                  paid: "0",
+                  invoice_date: "2026-01-01",
+                  currency_code: "YER",
+                  exchange_rate: "1",
+                },
+              ],
+            };
+          }
+          if (sql.includes("FROM public.sales_invoice_items sii")) {
+            return {
+              rows: [
+                {
+                  quantity: "1",
+                  factor: "1",
+                  unit_price: "500",
+                  entered_unit_price: null,
+                  tax: "0",
+                  product_id: PRODUCT_ID,
+                  item_class: "FINISHED_GOOD",
+                  item_nature: "SERVICE",
+                },
+              ],
+            };
+          }
+          if (sql.includes("FROM public.sales_return_items ri")) {
+            return { rows: [{ quantity: "0" }] };
+          }
+          return { rows: [] };
+        },
+      }),
+  };
+
+  const service = new SalesService(
+    txRunner as never,
+    {
+      nextSalesReturnNumber: async () => "SR-2",
+      insertSalesReturn: async () => "ret-2",
+      insertSalesReturnItem: async () => undefined,
+      insertCustomerLedgerEntry: async () => "led-2",
+      recalculateCustomerBalance: async () => 0,
+    } as never,
+    {
+      itemStockEffect: async () => "NONE",
+      postStockDelta: async () => ({ layerDelta: 0 }),
+    } as never,
+    { hasRole: async () => true } as never,
+    {
+      assertPeriodOpen: async () => undefined,
+      createJournalEntryInner: async (_tx: unknown, _s: unknown, input: any) => {
+        captured.journal = input;
+        return { entryId: "je-2", entryNumber: "JE-2" };
+      },
+    } as never,
+    { delete: () => undefined } as never,
+  );
+
+  await service.createSalesReturn(session, {
+    invoiceId: INVOICE_ID,
+    warehouseId: "wh-1",
+    customerId: CUSTOMER_ID,
+    refundMethod: "credit",
+    items: [{ invoiceItemId: ITEM_ID, productId: PRODUCT_ID, quantity: 1 }],
+  } as never);
+
+  const serviceRevLine = captured.journal.lines.find((l: any) => l.account_code === "4311");
+  const goodsRevLine = captured.journal.lines.find((l: any) => l.account_code === "4111");
+  assert.equal(serviceRevLine?.debit, 500);
+  assert.equal(goodsRevLine, undefined);
+});

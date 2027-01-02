@@ -15,7 +15,11 @@ import { inventoryAccountCodeForClass } from "../../stock/domain/inventory-accou
 import { AccountingService } from "../../accounting/services/accounting.service";
 import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { CacheService } from "../../../core/cache/cache.service";
-import { SalesRepository, round2 } from "../infrastructure/sales.repository";
+import {
+  SalesRepository,
+  revenueAccountCodeFromClassification,
+  round2,
+} from "../infrastructure/sales.repository";
 import { CurrencyPrecision, roundMoney } from "../../../common/money";
 import {
   assertReturnDateNotBeforeInvoice,
@@ -803,7 +807,7 @@ export class SalesService {
       }>(
         `SELECT customer_id::text, warehouse_id::text, status::text,
                 subtotal::text, discount::text, total::text, paid::text,
-                (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date,
+                coalesce(to_jsonb(sales_invoices) ->> 'invoice_date', (created_at AT TIME ZONE 'Asia/Aden')::date::text) AS invoice_date,
                 currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
            FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
         [input.invoiceId],
@@ -857,12 +861,13 @@ export class SalesService {
           tax: string;
           product_id: string;
           item_class: string | null;
+          item_nature: string | null;
         }>(
           `SELECT sii.quantity::text, coalesce(sii.uom_conversion_factor, 1)::text AS factor,
                   coalesce(sii.base_unit_price, sii.unit_price)::text AS unit_price,
                   sii.entered_unit_price::text AS entered_unit_price,
                   coalesce(sii.tax, 0)::text AS tax,
-                  sii.product_id::text, p.item_class::text
+                  sii.product_id::text, p.item_class::text, p.item_nature::text
              FROM public.sales_invoice_items sii
              JOIN public.products p ON p.id = sii.product_id
             WHERE sii.id = $1::uuid AND sii.invoice_id = $2::uuid
@@ -896,12 +901,10 @@ export class SalesService {
             : baseQuantity * Number(origin.unit_price);
         const lineSubtotal = round2(grossLine * discountFactor);
         const lineTax = originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0;
-        const revenueCode =
-          origin.item_class === "SERVICE"
-            ? "4311"
-            : origin.item_class === "BY_PRODUCT"
-              ? "4211"
-              : "4111";
+        const revenueCode = revenueAccountCodeFromClassification(
+          origin.item_class,
+          origin.item_nature,
+        );
         const inventoryCode = inventoryAccountCodeForClass(origin.item_class);
         priced.push({
           item,
