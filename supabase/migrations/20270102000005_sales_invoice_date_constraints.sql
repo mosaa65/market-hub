@@ -30,6 +30,11 @@ BEGIN
 END;
 $$;
 
+-- حماية الصلاحيات: الدالة تعمل فقط كمشغّل على sales_invoices ولا حاجة لـ RPC؛
+-- سحب التنفيذ من PUBLIC/anon حتى لا تعدّها بوابة الأمان "دالة قابلة لتنفيذ anon".
+REVOKE ALL ON FUNCTION public.tg_set_sales_invoice_date() FROM PUBLIC, anon, authenticated;
+GRANT ALL ON FUNCTION public.tg_set_sales_invoice_date() TO service_role;
+
 DROP TRIGGER IF EXISTS trg_sales_invoices_default_date ON public.sales_invoices;
 CREATE TRIGGER trg_sales_invoices_default_date
   BEFORE INSERT ON public.sales_invoices
