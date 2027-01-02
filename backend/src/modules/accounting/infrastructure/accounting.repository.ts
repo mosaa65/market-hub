@@ -219,12 +219,14 @@ export class AccountingRepository {
       exchange_rate: string | null;
       original_debit: string | null;
       original_credit: string | null;
+      reval_currency_code: string | null;
     }>(
       `SELECT a.code AS account_code, jl.debit::text, jl.credit::text,
               jl.memo, jl.partner_type::text, jl.partner_id::text,
               jl.cost_center_id::text, jl.project_id::text,
               jl.currency_code::text AS currency_code, jl.exchange_rate::text AS exchange_rate,
-              jl.original_debit::text AS original_debit, jl.original_credit::text AS original_credit
+              jl.original_debit::text AS original_debit, jl.original_credit::text AS original_credit,
+              jl.reval_currency_code::text AS reval_currency_code
          FROM public.journal_lines jl
          JOIN public.accounts a ON a.id = jl.account_id
         WHERE jl.entry_id = $1::uuid
@@ -244,6 +246,8 @@ export class AccountingRepository {
       exchange_rate: r.exchange_rate != null ? Number(r.exchange_rate) : null,
       original_debit: r.original_debit != null ? Number(r.original_debit) : null,
       original_credit: r.original_credit != null ? Number(r.original_credit) : null,
+      // وسم إعادة التقييم يُقرأ ليُنقل إلى القيد العكسي (A5).
+      reval_currency_code: r.reval_currency_code?.trim() || null,
     }));
   }
 

@@ -319,9 +319,7 @@ test("PR-1: reverseProductionOrder enforces blockers, period, direct cost revers
     restoreBatchesForReversal: async () => {
       calls.push("restoreBatches");
     },
-    findAllOrderJournalEntriesToReverse: async () => [
-      { id: "je-main", entry_date: "2026-01-15" },
-    ],
+    findAllOrderJournalEntriesToReverse: async () => [{ id: "je-main", entry_date: "2026-01-15" }],
     findInlineDirectCostEntries: async () => [
       { expense_entry_id: "exp-1", je_id: "je-dc-1", je_date: "2026-01-15" },
     ],
@@ -372,4 +370,21 @@ test("PR-1: reverseProductionOrder enforces blockers, period, direct cost revers
       { id: "je-dc-1", date: "2026-01-15" },
     ],
   );
+});
+
+test("revaluation adjustment lines (reval_currency_code) pass the consistency check with zero original", () => {
+  const base = {
+    index: 0,
+    accountCode: "1211",
+    baseCurrency: "YER",
+    lineCurrency: "YER",
+    lineRate: 1,
+    debit: 10000,
+    credit: 0,
+    originalDebit: 0,
+    originalCredit: 0,
+  };
+  assert.deepEqual(checkLineCurrencyConsistency({ ...base, revaluationAdjustment: true }), []);
+  // سطر عادي بالأساسي بمبلغ أصلي صفر يبقى مخالفاً.
+  assert.equal(checkLineCurrencyConsistency(base)[0]?.code, "original_amount_mismatch");
 });
