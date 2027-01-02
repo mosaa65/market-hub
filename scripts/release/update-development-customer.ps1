@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$')]
     [string]$Version,
-    [string]$BackupRoot = (Join-Path $env:USERPROFILE "MarketHubBackups")
+    [string]$BackupRoot = (Join-Path $env:USERPROFILE "MarketHubBackups"),
+    [switch]$Yes
 )
 
 Set-StrictMode -Version Latest
@@ -203,7 +204,7 @@ try {
     $migrationPreview | ForEach-Object { Write-Host $_ }
     $hasPendingMigrations = -not (($migrationPreview -join "`n") -match "Local Docker database is up to date")
     if ($hasPendingMigrations) {
-        if (-not (Confirm-Migration "Create a full backup and apply the reviewed pending migrations?")) {
+        if (-not $Yes -and -not (Confirm-Migration "Create a full backup and apply the reviewed pending migrations?")) {
             throw "Cancelled before backup or database changes. New images remain built but are not active."
         }
         Invoke-PowerShellScript $BackupRunner @("-DestinationRoot", $BackupRoot) | ForEach-Object { Write-Host $_ }
