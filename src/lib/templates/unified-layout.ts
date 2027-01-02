@@ -43,11 +43,7 @@ import {
   generateQrCodeSvg,
 } from "@/lib/printing/barcode-qr";
 import { getUnifiedPrintSettings } from "@/lib/printing/settings";
-import {
-  renderUniversalFooter,
-  UNIVERSAL_FOOTER_CSS,
-  renderInvoiceRightsFooter,
-} from "@/lib/printing/footer";
+import { renderUniversalFooter, UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
 import { formatRevisionVersion } from "@/lib/format-preferences";
 import type { PaperProfileId } from "./paper-profiles";
@@ -1211,7 +1207,6 @@ export function renderUnifiedLayout(
       ${barcodeSvg || qrSvg ? `<div class="invoice-code-markers-bottom">${barcodeSvg ? `<div class="invoice-barcode-bottom">${barcodeSvg}</div>` : ""}${qrSvg ? `<div class="invoice-qr-bottom">${qrSvg}</div>` : ""}</div>` : ""}
 
       <!-- حقوق منفّذ البرنامج — تظهر مدمجة في نهاية المحتوى دون انقسام لصفحة جديدة -->
-      ${renderInvoiceRightsFooter(rtl)}
   </div>
 </div>
 

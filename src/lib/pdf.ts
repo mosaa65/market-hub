@@ -130,7 +130,9 @@ import {
   bidiText,
   cleanLabel,
   companyFromProfile,
+  currentReportIdentity,
   densityFor,
+  isNumericText,
   luxuryCell,
   luxuryDocument,
   luxuryHeadCell,
@@ -138,7 +140,6 @@ import {
   num,
   orientationFor,
   renderKpis,
-  renderLuxuryFooter,
   renderLuxuryHeader,
   renderMetaRibbon,
   renderSignatures,
@@ -173,7 +174,7 @@ export function getDefaultArabicLabels(): Labels {
 
 export function generateInvoicePDF(doc: InvoiceDoc) {
   const labels = getDefaultArabicLabels();
-  printInvoice(doc, "standard", labels, true);
+  printInvoice(doc, "vortex-identity", labels, true);
 }
 
 async function generateInvoicePdfBlob(doc: InvoiceDoc) {
@@ -194,7 +195,7 @@ async function shareInvoicePDF(doc: InvoiceDoc) {
   }
 
   const labels = getDefaultArabicLabels();
-  printInvoice(doc, "standard", labels, true);
+  printInvoice(doc, "vortex-identity", labels, true);
   return Promise.resolve();
 }
 
@@ -354,9 +355,19 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
   const cur = data.currency ?? "ر.ي";
   const company = luxuryCompanyFor(data);
 
+  const identity = currentReportIdentity();
   const isNumericCol = (c: ReportColumn) => c.format === "money" || c.format === "number";
+  // الأرقام في وسط الخلية مثل رأسها — أسهل قراءة في جداول القيود الضيقة.
   const align = (c: ReportColumn): LuxuryAlign =>
-    isNumericCol(c) ? "end" : c.align === "center" ? "center" : "start";
+    isNumericCol(c) || c.align === "center" ? "center" : "start";
+  // رمز العملة حسب إعداد الهوية: في آخر عمود مالي فقط (الرصيد الجاري عادةً)،
+  // أو في كل الأعمدة المالية، أو بدونه (العملة مذكورة في شريط البيانات).
+  const moneyKeys = data.columns.filter((c) => c.format === "money").map((c) => c.key);
+  const unitFor = (c: ReportColumn): string | undefined => {
+    if (identity.tableCurrency === "none") return undefined;
+    if (identity.tableCurrency === "all") return cur;
+    return c.key === moneyKeys[moneyKeys.length - 1] ? cur : undefined;
+  };
 
   const render = (val: string | number | undefined, c: ReportColumn): string => {
     if (val === undefined || val === null || val === "")
@@ -364,14 +375,14 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
     if (c.format === "money" && typeof val === "number")
       return luxuryCell("", {
         lang,
-        align: "end",
+        align: align(c),
         numeric: true,
-        html: moneyHtml(formatAmountNumber(val), cur),
+        html: moneyHtml(formatAmountNumber(val), unitFor(c)),
       });
     if (c.format === "number" && typeof val === "number")
       return luxuryCell("", {
         lang,
-        align: "end",
+        align: align(c),
         numeric: true,
         html: num(val.toLocaleString("en-US")),
       });
@@ -398,9 +409,8 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
         .join("")}</tr></tfoot>`
     : "";
 
-  const issued = formatFormalDateTime(new Date(), { isRtl: rtl }).full;
   const html = `
-  ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "تقرير محاسبي" : "Accounting report" })}
+  ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "التقارير المالية" : "Financial reports" })}
   ${renderMetaRibbon(
     [
       {
@@ -417,14 +427,18 @@ export function buildPrintReportHtml(data: ReportPrintData): string {
   ${renderKpis(
     data.summaryCards?.map((s) => ({
       label: s.label,
-      value: s.value,
-      tone: toneFromColor(s.color),
+      // مبلغ بلا رمز عملة ← يُلحق رمز عملة التقرير (عدا بطاقات العدد والنسب).
+      ...(isNumericText(s.value) && !/عدد|count|records|%|نسبة/i.test(`${s.label} ${s.value}`)
+        ? { html: moneyHtml(String(s.value).trim(), cur) }
+        : { value: s.value }),
+      tone:
+        toneFromColor(s.color) ??
+        (/^(الرصيد|الرصيد الختامي|صافي|Balance)/.test(s.label.trim()) ? "gold" : undefined),
     })),
     lang,
   )}
   <table class="lx-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${totals}</table>
-  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}
-  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
+  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}`;
 
   return luxuryDocument({
     lang,
@@ -512,7 +526,6 @@ export function buildFinancialStatementHtml(data: FinancialStatementData): strin
       )}</span></div>`
     : "";
 
-  const issued = formatFormalDateTime(new Date(), { isRtl: rtl }).full;
   const html = `
   ${renderLuxuryHeader({ lang, company, title: data.title, kicker: rtl ? "القوائم المالية" : "Financial statements" })}
   ${renderMetaRibbon(
@@ -528,8 +541,7 @@ export function buildFinancialStatementHtml(data: FinancialStatementData): strin
   )}
   ${content}
   ${grand}
-  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}
-  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
+  ${renderSignatures(lang, rtl ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined)}`;
 
   return luxuryDocument({ lang, title: data.title, body: html });
 }

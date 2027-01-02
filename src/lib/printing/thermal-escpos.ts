@@ -19,7 +19,6 @@ import { resolveCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import type { PrintRequest } from "./engine";
 import { getCachedCompanyProfile, type CompanyProfile } from "./company-profile";
-import { COMPANY_RIGHTS_TEXT } from "./footer";
 import { PRINT_PAPERS } from "./paper";
 import { getDocumentTypeMeta, type PrintingDocumentType } from "./document-types";
 import {
@@ -296,6 +295,5 @@ export function renderThermalEscPos(
   }
   // ── حقوق النظام (تظهر دائماً — حقوق المنصة ليست خياراً للمنشأة) ──────
   if (divider) blocks.push({ text: divider, align: "center" });
-  blocks.push({ text: COMPANY_RIGHTS_TEXT, align: "center" });
   return { columns, blocks, cut: true, feedBeforeCut: 3 };
 }

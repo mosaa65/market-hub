@@ -1051,6 +1051,7 @@ export function LuxuryPrintPreviewModal({
                             { id: "thermal-qr", label: "إيصال حراري إلكتروني" },
                           ]
                         : [
+                            { id: "vortex-identity", label: "هوية المنشأة الموحدة" },
                             { id: "milling-master", label: "فاتورة استلام وتسليم رسمية" },
                             { id: "elegant", label: "فاتورة مميزة" },
                             { id: "standard", label: "فاتورة قياسية" },
@@ -1167,6 +1168,11 @@ export function LuxuryPrintPreviewModal({
                         },
                       ]
                     : [
+                        {
+                          id: "vortex-identity",
+                          label: "هوية المنشأة الموحدة",
+                          icon: <Sparkles className="h-4 w-4" />,
+                        },
                         {
                           id: "milling-master",
                           label: "فاتورة استلام وتسليم رسمية",

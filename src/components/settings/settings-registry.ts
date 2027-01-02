@@ -7,6 +7,7 @@ import { CurrenciesSection } from "./sections/currencies-section";
 import { ExchangeRatesSection } from "./sections/exchange-rates-section";
 import { DocumentNumberingSection } from "./sections/document-numbering-section";
 import { PrintingSection } from "./sections/printing-section";
+import { ReportIdentitySection } from "./sections/report-identity-section";
 import { CatalogSection } from "./sections/catalog-section";
 import { StockSettingsSection } from "./sections/stock-settings-section";
 import { SubscriptionSection } from "./sections/subscription-section";
@@ -98,6 +99,11 @@ registerSettingsSection({
   id: "printing",
   routeId: "printing-settings",
   component: PrintingSection,
+});
+registerSettingsSection({
+  id: "report-identity",
+  routeId: "report-identity-settings",
+  component: ReportIdentitySection,
 });
 registerSettingsSection({
   id: "communication",

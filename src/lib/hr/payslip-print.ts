@@ -1,9 +1,23 @@
 import { openPrintWindow } from "@/lib/print/print-window";
 import type { HrPayrollPeriod, HrPayrollRun, HrPayslip } from "@/lib/hr/types";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
+import {
+  bidiText,
+  companyFromProfile,
+  luxuryDocument,
+  moneyHtml,
+  num,
+  renderKpis,
+  renderLuxuryHeader,
+  renderMetaRibbon,
+  renderSectionTitle,
+  renderSignatures,
+  type LuxuryCompany,
+} from "@/lib/print/luxury-document";
 
 /**
- * كشف راتب (FR-PAY-9) — صفحة A4 مستقلة تُطبع عبر iframe المشترك.
+ * كشف راتب (FR-PAY-9) — صفحة A4 مستقلة لكل موظف بهوية التقارير الموحّدة.
  * لا يعيد حساب أي مبلغ: يعرض ما لُقط في hr_payroll_lines وقت الحساب.
  */
 
@@ -37,12 +51,12 @@ function esc(value: unknown): string {
 
 function money(value: number, symbol: string): string {
   const formatted = formatAmountNumber(Number.isFinite(value) ? value : 0, { locale: "ar" });
-  return `${formatted} <span class="cur">${esc(symbol)}</span>`;
+  return moneyHtml(formatted, symbol);
 }
 
 function componentRows(payslip: HrPayslip, symbol: string): string {
   if (!payslip.components.length) {
-    return `<tr><td colspan="3" class="muted">لا توجد مكوّنات مسجّلة</td></tr>`;
+    return `<tr><td colspan="3" class="empty">لا توجد مكوّنات مسجّلة</td></tr>`;
   }
   let lastType: string | null = null;
   const rows: string[] = [];
@@ -50,139 +64,123 @@ function componentRows(payslip: HrPayslip, symbol: string): string {
     if (c.component_type !== lastType) {
       lastType = c.component_type;
       rows.push(
-        `<tr class="group"><td colspan="3">${esc(TYPE_LABEL_AR[c.component_type] ?? c.component_type)}</td></tr>`,
+        `<tr class="lx-subtotal"><td colspan="3">${esc(TYPE_LABEL_AR[c.component_type] ?? c.component_type)}</td></tr>`,
       );
     }
     rows.push(
-      `<tr><td>${esc(c.component_name)} <span class="code">${esc(c.component_code)}</span></td>` +
-        `<td class="num">${c.quantity != null ? esc(c.quantity) : "—"}</td>` +
-        `<td class="num">${money(c.amount, symbol)}</td></tr>`,
+      `<tr><td class="strong">${bidiText(c.component_name, "ar")} <span class="lx-badge">${num(c.component_code)}</span></td>` +
+        `<td class="n" style="text-align:center">${c.quantity != null ? num(c.quantity) : "—"}</td>` +
+        `<td class="n" style="text-align:left">${money(c.amount, symbol)}</td></tr>`,
     );
   }
   return rows.join("");
 }
 
+function kv(k: string, v: string, cls = ""): string {
+  return `<div class="lx-kv ${cls}"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`;
+}
+
 function payslipPage(
   payslip: HrPayslip,
   options: PayslipPrintOptions,
-  index: number,
-  total: number,
+  company: LuxuryCompany,
 ): string {
-  const { run, period, company, currencySymbol } = options;
+  const { run, period, currencySymbol: cur } = options;
   const line = payslip.line;
   const emp = payslip.employee;
   const periodLabel = period?.code ?? run.period_code ?? run.run_number ?? "";
+  const lang = "ar" as const;
 
   return `<section class="payslip">
-  <header class="head">
-    <div>
-      <div class="company">${esc(company?.name ?? "الشركة")}</div>
-      <div class="muted">${esc(company?.address ?? "")}${company?.phone ? ` · ${esc(company.phone)}` : ""}</div>
-      ${company?.taxNumber ? `<div class="muted">الرقم الضريبي: ${esc(company.taxNumber)}</div>` : ""}
-    </div>
-    <div class="title">
-      <div class="doc">كشف راتب</div>
-      <div class="muted">${esc(periodLabel)}</div>
-      <div class="muted">${esc(run.run_number ?? "")}</div>
-    </div>
-  </header>
-
-  <table class="meta">
-    <tr>
-      <th>الموظف</th><td>${esc(emp?.full_name_ar ?? line.employee_name)}</td>
-      <th>الرقم الوظيفي</th><td class="num">${esc(emp?.employee_code ?? line.employee_code ?? "—")}</td>
-    </tr>
-    <tr>
-      <th>القسم</th><td>${esc(emp?.department_name ?? line.department_name ?? "—")}</td>
-      <th>المسمى</th><td>${esc(emp?.position_name ?? "—")}</td>
-    </tr>
-    <tr>
-      <th>الفرع</th><td>${esc(emp?.branch_name ?? "—")}</td>
-      <th>تاريخ التعيين</th><td>${esc(emp?.hire_date ?? "—")}</td>
-    </tr>
-    <tr>
-      <th>البنك</th><td>${esc(emp?.bank_name ?? "—")}</td>
-      <th>IBAN</th><td dir="ltr">${esc(emp?.iban ?? emp?.bank_account ?? "—")}</td>
-    </tr>
-  </table>
-
-  <table class="lines">
-    <thead>
-      <tr><th>البند</th><th class="num">الكمية</th><th class="num">المبلغ</th></tr>
-    </thead>
-    <tbody>${componentRows(payslip, currencySymbol)}</tbody>
-  </table>
-
-  <table class="totals">
-    <tr><th>أيام العمل المدفوعة</th><td class="num">${esc(line.payable_days)}</td>
-        <th>أيام الغياب</th><td class="num">${esc(line.absent_days)}</td></tr>
-    <tr><th>إجمالي المستحقات</th><td class="num">${money(line.earnings, currencySymbol)}</td>
-        <th>إجمالي الاستقطاعات</th><td class="num">${money(line.deductions, currencySymbol)}</td></tr>
-    <tr><th>التأمينات (حصة الموظف)</th><td class="num">${money(line.social_employee, currencySymbol)}</td>
-        <th>الضريبة</th><td class="num">${money(line.tax_amount, currencySymbol)}</td></tr>
-    <tr><th>أقساط السلف</th><td class="num">${money(line.loans_recovered, currencySymbol)}</td>
-        <th>مساهمات صاحب العمل</th><td class="num">${money(line.employer_contributions, currencySymbol)}</td></tr>
-    <tr class="net"><th colspan="3">صافي الراتب المستحق</th><td class="num">${money(line.net_pay, currencySymbol)}</td></tr>
-  </table>
-
-  <div class="signatures">
-    <div><span>توقيع الموظف</span></div>
-    <div><span>المحاسب</span></div>
-    <div><span>المدير</span></div>
+  ${renderLuxuryHeader({
+    lang,
+    company,
+    title: "كشف راتب",
+    kicker: "الموارد البشرية",
+    titleIcon: "users",
+    docLine: run.run_number ? `رقم التشغيلة: ${run.run_number}` : undefined,
+  })}
+  ${renderMetaRibbon(
+    [
+      { label: "الموظف", value: emp?.full_name_ar ?? line.employee_name, icon: "user" },
+      {
+        label: "الرقم الوظيفي",
+        html: num(emp?.employee_code ?? line.employee_code ?? "—"),
+        icon: "tag",
+      },
+      { label: "الفترة", value: periodLabel, icon: "calendar" },
+      { label: "القسم", value: emp?.department_name ?? line.department_name ?? "—", icon: "users" },
+    ],
+    lang,
+  )}
+  ${renderKpis(
+    [
+      { label: "إجمالي المستحقات", html: money(line.earnings, cur), tone: "pos", icon: "chart" },
+      {
+        label: "إجمالي الاستقطاعات",
+        html: money(line.deductions, cur),
+        tone: "neg",
+        icon: "chartDown",
+      },
+      { label: "صافي الراتب المستحق", html: money(line.net_pay, cur), tone: "ink", icon: "wallet" },
+    ],
+    lang,
+  )}
+  <div class="lx-grid2">
+    <div class="lx-card"><div class="lx-card-h">بيانات الموظف</div><div class="lx-card-b">
+      ${kv("المسمى", bidiText(emp?.position_name ?? "—", lang))}
+      ${kv("الفرع", bidiText(emp?.branch_name ?? "—", lang))}
+      ${kv("تاريخ التعيين", num(emp?.hire_date ?? "—"))}
+      ${kv("البنك", bidiText(emp?.bank_name ?? "—", lang))}
+      ${kv("IBAN", num(emp?.iban ?? emp?.bank_account ?? "—"))}
+    </div></div>
+    <div class="lx-card"><div class="lx-card-h">ملخص الاستحقاق</div><div class="lx-card-b">
+      ${kv("أيام العمل المدفوعة", num(line.payable_days))}
+      ${kv("أيام الغياب", num(line.absent_days))}
+      ${kv("التأمينات (حصة الموظف)", money(line.social_employee, cur))}
+      ${kv("الضريبة", money(line.tax_amount, cur))}
+      ${kv("أقساط السلف", money(line.loans_recovered, cur))}
+      ${kv("مساهمات صاحب العمل", money(line.employer_contributions, cur), "muted")}
+      ${kv("صافي الراتب المستحق", money(line.net_pay, cur), "strong")}
+    </div></div>
   </div>
-  <div class="page-no">صفحة ${index + 1} من ${total}</div>
+  ${renderSectionTitle("مكوّنات الراتب", lang)}
+  <table class="lx-table">
+    <thead><tr><th>البند</th><th style="text-align:center">الكمية</th><th style="text-align:left">المبلغ</th></tr></thead>
+    <tbody>${componentRows(payslip, cur)}</tbody>
+    <tfoot><tr class="lx-total"><td colspan="2" class="lx-total-label">صافي الراتب المستحق</td><td class="n" style="text-align:left">${money(line.net_pay, cur)}</td></tr></tfoot>
+  </table>
+  ${renderSignatures(lang, ["توقيع الموظف", "المحاسب", "المدير"])}
 </section>`;
 }
 
-const STYLES = `
-  @page { size: A4; margin: 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: "Cairo", "Segoe UI", sans-serif; color: #111827; margin: 0; background: #fff; }
-  .payslip { page-break-after: always; padding: 4mm 0; }
-  .payslip:last-child { page-break-after: auto; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start;
-          border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
-  .company { font-size: 16px; font-weight: 800; }
-  .title { text-align: end; }
-  .doc { font-size: 18px; font-weight: 800; }
-  .muted { color: #6b7280; font-size: 11px; }
-  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-  .meta { margin-bottom: 10px; }
-  .meta th { text-align: start; color: #6b7280; font-weight: 600; width: 22%; padding: 4px 6px;
-             border-bottom: 1px solid #e5e7eb; }
-  .meta td { padding: 4px 6px; border-bottom: 1px solid #e5e7eb; font-weight: 600; }
-  .lines { margin-bottom: 10px; }
-  .lines th { background: #f3f4f6; padding: 6px; text-align: start; border: 1px solid #d1d5db; }
-  .lines td { padding: 5px 6px; border: 1px solid #e5e7eb; }
-  .lines tr.group td { background: #f9fafb; font-weight: 700; }
-  .code { color: #9ca3af; font-size: 9px; margin-inline-start: 4px; }
-  .totals th { text-align: start; padding: 5px 6px; border: 1px solid #e5e7eb; color: #374151;
-               font-weight: 600; background: #f9fafb; }
-  .totals td { padding: 5px 6px; border: 1px solid #e5e7eb; }
-  .totals tr.net th, .totals tr.net td { background: #111827; color: #fff; font-size: 13px; font-weight: 800; }
-  .num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .cur { font-size: 9px; color: inherit; opacity: .7; }
-  .signatures { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; }
-  .signatures div { flex: 1; border-top: 1px dashed #9ca3af; padding-top: 6px; text-align: center;
-                    font-size: 10.5px; color: #6b7280; }
-  .page-no { text-align: center; font-size: 9px; color: #9ca3af; margin-top: 10px; }
+const EXTRA_CSS = `
+  .payslip { page-break-after: always; break-after: page; position: relative; }
+  .payslip:last-child { page-break-after: auto; break-after: auto; }
 `;
 
 /** يفتح نافذة طباعة لكل كشوف التشغيلة (كشف لكل موظف في صفحة مستقلة). */
+export function buildPayslipsHtml(options: PayslipPrintOptions): string {
+  const profile = companyFromProfile(getCachedCompanyProfile());
+  const company: LuxuryCompany = {
+    ...profile,
+    name: profile.name || options.company?.name || "",
+    address: profile.address || options.company?.address || null,
+    phone: profile.phone || options.company?.phone || null,
+    taxNumber: profile.taxNumber || options.company?.taxNumber || null,
+  };
+  const body = options.payslips.map((p) => payslipPage(p, options, company)).join("\n");
+  return luxuryDocument({
+    lang: "ar",
+    title: `كشوف رواتب ${options.run.run_number ?? ""}`,
+    body,
+    extraCss: EXTRA_CSS,
+  });
+}
+
 export function printPayslips(options: PayslipPrintOptions): void {
   if (!options.payslips.length) return;
-  const body = options.payslips
-    .map((payslip, index) => payslipPage(payslip, options, index, options.payslips.length))
-    .join("\n");
-
-  const html = `<!doctype html><html dir="rtl" lang="ar">
-<head><meta charset="utf-8">
-<title>كشوف رواتب ${esc(options.run.run_number ?? "")}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
-<style>${STYLES}</style>
-</head><body>${body}</body></html>`;
-
-  openPrintWindow(html, { title: `كشوف رواتب ${options.run.run_number ?? ""}` });
+  openPrintWindow(buildPayslipsHtml(options), {
+    title: `كشوف رواتب ${options.run.run_number ?? ""}`,
+  });
 }

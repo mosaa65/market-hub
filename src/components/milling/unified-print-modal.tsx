@@ -25,6 +25,18 @@ import { formatPrintedDateTime } from "@/lib/printing/date-time";
 import { numberToArabicWords } from "@/lib/templates/tafqeet";
 import { generateBarcodeSvg } from "@/lib/printing/barcode-qr";
 import { openPrintWindow } from "@/lib/print/print-window";
+import {
+  bidiText,
+  companyFromProfile,
+  luxuryDocument,
+  num,
+  renderKpis,
+  renderLuxuryHeader,
+  renderMetaRibbon,
+  renderSectionTitle,
+  renderSignatures,
+  smartValue,
+} from "@/lib/print/luxury-document";
 import type { MillingDocumentDetails } from "@/lib/milling";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
 import { toast } from "@/components/ui/sonner";
@@ -1256,156 +1268,99 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
 </html>`;
 }
 
+/**
+ * فاتورة الاستلام/الطحن/التسليم على ورق A4 — بهوية التقارير الموحّدة.
+ * الأرقام كما هي في بيانات التذكرة؛ لا يُعاد حساب أي مبلغ هنا.
+ */
 function renderA4Html(d: UnifiedTicketPrintData): string {
   const isDelivery = d.stage === "delivery";
   const isMilled = d.stage === "milled";
+  const lang = "ar" as const;
+  const company = companyFromProfile(getCachedCompanyProfile());
+  if (!company.name) company.name = d.companyName;
+  if (!company.address) company.address = d.companyAddress || null;
+  if (!company.phone) company.phone = d.companyPhone || null;
+  const title = isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام";
+  const kg = (n: number) =>
+    `${num((n || 0).toLocaleString("en-US"))} <span class="lx-cur">كجم</span>`;
 
-  return `<!DOCTYPE html>
-<html dir="rtl" lang="ar">
-<head>
-  <meta charset="utf-8" />
-  <title>فاتورة استلام ${d.ticketNumber}</title>
-  <style>
-    @page { size: A4 portrait; margin: 15mm; }
-    * { box-sizing: border-box; }
-    body { font-family: system-ui, -apple-system, sans-serif; font-size: 13px; color: #1e293b; padding: 10px; background: #fff; }
-    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 15px; }
-    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin: 15px 0; }
-    table { width: 100%; border-collapse: collapse; margin: 15px 0; }
-    th { background: #f1f5f9; text-align: right; padding: 9px; border: 1px solid #cbd5e1; font-weight: bold; }
-    td { padding: 9px; border: 1px solid #cbd5e1; }
-    .flex { display: flex; justify-content: space-between; }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div>
-      <h1 style="margin: 0; font-size: 22px;">${d.companyName}</h1>
-      <p style="margin: 4px 0 0 0; color: #64748b;">${d.companyAddress || ""}</p>
-      ${d.companyPhone ? `<p style="margin: 2px 0 0 0; color: #64748b;">هاتف: ${d.companyPhone}</p>` : ""}
-    </div>
-    <div style="text-align: left;">
-      <h3 style="margin: 0; color: #b45309;">${isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام"}</h3>
-      <p style="margin: 4px 0; font-weight: bold; font-family: monospace;">${d.ticketNumber}</p>
-      <p style="margin: 0; color: #64748b; font-family: monospace;">${formatPrintedDateTime(d.createdAt)}</p>
-    </div>
-  </div>
+  const meta = renderMetaRibbon(
+    [
+      { label: "رقم التذكرة", html: num(d.ticketNumber), icon: "doc" },
+      { label: "التاريخ", value: formatPrintedDateTime(d.createdAt), icon: "calendar" },
+      { label: "العميل", value: d.customerName, icon: "user" },
+      { label: "الهاتف", html: d.customerPhone ? num(d.customerPhone) : "—", icon: "phone" },
+      { label: "المستودع", value: d.warehouseName || "المستودع الرئيسي", icon: "box" },
+      ...(d.invoiceNumber
+        ? [{ label: "فاتورة الأجور", html: num(d.invoiceNumber), icon: "receipt" }]
+        : []),
+    ],
+    lang,
+  );
 
-  <div class="box">
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-      <div><strong>العميل:</strong> ${d.customerName}</div>
-      <div><strong>الهاتف:</strong> ${d.customerPhone || "—"}</div>
-      <div><strong>المستودع:</strong> ${d.warehouseName || "المستودع الرئيسي"}</div>
-      ${d.invoiceNumber ? `<div><strong>فاتورة الأجور:</strong> ${d.invoiceNumber}</div>` : ""}
-    </div>
-  </div>
+  const deliveryRows = (
+    d.items && d.items.length > 0
+      ? d.items
+      : [{ name: d.grainType || "نواتج طحن", bags: d.bagCount || 0, kg: d.totalWeightKg || 0 }]
+  )
+    .map(
+      (it, i) =>
+        `<tr><td class="idx">${num(i + 1)}</td><td class="strong">${bidiText(it.name, lang)}</td><td class="n credit" style="text-align:center">${num(it.bags)}</td><td class="n" style="text-align:center">${kg(it.kg)}</td></tr>`,
+    )
+    .join("");
+  const grainRows = (
+    d.grainLines && d.grainLines.length > 0
+      ? d.grainLines
+      : [{ name: d.grainType || "—", bags: d.bagCount || 0, kg: d.totalWeightKg || 0 }]
+  )
+    .map(
+      (g, i) =>
+        `<tr><td class="idx">${num(i + 1)}</td><td class="strong">${bidiText(g.name, lang)}</td><td class="n" style="text-align:center">${num(g.bags)}</td><td class="n" style="text-align:center">${kg(g.kg)}</td></tr>`,
+    )
+    .join("");
+  const table = isDelivery
+    ? `<table class="lx-table"><thead><tr><th style="text-align:center">#</th><th>ناتج الطحن</th><th style="text-align:center">الكمية المسلمة</th><th style="text-align:center">الوزن المسلم</th></tr></thead><tbody>${deliveryRows}</tbody></table>`
+    : `<table class="lx-table"><thead><tr><th style="text-align:center">#</th><th>نوع الحبوب</th><th style="text-align:center">العدد</th><th style="text-align:center">الوزن الصافي</th></tr></thead><tbody>${grainRows}</tbody></table>`;
 
+  const kv = (k: string, v: string, cls = "") =>
+    `<div class="lx-kv ${cls}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  const m = (n: number) => smartValue(money(n), lang);
+  const showMoney = !isDelivery || d.remainingAmount > 0;
+  const summary = showMoney
+    ? `<div class="lx-card" style="max-width:340px;margin-inline-start:auto"><div class="lx-card-h">الملخص المالي</div><div class="lx-card-b">
+      ${kv("أجور الطحن", m(d.millingFeeTotal || 0))}
+      ${d.packagingTotal !== undefined && d.packagingTotal > 0 ? kv("مستلزمات تعبئة وأكياس المطحنة", m(d.packagingTotal)) : ""}
+      ${kv("المجموع", m((d.millingFeeTotal || 0) + (d.packagingTotal || 0)))}
+      ${(d.discount || 0) > 0 ? kv("الخصم", smartValue(signedMoney(d.discount ?? 0, undefined, "−"), lang), "pos") : ""}
+      ${kv("الصافي المطلوب", m(d.grandTotal), "strong")}
+      ${kv("المدفوع", m(d.paidAmount), "pos")}
+      ${d.remainingAmount > 0 ? kv("المتبقي", m(d.remainingAmount), "neg") : ""}
+    </div></div>`
+    : "";
+
+  const body = `
+  ${renderLuxuryHeader({ lang, company, title, kicker: "مستندات المطحنة", docLine: `رقم التذكرة: ${d.ticketNumber}`, titleIcon: "receipt" })}
+  ${meta}
   ${
-    isDelivery
-      ? `
-  <table>
-    <thead>
-      <tr>
-        <th>ناتج الطحن</th>
-        <th style="text-align: center;">الكمية المسلمة</th>
-        <th style="text-align: center;">الوزن المسلم</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${(d.items && d.items.length > 0
-        ? d.items
-        : [
+    showMoney
+      ? renderKpis(
+          [
+            { label: "الصافي المطلوب", value: money(d.grandTotal), tone: "ink" },
+            { label: "المدفوع", value: money(d.paidAmount), tone: "pos" },
             {
-              name: d.grainType || "نواتج طحن",
-              bags: d.bagCount || 0,
-              kg: d.totalWeightKg || 0,
+              label: "المتبقي",
+              value: money(d.remainingAmount),
+              tone: d.remainingAmount > 0 ? "neg" : undefined,
             },
-          ]
-      )
-        .map(
-          (it) => `
-        <tr>
-          <td><strong>${it.name}</strong></td>
-          <td style="text-align: center; font-weight: bold; color: #059669;">${it.bags}</td>
-          <td style="text-align: center; font-weight: bold;">${it.kg.toLocaleString()} كجم</td>
-        </tr>`,
+          ],
+          lang,
         )
-        .join("")}
-    </tbody>
-  </table>`
-      : `
-  <table>
-    <thead>
-      <tr>
-        <th>نوع الحبوب</th>
-        <th>ملاحظات الطحن</th>
-        <th style="text-align: center;">العدد</th>
-        <th style="text-align: center;">الوزن الصافي</th>
-        <th style="text-align: left;">المبلغ</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${(d.grainLines && d.grainLines.length > 0
-        ? d.grainLines
-        : [
-            {
-              name: d.grainType || "—",
-              bags: d.bagCount || 0,
-              bagSizeKg: d.bagSizeKg,
-              kg: d.totalWeightKg || 0,
-            },
-          ]
-      )
-        .map(
-          (g) => `
-      <tr>
-        <td><strong>${g.name}</strong></td>
-        <td style="text-align: center;">${g.bags}</td>
-        <td style="text-align: center;"><strong>${(g.kg || 0).toLocaleString()} كجم</strong></td>
-        <td style="text-align: left; font-weight: bold;">${money(d.millingFeeTotal || 0)}</td>
-      </tr>`,
-        )
-        .join("")}
-      ${
-        d.packagingTotal !== undefined && d.packagingTotal > 0
-          ? `
-      <tr>
-        <td colspan="5">مستلزمات تعبئة وأكياس المطحنة</td>
-        <td style="text-align: left; font-weight: bold;">${money(d.packagingTotal)}</td>
-      </tr>`
-          : ""
-      }
-    </tbody>
-  </table>`
-  }
-
-  ${
-    !isDelivery || d.remainingAmount > 0
-      ? `
-  <div style="display: flex; justify-content: flex-end; margin-top: 15px;">
-    <div style="width: 280px;">
-      <div class="flex"><span>المجموع:</span><span>${money((d.millingFeeTotal || 0) + (d.packagingTotal || 0))}</span></div>
-      ${(d.discount || 0) > 0 ? `<div class="flex" style="color: green;"><span>الخصم:</span><span>${signedMoney(d.discount ?? 0, undefined, "−")}</span></div>` : ""}
-      <div class="flex" style="font-size: 16px; font-weight: bold; border-top: 1px solid #000; padding-top: 6px; margin-top: 6px;">
-        <span>الصافي المطلوب:</span><span>${money(d.grandTotal)}</span>
-      </div>
-      <div class="flex" style="color: green;"><span>المدفوع:</span><span>${money(d.paidAmount)}</span></div>
-      ${d.remainingAmount > 0 ? `<div class="flex" style="color: red; font-weight: bold;"><span>المتبقي:</span><span>${money(d.remainingAmount)}</span></div>` : ""}
-    </div>
-  </div>`
       : ""
   }
+  ${renderSectionTitle(isDelivery ? "نواتج الطحن المسلمة" : "الحبوب المستلمة", lang)}
+  ${table}
+  ${summary}
+  ${renderSignatures(lang, ["توقيع مستلم الحبوب المطحونة", "مشرف صالة المطحنة / الكاشير"])}`;
 
-  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 60px; text-align: center; color: #64748b;">
-    <div>
-      <p>توقيع مستلم الحبوب المطحونة</p>
-      <div style="border-bottom: 1px dashed #cbd5e1; width: 180px; margin: 30px auto 0;"></div>
-    </div>
-    <div>
-      <p>مشرف صالة المطحنة / الكاشير</p>
-      <div style="border-bottom: 1px dashed #cbd5e1; width: 180px; margin: 30px auto 0;"></div>
-    </div>
-  </div>
-</body>
-</html>`;
+  return luxuryDocument({ lang, title: `${title} ${d.ticketNumber}`, body });
 }

@@ -5,6 +5,7 @@
 
 import {
   LayoutDashboard,
+  Stamp,
   Banknote,
   Smartphone,
   LineChart,
@@ -161,6 +162,7 @@ const ICONS: Record<string, LucideIcon> = {
   "exchange-rates-settings": ArrowRightLeft,
   "number-format-settings": Hash,
   "printing-settings": Printer,
+  "report-identity-settings": Stamp,
   "payment-methods-settings": CreditCard,
   "stock-settings": Warehouse,
   "subscription-settings": Crown,

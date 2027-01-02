@@ -18,7 +18,7 @@
 import { withCurrencySymbol } from "@/lib/format";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
-import { formatFormalDateTime, formatAmountNumber } from "@/lib/format-preferences";
+import { formatAmountNumber } from "@/lib/format-preferences";
 import { formatBusinessDateTime } from "@/lib/time/business-date";
 import { openPrintWindow } from "@/lib/print/print-window";
 import { reportValueLabel } from "../labels-ar";
@@ -33,7 +33,6 @@ import {
   num,
   orientationFor,
   renderKpis,
-  renderLuxuryFooter,
   renderLuxuryHeader,
   renderMetaRibbon,
   renderSectionTitle,
@@ -264,7 +263,6 @@ export function generateReportPrintHtml(
         }</div></div>`
       : "";
 
-  const issued = formatFormalDateTime(new Date()).full;
   const tableHtml = `${renderSectionTitle(templateType === "movement" ? "سجل الحركات" : "تفاصيل التقرير", lang, definition.rowGrainAr ? `كل سطر يمثل: ${definition.rowGrainAr}` : undefined)}
   <table class="lx-table"><thead>${head}</thead><tbody>${body}</tbody>${totals}</table>`;
 
@@ -287,8 +285,7 @@ export function generateReportPrintHtml(
   ${costNotice}
   ${kpiBlock}
   ${tableHtml}
-  ${templateType === "summary" ? "" : renderSignatures(lang, ["المحاسب المسؤول", "المراجع والمدقق الداخلي", "اعتماد المدير العام"])}
-  ${renderLuxuryFooter({ lang, company, issuedAt: issued })}`;
+  ${templateType === "summary" ? "" : renderSignatures(lang, ["المحاسب المسؤول", "المراجع والمدقق الداخلي", "اعتماد المدير العام"])}`;
 
   const colCount = cols.length + 1;
   return luxuryDocument({
@@ -351,7 +348,6 @@ export function generateSingleStockReconciliationPrintHtml(
   const doc = input.document;
   const currency = input.currencySymbol || getCompanyCurrencySymbol();
   const costHidden = Boolean(input.costHidden);
-  const issued = formatFormalDateTime(new Date()).full;
 
   const kpis: LuxuryKpi[] = [
     { label: "عدد الأصناف", value: num(Number(doc.item_count ?? input.lines.length)), tone: "ink" },
@@ -545,7 +541,6 @@ export function generateSingleStockReconciliationPrintHtml(
     ${accountingHtml}
     ${concurrentHtml}
     ${renderSignatures(lang, ["منفذ الجرد", "المراجع والمدقق الداخلي", "اعتماد المدير العام"])}
-    ${renderLuxuryFooter({ lang, company, issuedAt: issued })}
   `;
 
   return luxuryDocument({

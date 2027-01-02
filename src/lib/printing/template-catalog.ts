@@ -52,6 +52,14 @@ const PRINT_TEMPLATE_CATALOG: readonly PrintTemplateOption[] = [
     descEn: "Receiving, delivery and service tickets",
   },
   {
+    id: "vortex-identity",
+    family: "page",
+    nameAr: "هوية المنشأة الموحدة",
+    nameEn: "Unified company identity",
+    descAr: "هوية التقارير الكحلية والذهبية بشعار المنشأة وتوقيعاتها",
+    descEn: "The navy & gold report identity with your logo and signatures",
+  },
+  {
     id: "milling-clean",
     family: "page",
     nameAr: "فاتورة مبسطة",

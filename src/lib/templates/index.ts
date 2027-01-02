@@ -25,6 +25,7 @@ import { renderElegantTemplate } from "./elegant";
 import { renderInventoryThermalTemplate, renderInventoryStandardTemplate } from "./inventory";
 import { getPrintSettings } from "./settings-store";
 import { renderFormalTemplate } from "@/lib/printing/formal";
+import { renderVortexIdentityTemplate } from "./vortex-identity";
 import { openPrintWindow } from "@/lib/print/print-window";
 
 export * from "./types";
@@ -34,6 +35,7 @@ export { renderThermalTemplate } from "./thermal";
 export { renderThermalMillingTemplate } from "./thermal-milling";
 export { renderThermalQrTemplate } from "./thermal-qr";
 export { renderMillingCleanTemplate } from "./milling-clean";
+export { renderVortexIdentityTemplate } from "./vortex-identity";
 export { renderMillingMasterTemplate, renderMillingThermalTemplate } from "./milling-master";
 interface RegisteredTemplate {
   meta: PrintTemplateMeta;
@@ -63,6 +65,7 @@ function getTemplateRenderer(id: InvoiceTemplateId, docType?: DocumentType): Tem
   if (id === "thermal-milling") return renderThermalMillingTemplate;
   if (id === "thermal-qr") return renderThermalQrTemplate;
   if (id === "milling-clean") return renderMillingCleanTemplate;
+  if (id === "vortex-identity") return renderVortexIdentityTemplate;
   // "milling-master" يعيد قالب الخدمات/التسليم فقط. لا يوجد تبديل ضمني
   // إلى "milling-thermal" حسب الورق — القالب يُختار صراحةً لا بالاستنتاج،
   // حتى لا يرى الموظف قالبًا مختلفًا عمّا اختاره. القالب الحراري يقابله
@@ -175,6 +178,20 @@ const ALL_SUPPORTED_DOC_TYPES: DocumentType[] = [
 ];
 
 // Register built-in default templates
+registerTemplate(
+  {
+    id: "vortex-identity",
+    // القالب الموحّد بهوية التقارير (كحلي/ذهبي) — الافتراضي للورق A4/A5.
+    nameAr: "هوية المنشأة الموحدة",
+    nameEn: "Unified company identity",
+    category: "standard",
+    paperSize: "A4",
+    supportedPaperProfiles: ["a4", "a5"],
+    supportedDocTypes: ALL_SUPPORTED_DOC_TYPES,
+  },
+  renderVortexIdentityTemplate,
+);
+
 registerTemplate(
   {
     id: "thermal-milling",

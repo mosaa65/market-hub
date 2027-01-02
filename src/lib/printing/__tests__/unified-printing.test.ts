@@ -27,6 +27,7 @@ import {
   renderMillingCleanTemplate,
   renderMillingMasterTemplate,
   renderMillingThermalTemplate,
+  renderVortexIdentityTemplate,
 } from "@/lib/templates";
 import { formatPrintedDateTime } from "@/lib/templates/unified-layout";
 import { renderFormalTemplate } from "../formal";
@@ -773,15 +774,15 @@ const templatesUsingRightsHelper = INVOICE_TEMPLATES.filter((file) => {
     return true;
   }
 });
+// هوية التقارير 2027: لا يُطبع سطر حقوق المنفّذ على أي مستند.
 check(
-  "invoice templates carry the platform rights line (direct or via unified layout)",
-  templatesUsingRightsHelper.length >= 1,
+  "no invoice template prints the platform rights line",
+  templatesUsingRightsHelper.length === 0,
 );
 
 check(
-  "rights helper renders the fixed credits line",
-  renderInvoiceRightsFooter().includes(COMPANY_RIGHTS_TEXT) &&
-    rightsOccurrences(renderInvoiceRightsFooter()) === 1,
+  "deprecated rights helper renders nothing",
+  renderInvoiceRightsFooter() === "" && rightsOccurrences(renderInvoiceRightsFooter()) === 0,
 );
 
 /* Company data must come from Company Profile, not a template constant. */
@@ -1001,7 +1002,7 @@ check(
    القالب الموحّد (stdHtml من unified) يطبع بيانات المنشأة فقط عند showFooter. */
 /* فوتر الموحّد نفسه لا يستخدم صنف footer-contact — إنما داخل CSS المشترك فقط. */
 check("document output omits hard-coded platform support contacts", !stdHtml.includes("779099272"));
-check("unified invoice carries the restored company rights line", rightsOccurrences(stdHtml) === 1);
+check("unified invoice carries no platform rights line", rightsOccurrences(stdHtml) === 0);
 
 const invoiceTemplateOutputs = [
   renderUnifiedDocument({ doc: docFor("customer_invoice"), templateId: "standard", paperId: "a4" }),
@@ -1012,10 +1013,13 @@ const invoiceTemplateOutputs = [
   renderMillingCleanTemplate(docFor("customer_invoice"), LABELS, true),
   renderMillingMasterTemplate(docFor("customer_invoice"), LABELS, true),
   renderMillingThermalTemplate(docFor("customer_invoice"), LABELS, true),
+  renderVortexIdentityTemplate(docFor("customer_invoice"), LABELS, true),
 ];
 check(
-  "company rights line appears in all invoice templates including professional thermal receipt",
-  invoiceTemplateOutputs.every((html) => rightsOccurrences(html) === 1),
+  "no invoice template (A4, A5 or thermal) prints the platform rights line",
+  invoiceTemplateOutputs.every(
+    (html) => rightsOccurrences(html) === 0 && !html.includes("إنما سوفت"),
+  ),
 );
 if (failures.length > 0) {
   throw new Error(`Unified printing tests failed:\n - ${failures.join("\n - ")}`);

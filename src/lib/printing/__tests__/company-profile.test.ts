@@ -155,14 +155,13 @@ check(
 );
 check("unified layout renders the company address", unifiedHtml.includes("صنعاء - شارع تعز"));
 check(
-  "standard template carries the restored rights line",
-  standardCompanyHtml.includes("تطوير وبرمجة إنما سوفت") ||
-    unifiedHtml.includes("تطوير وبرمجة إنما سوفت"),
+  "standard template prints no platform rights line",
+  !standardCompanyHtml.includes("تطوير وبرمجة إنما سوفت") &&
+    !unifiedHtml.includes("تطوير وبرمجة إنما سوفت"),
 );
 check(
-  "unified layout includes the restored rights footer",
-  unifiedHtml.includes("تطوير وبرمجة إنما سوفت") &&
-    unifiedHtml.includes('class="invoice-rights-footer"') &&
+  "unified layout has no rights footer and no duplicated company footer",
+  !unifiedHtml.includes('class="invoice-rights-footer"') &&
     !unifiedHtml.includes('class="universal-footer"'),
 );
 
@@ -179,7 +178,7 @@ const escposDoc = renderThermalEscPos(request());
 const escposText = escposDoc.blocks.map((b) => b.text).join("\n");
 check("ESC/POS mapper uses Company Profile name", escposText.includes("شركة النور للتجارة"));
 check("ESC/POS mapper uses Company Profile address", escposText.includes("صنعاء - شارع تعز"));
-check("ESC/POS mapper prints the restored rights line", escposText.includes("إنما سوفت"));
+check("ESC/POS mapper prints no platform rights line", !escposText.includes("إنما سوفت"));
 check(
   "ESC/POS mapper prints the tax number from Company Profile",
   escposText.includes("300123456700003"),

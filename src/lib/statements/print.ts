@@ -21,7 +21,7 @@ import {
   statementKpis,
 } from "./print-sections";
 import { openPrintWindow } from "@/lib/print/print-window";
-import { fmtAmount, fmtDate } from "./format";
+import { fmtAmount } from "./format";
 import { STATEMENT_COMPANY } from "./company";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import {
@@ -89,9 +89,9 @@ export function buildStatementHtml(options: StatementPrintOptions): string {
     showPhone: layout.header.showPhone,
     showTaxNumber: layout.header.showTaxNumber,
     extraLine: layout.header.customLine || undefined,
+    issuedAt: result.generatedAt,
   });
 
-  const issued = fmtDate(result.generatedAt, lang);
   let content: string;
   let colCount: number;
 
@@ -169,7 +169,7 @@ export function buildStatementHtml(options: StatementPrintOptions): string {
   ${content}
   ${notes}
   ${layout.showSignatures ? renderSignatures(lang, ar ? ["المحاسب المسؤول", "المراجع والمدقق", "المدير العام"] : undefined) : ""}
-  ${renderLuxuryFooter({ lang, company, issuedAt: issued, note: footNote || undefined })}`;
+  ${renderLuxuryFooter({ lang, note: footNote || undefined })}`;
 
   return luxuryDocument({
     lang,

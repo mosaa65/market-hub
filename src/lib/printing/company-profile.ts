@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { syncNumberFormatFromCompanyRow } from "@/lib/number-format-settings";
+import { reportIdentityFromRow, type ReportIdentity } from "@/lib/print/report-identity";
 
 export interface CompanyProfile {
   name: string;
@@ -16,6 +17,8 @@ export interface CompanyProfile {
   currency?: string;
   /** رمز ISO للعملة الأساسية (YER، USD) — من `currency`. */
   currencyCode?: string;
+  /** هوية التقارير المطبوعة — من `catalog_modules.reportIdentity`. */
+  reportIdentity?: ReportIdentity;
 }
 
 const CACHE_KEY = "company_settings_cache";
@@ -53,6 +56,7 @@ function fromRow(row: Record<string, unknown> | null | undefined): CompanyProfil
       String(row?.currency ?? "")
         .trim()
         .toUpperCase() || undefined,
+    reportIdentity: reportIdentityFromRow(row),
   };
 }
 
