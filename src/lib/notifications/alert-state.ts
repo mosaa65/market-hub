@@ -127,10 +127,7 @@ export function markAlertRead(
   };
 }
 
-export function markAlertUnread(
-  state: AlertReadSnoozeState,
-  id: string,
-): AlertReadSnoozeState {
+export function markAlertUnread(state: AlertReadSnoozeState, id: string): AlertReadSnoozeState {
   if (!state.readAt[id]) return state;
   const nextRead = { ...state.readAt };
   delete nextRead[id];
@@ -164,10 +161,7 @@ export function snoozeAlert(
   };
 }
 
-export function unsnoozeAlert(
-  state: AlertReadSnoozeState,
-  id: string,
-): AlertReadSnoozeState {
+export function unsnoozeAlert(state: AlertReadSnoozeState, id: string): AlertReadSnoozeState {
   if (!state.snoozedUntil[id]) return state;
   const nextSnoozed = { ...state.snoozedUntil };
   delete nextSnoozed[id];

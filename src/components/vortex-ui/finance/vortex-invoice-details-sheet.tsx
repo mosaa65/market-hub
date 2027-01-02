@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrencySymbol } from "@/lib/format";
 import { useState, useMemo, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -227,7 +228,8 @@ export function VortexInvoiceDetailsSheet({
         summary: returnSummary,
         lang: resolvedLang,
         formatNumber: (n) => toSystemDigits(formatSystemNumber(n)),
-        formatAmount: (n) => `${toSystemDigits(formatSystemNumber(n))} ${currencySymbol}`.trim(),
+        formatAmount: (n) =>
+          `${withCurrencySymbol(toSystemDigits(formatSystemNumber(n)), currencySymbol)}`.trim(),
       })
     : null;
 
@@ -587,8 +589,10 @@ export function VortexInvoiceDetailsSheet({
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <span className="font-mono font-bold text-foreground">
-                                {toSystemDigits(formatSystemNumber(Number(ret.total) || 0))}{" "}
-                                {currencySymbol}
+                                {withCurrencySymbol(
+                                  toSystemDigits(formatSystemNumber(Number(ret.total) || 0)),
+                                  currencySymbol,
+                                )}
                               </span>
                               {!isActiveRow && <ExternalLink className="size-3 text-primary" />}
                             </div>
@@ -654,7 +658,10 @@ export function VortexInvoiceDetailsSheet({
                     {isRtl ? "إجمالي الفاتورة" : "Invoice Total"}
                   </span>
                   <p className="font-mono text-base sm:text-lg font-black text-foreground">
-                    {toSystemDigits(formatSystemNumber(financials.originalTotal))} {currencySymbol}
+                    {withCurrencySymbol(
+                      toSystemDigits(formatSystemNumber(financials.originalTotal)),
+                      currencySymbol,
+                    )}
                   </p>
                 </div>
 
@@ -663,7 +670,11 @@ export function VortexInvoiceDetailsSheet({
                     {isRtl ? "مبلغ المرتجعات" : "Returns Amount"}
                   </span>
                   <p className="font-mono text-base sm:text-lg font-black text-orange-600 dark:text-orange-400">
-                    -{toSystemDigits(formatSystemNumber(financials.returnsTotal))} {currencySymbol}
+                    -
+                    {withCurrencySymbol(
+                      toSystemDigits(formatSystemNumber(financials.returnsTotal)),
+                      currencySymbol,
+                    )}
                   </p>
                 </div>
 
@@ -672,7 +683,10 @@ export function VortexInvoiceDetailsSheet({
                     {isRtl ? "الصافي بعد المرتجع" : "Net After Return"}
                   </span>
                   <p className="font-mono text-base sm:text-lg font-black text-foreground">
-                    {toSystemDigits(formatSystemNumber(financials.netAfterReturn))} {currencySymbol}
+                    {withCurrencySymbol(
+                      toSystemDigits(formatSystemNumber(financials.netAfterReturn)),
+                      currencySymbol,
+                    )}
                   </p>
                 </div>
 
@@ -684,8 +698,10 @@ export function VortexInvoiceDetailsSheet({
                         {isRtl ? "المبلغ المستحق" : "Remaining Due"}
                       </span>
                       <p className="font-mono text-base sm:text-lg font-black text-amber-500">
-                        {toSystemDigits(formatSystemNumber(financials.remainingDue))}{" "}
-                        {currencySymbol}
+                        {withCurrencySymbol(
+                          toSystemDigits(formatSystemNumber(financials.remainingDue)),
+                          currencySymbol,
+                        )}
                       </p>
                     </>
                   ) : (
@@ -707,14 +723,16 @@ export function VortexInvoiceDetailsSheet({
                             : "text-emerald-500",
                         )}
                       >
-                        {toSystemDigits(
-                          formatSystemNumber(
-                            breakdown.documentStatus === "fully_returned"
-                              ? financials.remainingDue
-                              : financials.netSettled,
+                        {withCurrencySymbol(
+                          toSystemDigits(
+                            formatSystemNumber(
+                              breakdown.documentStatus === "fully_returned"
+                                ? financials.remainingDue
+                                : financials.netSettled,
+                            ),
                           ),
-                        )}{" "}
-                        {currencySymbol}
+                          currencySymbol,
+                        )}
                       </p>
                     </>
                   )}
@@ -725,7 +743,10 @@ export function VortexInvoiceDetailsSheet({
                 <span>
                   {isRtl ? "صافي المسدد على الفاتورة:" : "Net Settled:"}{" "}
                   <strong className="font-mono text-foreground">
-                    {toSystemDigits(formatSystemNumber(financials.netSettled))} {currencySymbol}
+                    {withCurrencySymbol(
+                      toSystemDigits(formatSystemNumber(financials.netSettled)),
+                      currencySymbol,
+                    )}
                   </strong>
                 </span>
                 <span>
@@ -733,7 +754,10 @@ export function VortexInvoiceDetailsSheet({
                     ? "إجمالي التسوية المسجلة (دفعات + تخفيض مرتجع):"
                     : "Gross Ledger Settled:"}{" "}
                   <strong className="font-mono text-foreground">
-                    {toSystemDigits(formatSystemNumber(financials.grossSettled))} {currencySymbol}
+                    {withCurrencySymbol(
+                      toSystemDigits(formatSystemNumber(financials.grossSettled)),
+                      currencySymbol,
+                    )}
                   </strong>
                 </span>
               </div>
@@ -751,7 +775,10 @@ export function VortexInvoiceDetailsSheet({
                       : "Total Amount"}
                 </span>
                 <p className="font-mono text-lg sm:text-xl font-black text-foreground">
-                  {toSystemDigits(formatSystemNumber(financials.originalTotal))} {currencySymbol}
+                  {withCurrencySymbol(
+                    toSystemDigits(formatSystemNumber(financials.originalTotal)),
+                    currencySymbol,
+                  )}
                 </p>
               </div>
 
@@ -766,10 +793,12 @@ export function VortexInvoiceDetailsSheet({
                       : "Amount Paid"}
                 </span>
                 <p className="font-mono text-lg sm:text-xl font-black text-emerald-500">
-                  {toSystemDigits(
-                    formatSystemNumber(isStandaloneReturn ? tax : financials.grossSettled),
-                  )}{" "}
-                  {currencySymbol}
+                  {withCurrencySymbol(
+                    toSystemDigits(
+                      formatSystemNumber(isStandaloneReturn ? tax : financials.grossSettled),
+                    ),
+                    currencySymbol,
+                  )}
                 </p>
               </div>
 
@@ -791,10 +820,12 @@ export function VortexInvoiceDetailsSheet({
                       : "text-muted-foreground",
                   )}
                 >
-                  {toSystemDigits(
-                    formatSystemNumber(isStandaloneReturn ? subtotal : financials.remainingDue),
-                  )}{" "}
-                  {currencySymbol}
+                  {withCurrencySymbol(
+                    toSystemDigits(
+                      formatSystemNumber(isStandaloneReturn ? subtotal : financials.remainingDue),
+                    ),
+                    currencySymbol,
+                  )}
                 </p>
               </div>
             </div>
@@ -813,7 +844,7 @@ export function VortexInvoiceDetailsSheet({
                   {isRtl ? "المجموع الفرعي" : "Subtotal"}
                 </span>
                 <span className="font-mono font-bold text-foreground">
-                  {toSystemDigits(formatSystemNumber(subtotal))} {currencySymbol}
+                  {withCurrencySymbol(toSystemDigits(formatSystemNumber(subtotal)), currencySymbol)}
                 </span>
               </div>
               <div>
@@ -826,8 +857,10 @@ export function VortexInvoiceDetailsSheet({
                     discount > 0 ? "text-emerald-500" : "text-muted-foreground",
                   )}
                 >
-                  {discount > 0 ? `-${toSystemDigits(formatSystemNumber(discount))}` : "٠"}{" "}
-                  {currencySymbol}
+                  {withCurrencySymbol(
+                    discount > 0 ? `-${toSystemDigits(formatSystemNumber(discount))}` : "٠",
+                    currencySymbol,
+                  )}
                 </span>
               </div>
               {inKindApplied > 0 && (
@@ -836,7 +869,11 @@ export function VortexInvoiceDetailsSheet({
                     {isRtl ? "أكياس العميل (مقايضة)" : "Customer bags (barter)"}
                   </span>
                   <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
-                    -{toSystemDigits(formatSystemNumber(inKindApplied))} {currencySymbol}
+                    -
+                    {withCurrencySymbol(
+                      toSystemDigits(formatSystemNumber(inKindApplied)),
+                      currencySymbol,
+                    )}
                   </span>
                 </div>
               )}
@@ -845,7 +882,7 @@ export function VortexInvoiceDetailsSheet({
                   {isRtl ? "الضريبة" : "Tax"}
                 </span>
                 <span className="font-mono font-bold text-foreground">
-                  {toSystemDigits(formatSystemNumber(tax))} {currencySymbol}
+                  {withCurrencySymbol(toSystemDigits(formatSystemNumber(tax)), currencySymbol)}
                 </span>
               </div>
             </div>
@@ -959,7 +996,10 @@ export function VortexInvoiceDetailsSheet({
                           </span>
                         </span>
                         <span className="shrink-0 font-mono font-bold text-foreground">
-                          {toSystemDigits(formatSystemNumber(leg.amount))} {currencySymbol}
+                          {withCurrencySymbol(
+                            toSystemDigits(formatSystemNumber(leg.amount)),
+                            currencySymbol,
+                          )}
                         </span>
                       </li>
                     ))}
@@ -1290,7 +1330,8 @@ function InvoiceProfitCard({
     summary && summary.revenue > 0
       ? Math.max(0, Math.min(100, (summary.cost / summary.revenue) * 100))
       : 0;
-  const fmt = (value: number) => `${toSystemDigits(formatSystemNumber(value))} ${currencySymbol}`;
+  const fmt = (value: number) =>
+    `${withCurrencySymbol(toSystemDigits(formatSystemNumber(value)), currencySymbol)}`;
   const milling = analysis?.milling ?? null;
   const goodsCost = summary && milling ? Math.max(0, summary.cost - milling.total) : 0;
   const millingParts = milling
@@ -1320,7 +1361,13 @@ function InvoiceProfitCard({
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
           <TrendingUp className={cn("size-4", PROFIT_TONE_TEXT[tone])} />
-          {isRtl ? "هامش الربح" : "Profit margin"}
+          {analysis?.hasEstimates || analysis?.hasUnknown
+            ? isRtl
+              ? "هامش الربح المؤكد"
+              : "Confirmed profit margin"
+            : isRtl
+              ? "هامش الربح"
+              : "Profit margin"}
         </span>
         <span className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
           <Lock className="size-3" />
@@ -1395,6 +1442,44 @@ function InvoiceProfitCard({
             </div>
           )}
 
+          {analysis?.estimatedSummary && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                <span>
+                  {isRtl
+                    ? "أرباح تقديرية (مفصولة عن الإجمالي المؤكد)"
+                    : "Estimated profit (excluded from confirmed total)"}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span className="block text-[10px] text-muted-foreground">
+                    {isRtl ? "مبيعات تقديرية" : "Est. sales"}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums">
+                    {fmt(analysis.estimatedSummary.revenue)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-muted-foreground">
+                    {isRtl ? "تكلفة حالية" : "Est. cost"}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-muted-foreground">
+                    {fmt(analysis.estimatedSummary.cost)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-muted-foreground">
+                    {isRtl ? "ربح تقديري" : "Est. profit"}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                    {fmt(analysis.estimatedSummary.profit)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1">
             <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
               <span className="h-full bg-muted-foreground/40" style={{ width: `${costShare}%` }} />
@@ -1433,8 +1518,15 @@ function InvoiceProfitCard({
               {analysis?.hasEstimates && (
                 <li className="text-amber-700 dark:text-amber-300">
                   {isRtl
-                    ? "بعض البنود بلا حركة مخزون فقُدّرت تكلفتها بسعر التكلفة الحالي."
-                    : "Some lines have no stock movement; their cost uses the current cost price."}
+                    ? "بعض البنود بلا حركة مخزون فقُدّرت تكلفتها بسعر التكلفة الحالي وفُصلت عن إجمالي الربح المؤكد."
+                    : "Some lines have no stock movement; their estimated profit is separated from the confirmed total."}
+                </li>
+              )}
+              {analysis?.hasUnknown && analysis.unknownRevenue > 0 && (
+                <li className="text-muted-foreground">
+                  {isRtl
+                    ? `توجد بنود بقيمة ${fmt(analysis.unknownRevenue)} بلا تكلفة مسجلة ومستبعدة من الربح المؤكد.`
+                    : `Lines totaling ${fmt(analysis.unknownRevenue)} have no recorded cost and are excluded from confirmed profit.`}
                 </li>
               )}
               {hasReturns && (

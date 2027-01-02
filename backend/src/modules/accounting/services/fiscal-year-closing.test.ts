@@ -65,3 +65,75 @@ test("current-period result account 3921 is swept into retained earnings", () =>
   assert.equal(r.net, 300);
   assert.equal(r.totalDebit, r.totalCredit);
 });
+// ─── حراسة فجوات الإقفال (regression) ────────────────────────────────────────
+
+test("closingBalances scopes the balance query to the fiscal year window (not <= year-end only)", async () => {
+  let captured = "";
+  const tx = {
+    query: async (sql: string) => {
+      captured = sql;
+      return { rows: [] };
+    },
+  } as never;
+  await (service as any).closingBalances(tx, 2026, false);
+  assert.match(
+    captured,
+    /BETWEEN\s+make_date\(\$1,\s*1,\s*1\)\s+AND\s+make_date\(\$1,\s*12,\s*31\)/,
+  );
+  assert.doesNotMatch(captured, /entry_date\s*<=\s*make_date\(\$1,\s*12,\s*31\)/);
+});
+
+test("buildPreview blocks closing when year periods are incomplete, overlap or leave gaps", async () => {
+  // tx mock responds to the four queries the preview makes before the checklist is built.
+  const responses: Array<{ match: RegExp; rows: any[] }> = [
+    { match: /FROM public\.fiscal_years WHERE fiscal_year = \$1$/, rows: [{ status: "OPEN" }] },
+    {
+      match: /SELECT count\(\*\)::int AS total/,
+      rows: [{ total: 10, closed: 0, dec_status: null }],
+    },
+    { match: /FROM \(\s*SELECT fiscal_year AS y/, rows: [] },
+    { match: /sum\(jl\.debit\)/, rows: [{ dr: "0", cr: "0" }] },
+    { match: /SELECT count\(\*\)::int AS n\s+FROM public\.journal_entries je/, rows: [{ n: 0 }] },
+    { match: /round\(je\.total_debit, 2\)/, rows: [{ n: 0 }] },
+    { match: /SELECT sum\(end_date - start_date \+ 1\)/, rows: [{ days: 300, overlaps: 0 }] },
+    { match: /FROM public\.fiscal_periods WHERE fiscal_year = \$1\s*$/, rows: [{ n: 0 }] },
+  ];
+  const tx = {
+    query: async (sql: string) => {
+      const hit = responses.find((r) => r.match.test(sql));
+      return { rows: hit?.rows ?? [] };
+    },
+  } as never;
+  const prev = await (service as any).buildPreview(tx, 2026, "NONE");
+  const keys = prev.checklist.map((c: any) => c.key);
+  assert.ok(keys.includes("incomplete_periods"));
+  assert.ok(keys.includes("periods_gap"));
+  assert.equal(prev.canClose, false);
+});
+
+test("buildPreview surfaces entries without a period and unbalanced entries as blockers", async () => {
+  const responses: Array<{ match: RegExp; rows: any[] }> = [
+    { match: /FROM public\.fiscal_years WHERE fiscal_year = \$1$/, rows: [{ status: "OPEN" }] },
+    {
+      match: /SELECT count\(\*\)::int AS total/,
+      rows: [{ total: 12, closed: 0, dec_status: "OPEN" }],
+    },
+    { match: /FROM \(\s*SELECT fiscal_year AS y/, rows: [] },
+    { match: /sum\(jl\.debit\)/, rows: [{ dr: "100", cr: "100" }] },
+    { match: /SELECT count\(\*\)::int AS n\s+FROM public\.journal_entries je/, rows: [{ n: 3 }] },
+    { match: /round\(je\.total_debit, 2\)/, rows: [{ n: 2 }] },
+    { match: /SELECT sum\(end_date - start_date \+ 1\)/, rows: [{ days: 365, overlaps: 0 }] },
+    { match: /FROM public\.fiscal_periods WHERE fiscal_year = \$1\s*$/, rows: [{ n: 0 }] },
+  ];
+  const tx = {
+    query: async (sql: string) => {
+      const hit = responses.find((r) => r.match.test(sql));
+      return { rows: hit?.rows ?? [] };
+    },
+  } as never;
+  const prev = await (service as any).buildPreview(tx, 2026, "NONE");
+  const keys = prev.checklist.map((c: any) => c.key);
+  assert.ok(keys.includes("entries_without_period"));
+  assert.ok(keys.includes("unbalanced_entries"));
+  assert.equal(prev.canClose, false);
+});

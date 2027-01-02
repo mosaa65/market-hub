@@ -19,6 +19,7 @@ import { executeExceptionsReport } from "@/lib/reports/report-execution.function
 import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge";
 import { defaultVisibility } from "@/lib/records/column-registry";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
+import { loadAllReportPages } from "@/lib/reports/load-all-pages";
 import type { ReportKpi, ReportKpiKind, ReportKpiTone } from "@/lib/reports/report-kpis";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
@@ -320,11 +321,17 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
 
   /** التصدير والطباعة الكاملة: كل الصفوف المطابقة لا الصفحة المعروضة فقط. */
   const loadFullExportPayload = useCallback(async (): Promise<ReportExportPayload> => {
-    const full: any = await executeExceptionsReport({
-      data: { ...baseRequest, pagination: { page: 1, pageSize: 500 }, allRows: true } as any,
-    });
-    return { ...exportPayload, rows: full?.rows ?? [], metrics: full?.metrics ?? metrics };
-  }, [baseRequest, exportPayload, metrics]);
+    if (isInventoryHealth) {
+      const full: any = await executeExceptionsReport({
+        data: { ...baseRequest, pagination: { page: 1, pageSize: 500 }, allRows: true } as any,
+      });
+      return { ...exportPayload, rows: full?.rows ?? [], metrics: full?.metrics ?? metrics };
+    }
+    const full = await loadAllReportPages((pagination) =>
+      executeExceptionsReport({ data: { ...baseRequest, pagination } as any }) as Promise<any>,
+    );
+    return { ...exportPayload, rows: full.rows, metrics: full.metrics || metrics };
+  }, [isInventoryHealth, baseRequest, exportPayload, metrics]);
 
   const handleSort = (field: string) => {
     if (sortField === field) setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
@@ -347,7 +354,7 @@ export function ExceptionsTemplate({ definition }: { definition: ReportDefinitio
         />
       }
       exportPayload={exportPayload}
-      loadFullExportPayload={isInventoryHealth ? loadFullExportPayload : undefined}
+      loadFullExportPayload={loadFullExportPayload}
       toolbar={{
         filterSet: config.filterSet,
         showPeriod: config.showPeriod,

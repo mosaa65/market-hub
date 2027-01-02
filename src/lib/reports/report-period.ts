@@ -13,9 +13,9 @@
  * و«نفس الفترة من العام الماضي» تزيح الطرفين سنة واحدة، مع قصّ 29 فبراير.
  */
 
-export type ReportCompareMode = "none" | "previous" | "last_year";
+export type ReportCompareMode = "none" | "previous" | "last_year" | "custom";
 
-export const REPORT_COMPARE_MODES: ReportCompareMode[] = ["none", "previous", "last_year"];
+export const REPORT_COMPARE_MODES: ReportCompareMode[] = ["none", "previous", "last_year", "custom"];
 
 export interface DayRange {
   from: string;
@@ -86,7 +86,15 @@ function shiftMonths(day: Ymd, delta: number): Ymd {
 export function resolveComparePeriod(
   range: Partial<DayRange> | null | undefined,
   mode: ReportCompareMode,
+  customRange?: Partial<DayRange> | null,
 ): DayRange | null {
+  if (mode === "custom") {
+    if (!customRange?.from || !customRange?.to) return null;
+    const cFrom = parse(customRange.from);
+    const cTo = parse(customRange.to);
+    if (!cFrom || !cTo || toSerial(cTo) < toSerial(cFrom)) return null;
+    return { from: format(cFrom), to: format(cTo) };
+  }
   if (mode === "none" || !range?.from || !range?.to) return null;
   const from = parse(range.from);
   const to = parse(range.to);
@@ -132,11 +140,13 @@ export function compareModeLabel(mode: ReportCompareMode, isAr = true): string {
       return isAr ? "الفترة السابقة" : "Previous period";
     case "last_year":
       return isAr ? "نفس الفترة من العام الماضي" : "Same period last year";
+    case "custom":
+      return isAr ? "فترة مخصصة" : "Custom period";
     default:
       return isAr ? "بدون مقارنة" : "No comparison";
   }
 }
 
 export function isCompareMode(value: unknown): value is ReportCompareMode {
-  return value === "none" || value === "previous" || value === "last_year";
+  return value === "none" || value === "previous" || value === "last_year" || value === "custom";
 }

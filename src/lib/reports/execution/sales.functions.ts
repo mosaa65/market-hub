@@ -53,6 +53,7 @@ import {
   toNumber,
 } from "./shared";
 import { buildReportResponse, sortReportRows, withReportResponse } from "./contract";
+import { resolveCompanyCurrencySymbol } from "./currency";
 
 const salesRequestSchema = z.object({
   reportId: z.string().min(1),
@@ -149,7 +150,11 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
       });
       const totalRowCount = pageResult.count ?? 0;
 
-      return applyCostVisibility(await canViewReportCost(supabase, (context as any).userId), {
+      const [canViewCost, currencySymbol] = await Promise.all([
+        canViewReportCost(supabase, (context as any).userId),
+        resolveCompanyCurrencySymbol(supabase),
+      ]);
+      return applyCostVisibility(canViewCost, {
         reportId: data.reportId,
         executedAt: new Date().toISOString(),
         totalRowCount,
@@ -164,7 +169,7 @@ export const executeSalesRegisterReport = createServerFn({ method: "POST" })
           costBasisNotice: salesCostBasis(totals),
           uncostedLines: totals.uncostedLines,
           uncostedNetSales: totals.uncostedNetSales,
-          currencySymbol: "ر.ي",
+          currencySymbol,
           page,
           pageSize,
           totalPages: Math.ceil(totalRowCount / pageSize) || 1,
@@ -184,6 +189,9 @@ export const executeSalesGroupedReport = createServerFn({ method: "POST" })
         data.dimensions && data.dimensions.length > 0
           ? data.dimensions
           : [data.groupBy || "product"];
+      if (dimensions.includes("branch")) {
+        throw new Error("تقرير المبيعات حسب الفرع غير متاح لعدم وجود جدول فروع في النظام");
+      }
       const sortField = data.sort?.field ?? "net_sales";
       const sortOrder = data.sort?.order ?? "desc";
       // التجميع الكامل قبل الترقيم يُخزّن مؤقتاً: تغيير الصفحة لا يعيد الجلب (PF7).
@@ -380,7 +388,7 @@ export async function computeSalesGrouped(
     dimensions
       .map((dim) => {
         if (dim === "customer") return row.customer_id || "walk-in";
-        if (dim === "branch") return "main";
+        if (dim === "branch") return "unassigned";
         if (dim === "warehouse") return row.warehouse_id || "no-warehouse";
         if (dim === "payment_method") return row.payment_method || "cash";
         if (dim === "day") return businessDateKey(row.created_at);
@@ -410,8 +418,8 @@ export async function computeSalesGrouped(
     }
     if (dimensions.includes("day")) dims.business_date = businessDateKey(row.created_at);
     if (dimensions.includes("branch")) {
-      dims.branch_id = "main";
-      dims.branch_name = "الفرع الرئيسي";
+      dims.branch_id = null;
+      dims.branch_name = "غير مفعّل";
     }
     if (dimensions.includes("warehouse")) {
       dims.warehouse_id = row.warehouse_id ?? null;
@@ -492,17 +500,20 @@ export async function computeSalesGrouped(
     const customerIds = aggregated.rows
       .map((row) => String(row.id ?? ""))
       .filter((id) => id && id !== "walk-in");
-    const customerRecords = await fetchRowsByIds<{ id: string; name?: string | null; phone?: string | null }>(
-      supabase,
-      {
-        source: "customers",
-        columns: ["id", "name", "phone"],
-        idColumn: "id",
-        ids: customerIds,
-        context: "SalesGroupedCustomerInfo",
-      },
+    const customerRecords = await fetchRowsByIds<{
+      id: string;
+      name?: string | null;
+      phone?: string | null;
+    }>(supabase, {
+      source: "customers",
+      columns: ["id", "name", "phone"],
+      idColumn: "id",
+      ids: customerIds,
+      context: "SalesGroupedCustomerInfo",
+    });
+    const customerInfo = new Map(
+      customerRecords.map((c) => [c.id, { name: c.name, phone: c.phone }]),
     );
-    const customerInfo = new Map(customerRecords.map((c) => [c.id, { name: c.name, phone: c.phone }]));
     finalRows = enrichCustomerSalesRows(aggregated.rows, customerInfo);
   }
 
@@ -543,7 +554,10 @@ export async function computeSalesGrouped(
     if (hasCustomerPostFilter(postFilter)) {
       finalRows = filterCustomerSalesRows(finalRows, postFilter);
       // إعادة حساب حصة المبيعات والمؤشرات الإجمالية لتطابق العملاء المعروضين تماماً.
-      const totalAfter = finalRows.reduce((sum, r) => sum + Math.max(0, Number(r.net_after_returns ?? 0)), 0);
+      const totalAfter = finalRows.reduce(
+        (sum, r) => sum + Math.max(0, Number(r.net_after_returns ?? 0)),
+        0,
+      );
       finalRows = finalRows.map((row) => ({
         ...row,
         sales_share:

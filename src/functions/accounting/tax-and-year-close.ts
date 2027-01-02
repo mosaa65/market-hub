@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { nestApi } from "@/lib/api/nest-client";
 
 export const taxDeclarationFn = async (args: { data: { startDate: string; endDate: string } }) => {
-  const { data, error } = await supabase.rpc("generate_tax_declaration", {
+  const { data, error } = await (supabase.rpc as any)("generate_tax_declaration", {
     p_start_date: args.data.startDate,
     p_end_date: args.data.endDate,
   });
@@ -21,7 +21,7 @@ export const settleTaxPeriodFn = async (args: {
     settlementDate: string;
   };
 }) => {
-  const { data, error } = await supabase.rpc("settle_tax_period", {
+  const { data, error } = await (supabase.rpc as any)("settle_tax_period", {
     p_start_date: args.data.startDate,
     p_end_date: args.data.endDate,
     p_period_number: args.data.periodNumber,
@@ -34,7 +34,7 @@ export const settleTaxPeriodFn = async (args: {
 export const payTaxSettlementFn = async (args: {
   data: { settlementId: string; paymentDate: string; paymentAccount?: string | null };
 }) => {
-  const { data, error } = await supabase.rpc("pay_tax_settlement", {
+  const { data, error } = await (supabase.rpc as any)("pay_tax_settlement", {
     p_settlement_id: args.data.settlementId,
     p_payment_date: args.data.paymentDate,
     p_payment_account: args.data.paymentAccount ?? "1101",

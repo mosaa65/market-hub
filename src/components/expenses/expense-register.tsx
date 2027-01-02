@@ -34,6 +34,7 @@ import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filt
 import { PageHeader } from "@/components/page-header";
 import { VoucherDateStamp } from "@/components/vouchers/voucher-display";
 import { ExpenseSummaryCards } from "./expense-summary-cards";
+import { CategoryAvatar } from "./expense-category-picker";
 import { EXPENSE_DATE_PIN_KEY, ExpenseFilterSheet } from "./expense-filter-sheet";
 import {
   dateFilterPinScope,
@@ -611,6 +612,30 @@ export function ExpenseRegister({
     [isApprovals, approvalRank, onApprove, onReject, onPay, onOpen, actionBusyId, ar, t],
   );
 
+  const categoryLookupByName = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof lookups>["categories"][number]>();
+    for (const c of lookups?.categories ?? []) {
+      if (c.name_ar) map.set(c.name_ar.trim().toLowerCase(), c);
+      if (c.name) map.set(c.name.trim().toLowerCase(), c);
+    }
+    return map;
+  }, [lookups?.categories]);
+
+  const resolveCategoryObj = useCallback(
+    (row: ExpenseListRow) => {
+      const arKey = (row.primary_category_ar ?? "").trim().toLowerCase();
+      const enKey = (row.primary_category ?? "").trim().toLowerCase();
+      return (
+        (arKey ? categoryLookupByName.get(arKey) : undefined) ??
+        (enKey ? categoryLookupByName.get(enKey) : undefined) ?? {
+          name: row.primary_category,
+          name_ar: row.primary_category_ar,
+        }
+      );
+    },
+    [categoryLookupByName],
+  );
+
   /* -------------------------------------------------- columns */
   const columns = useMemo<DataTableColumn<ExpenseListRow>[]>(
     () => [
@@ -656,28 +681,52 @@ export function ExpenseRegister({
         ),
       },
       {
-        key: "description",
-        header: ar ? "البيان / التصنيف" : "Details",
-        width: "w-[240px]",
+        key: "category",
+        header: ar ? "التصنيف" : "Category",
+        width: "w-[200px]",
         sortable: true,
         sortValue: (row) =>
-          row.description || row.primary_category_ar || row.primary_category || "",
+          (ar
+            ? row.primary_category_ar || row.primary_category
+            : row.primary_category || row.primary_category_ar) ?? "",
+        cell: (row) => {
+          const catName =
+            (ar
+              ? row.primary_category_ar || row.primary_category
+              : row.primary_category || row.primary_category_ar) ?? "";
+          const catObj = resolveCategoryObj(row);
+          const meta = [row.warehouse_name, row.cost_center_name].filter(Boolean).join(" · ");
+          return (
+            <div className="flex min-w-0 items-center gap-2.5">
+              <CategoryAvatar name={catName || "م"} category={catObj} className="size-8" />
+              <div className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-semibold text-foreground">
+                  {catName || "—"}
+                </span>
+                {meta ? (
+                  <span className="block truncate text-[11px] text-muted-foreground">{meta}</span>
+                ) : null}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: "description",
+        header: ar ? "البيان" : "Description",
+        width: "w-[220px]",
+        sortable: true,
+        sortValue: (row) => row.description || "",
         cell: (row) => (
           <div className="flex min-w-0 flex-col">
-            <span className="truncate text-[13px] font-medium text-foreground">
-              {row.description || row.primary_category_ar || row.primary_category || "—"}
+            <span className="line-clamp-2 text-[13px] font-medium text-foreground">
+              {row.description || "—"}
             </span>
-            <span className="truncate text-[11px] text-muted-foreground">
-              {[
-                ar
-                  ? row.primary_category_ar || row.primary_category
-                  : row.primary_category || row.primary_category_ar,
-                row.warehouse_name,
-                row.cost_center_name,
-              ]
-                .filter(Boolean)
-                .join(" · ") || "—"}
-            </span>
+            {row.line_count > 1 ? (
+              <span className="text-[10px] text-muted-foreground">
+                {toSystemDigits(row.line_count)} {ar ? "بنود" : "items"}
+              </span>
+            ) : null}
           </div>
         ),
       },
@@ -1132,26 +1181,33 @@ export function ExpenseRegister({
                   </div>
 
                   {/* Description & category */}
-                  <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
-                    <h4 className="line-clamp-2 text-xs font-bold leading-snug text-foreground sm:text-sm">
-                      {row.description || catName || "—"}
-                    </h4>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
-                      {catName ? (
-                        <span className="rounded-md border border-border/60 bg-surface-2/70 px-1.5 py-0.5 font-medium">
-                          {catName}
-                        </span>
-                      ) : null}
-                      {row.warehouse_name ? (
-                        <span className="rounded-md border border-border/60 bg-surface-2/70 px-1.5 py-0.5">
-                          {row.warehouse_name}
-                        </span>
-                      ) : null}
-                      {row.created_by_name ? (
-                        <span className="truncate text-[10px] text-muted-foreground/80">
-                          · {row.created_by_name}
-                        </span>
-                      ) : null}
+                  <div className="mt-3 flex items-start gap-2.5 border-t border-border/60 pt-2.5 text-xs">
+                    <CategoryAvatar
+                      name={catName || "م"}
+                      category={resolveCategoryObj(row)}
+                      className="mt-0.5 size-8"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <h4 className="line-clamp-2 text-xs font-bold leading-snug text-foreground sm:text-sm">
+                        {row.description || catName || "—"}
+                      </h4>
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                        {catName ? (
+                          <span className="rounded-md border border-border/60 bg-surface-2/70 px-1.5 py-0.5 font-medium">
+                            {catName}
+                          </span>
+                        ) : null}
+                        {row.warehouse_name ? (
+                          <span className="rounded-md border border-border/60 bg-surface-2/70 px-1.5 py-0.5">
+                            {row.warehouse_name}
+                          </span>
+                        ) : null}
+                        {row.created_by_name ? (
+                          <span className="truncate text-[10px] text-muted-foreground/80">
+                            · {row.created_by_name}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
 
@@ -1214,9 +1270,11 @@ export function ExpenseRegister({
                     aria-hidden
                     className={cn("h-11 w-1.5 shrink-0 rounded-full sm:h-12", statusBarColor(row))}
                   />
-                  <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition-all group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground">
-                    <Receipt className="size-5" />
-                  </div>
+                  <CategoryAvatar
+                    name={catName || "م"}
+                    category={resolveCategoryObj(row)}
+                    className="size-11"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary">

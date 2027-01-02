@@ -13,6 +13,8 @@ export type PersonalPaymentMethod = "CASH" | "BANK" | "WALLET" | "OTHER";
 
 export interface PersonalLedgerBalance {
   currencyCode: string;
+  /** صافي الرصيد بهذه العملة: موجب = للمالك عند الجهة، سالب = للجهة عند المالك. */
+  net: number;
   receivable: number;
   payable: number;
   lastMovementDate?: string | null;
@@ -35,11 +37,14 @@ export interface PersonalLedgerVoucher {
   party_name: string;
   voucher_number: string;
   voucher_type: PersonalVoucherType;
-  relation_type: PersonalRelationType;
+  /** تصنيف قديم اختياري؛ السندات الجديدة بلا تصنيف، والافتتاحي يحدد اتجاهه. */
+  relation_type: PersonalRelationType | null;
   voucher_date: string;
   amount: number;
   currency_code: string;
   payment_method: PersonalPaymentMethod | null;
+  payment_method_id: string | null;
+  payment_method_name: string | null;
   reference_no: string | null;
   description: string;
   notes: string | null;

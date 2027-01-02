@@ -12,8 +12,41 @@ export function round2(value: number): number {
   return value < 0 ? -r : r;
 }
 
+/**
+ * تصنيف إيراد السطر حسب دور الصنف وطبيعته — مصدر واحد مشترك بين البيع والمرتجع (H3).
+ * خدمة (item_nature أو item_class) ⇒ 4311، ناتج جانبي ⇒ 4211، وإلا إيراد سلع ⇒ 4111.
+ */
+export function revenueAccountCodeFromClassification(
+  itemClass: string | null | undefined,
+  itemNature: string | null | undefined,
+): string {
+  if (itemNature === "SERVICE" || itemClass === "SERVICE") return "4311";
+  if (itemClass === "BY_PRODUCT") return "4211";
+  return "4111";
+}
+
 import { PgService } from "../../../core/database/pg.service";
-import { resolveBusinessTimestamp } from "../../../core/database/business-time";
+import {
+  resolveBusinessDate,
+  resolveBusinessTimestamp,
+} from "../../../core/database/business-time";
+
+let salesInvoiceDateColumnPresent: boolean | null = null;
+
+async function hasSalesInvoiceDateColumn(tx: PoolClient): Promise<boolean> {
+  if (salesInvoiceDateColumnPresent === true) return true;
+  const { rows } = await tx.query<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'sales_invoices'
+          AND column_name = 'invoice_date'
+     ) AS present`,
+  );
+  const present = rows[0]?.present === true;
+  if (present) salesInvoiceDateColumnPresent = true;
+  return present;
+}
 
 export interface InsertInvoiceArgs {
   invoiceNumber: string;
@@ -191,18 +224,31 @@ export class SalesRepository {
       a.paymentMethod === "split" ? "split" : (a.paymentMethodId ?? a.paymentMethod),
       "sales",
     );
+    const hasInvoiceDate = await hasSalesInvoiceDateColumn(tx);
     const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO public.sales_invoices
-         (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
-          payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
-          currency_code, exchange_rate, base_currency_code, payment_status, company_id)
-       VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
-               $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
-               $14, $15, $16::uuid,
-               coalesce($17::timestamptz, now()),
-               coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), coalesce($20::char(3), 'YER'),
-               public.derive_payment_status($13::numeric, $12::numeric), $21::uuid)
-       RETURNING id::text AS id`,
+      hasInvoiceDate
+        ? `INSERT INTO public.sales_invoices
+             (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
+              payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
+              currency_code, exchange_rate, base_currency_code, payment_status, company_id, invoice_date)
+           VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
+                   $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
+                   $14, $15, $16::uuid,
+                   coalesce($17::timestamptz, now()),
+                   coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), coalesce($20::char(3), 'YER'),
+                   public.derive_payment_status($13::numeric, $12::numeric), $21::uuid, $22::date)
+           RETURNING id::text AS id`
+        : `INSERT INTO public.sales_invoices
+             (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
+              payment_method_id, payment_reference, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
+              currency_code, exchange_rate, base_currency_code, payment_status, company_id)
+           VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
+                   $7, $8, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric,
+                   $14, $15, $16::uuid,
+                   coalesce($17::timestamptz, now()),
+                   coalesce($18::char(3), 'YER'), coalesce($19::numeric, 1), coalesce($20::char(3), 'YER'),
+                   public.derive_payment_status($13::numeric, $12::numeric), $21::uuid)
+           RETURNING id::text AS id`,
       [
         a.invoiceNumber,
         a.customerId,
@@ -225,6 +271,7 @@ export class SalesRepository {
         a.exchangeRate ?? 1,
         a.baseCurrencyCode ?? null,
         a.companyId ?? null,
+        ...(hasInvoiceDate ? [resolveBusinessDate(a.saleDate)] : []),
       ],
     );
     return rows[0].id;
@@ -674,11 +721,7 @@ export class SalesRepository {
       "SELECT item_class::text, item_nature::text FROM public.products WHERE id = $1::uuid",
       [productId],
     );
-    const itemClass = rows[0]?.item_class;
-    const itemNature = rows[0]?.item_nature;
-    if (itemNature === "SERVICE" || itemClass === "SERVICE") return "4311";
-    if (itemClass === "BY_PRODUCT") return "4211";
-    return "4111";
+    return revenueAccountCodeFromClassification(rows[0]?.item_class, rows[0]?.item_nature);
   }
 
   /**
@@ -729,7 +772,10 @@ export class SalesRepository {
       [invoiceId],
     );
     return rows
-      .map((r) => ({ accountCode: inventoryAccountCodeForClass(r.item_class), cost: Number(r.cost) }))
+      .map((r) => ({
+        accountCode: inventoryAccountCodeForClass(r.item_class),
+        cost: Number(r.cost),
+      }))
       .filter((r) => r.cost > 0);
   }
 
@@ -830,7 +876,8 @@ export class SalesRepository {
               coalesce(advance_applied, 0)::text AS advance_applied,
               payment_method::text, cashbox_id::text, bank_account_id::text,
               payment_method_id, payment_reference, note,
-              created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS sale_date,
+              created_at::text,
+              coalesce(to_jsonb(sales_invoices) ->> 'invoice_date', (created_at AT TIME ZONE 'Asia/Aden')::date::text) AS sale_date,
               currency_code::text AS currency_code, exchange_rate::text AS exchange_rate,
               base_currency_code::text AS base_currency_code,
               coalesce(revision_count, 1) AS revision_count,
@@ -904,6 +951,7 @@ export class SalesRepository {
               original_amount::text AS original_amount
          FROM public.customer_payment_splits
         WHERE invoice_id = $1::uuid
+          AND payment_id IS NULL
         ORDER BY id ASC`,
       [invoiceId],
     );
@@ -1137,9 +1185,10 @@ export class SalesRepository {
   }
 
   async deleteSalesPaymentSplits(tx: PoolClient, invoiceId: string): Promise<void> {
-    await tx.query("DELETE FROM public.customer_payment_splits WHERE invoice_id = $1::uuid", [
-      invoiceId,
-    ]);
+    await tx.query(
+      "DELETE FROM public.customer_payment_splits WHERE invoice_id = $1::uuid AND payment_id IS NULL",
+      [invoiceId],
+    );
   }
 
   async updateSalesInvoiceHeader(
@@ -1172,31 +1221,58 @@ export class SalesRepository {
       "sales",
     );
     const effectivePaid = round2(args.paid + args.advanceApplied);
+    const hasInvoiceDate = await hasSalesInvoiceDateColumn(tx);
     await tx.query(
-      `UPDATE public.sales_invoices
-          SET customer_id = $2::uuid,
-              warehouse_id = $3::uuid,
-              payment_method = $4::public.payment_method,
-              cashbox_id = $5::uuid,
-              bank_account_id = $6::uuid,
-              payment_method_id = $7,
-              payment_reference = $8,
-              subtotal = $9::numeric,
-              tax = $10::numeric,
-              discount = $11::numeric,
-              total = $12::numeric,
-              paid = $13::numeric,
-              advance_applied = $14::numeric,
-              payment_status = public.derive_payment_status($15::numeric, $12::numeric),
-              status = 'confirmed'::public.invoice_status,
-              note = $16,
-              created_at = coalesce($17::timestamptz, created_at),
-              revision_count = $18::int,
-              last_edited_at = now(),
-              last_edited_by = $19::uuid,
-              last_edit_reason = $20,
-              updated_at = now()
-        WHERE id = $1::uuid`,
+      hasInvoiceDate
+        ? `UPDATE public.sales_invoices
+              SET customer_id = $2::uuid,
+                  warehouse_id = $3::uuid,
+                  payment_method = $4::public.payment_method,
+                  cashbox_id = $5::uuid,
+                  bank_account_id = $6::uuid,
+                  payment_method_id = $7,
+                  payment_reference = $8,
+                  subtotal = $9::numeric,
+                  tax = $10::numeric,
+                  discount = $11::numeric,
+                  total = $12::numeric,
+                  paid = $13::numeric,
+                  advance_applied = $14::numeric,
+                  payment_status = public.derive_payment_status($15::numeric, $12::numeric),
+                  status = 'confirmed'::public.invoice_status,
+                  note = $16,
+                  created_at = coalesce($17::timestamptz, created_at),
+                  invoice_date = coalesce($21::date, invoice_date),
+                  revision_count = $18::int,
+                  last_edited_at = now(),
+                  last_edited_by = $19::uuid,
+                  last_edit_reason = $20,
+                  updated_at = now()
+            WHERE id = $1::uuid`
+        : `UPDATE public.sales_invoices
+              SET customer_id = $2::uuid,
+                  warehouse_id = $3::uuid,
+                  payment_method = $4::public.payment_method,
+                  cashbox_id = $5::uuid,
+                  bank_account_id = $6::uuid,
+                  payment_method_id = $7,
+                  payment_reference = $8,
+                  subtotal = $9::numeric,
+                  tax = $10::numeric,
+                  discount = $11::numeric,
+                  total = $12::numeric,
+                  paid = $13::numeric,
+                  advance_applied = $14::numeric,
+                  payment_status = public.derive_payment_status($15::numeric, $12::numeric),
+                  status = 'confirmed'::public.invoice_status,
+                  note = $16,
+                  created_at = coalesce($17::timestamptz, created_at),
+                  revision_count = $18::int,
+                  last_edited_at = now(),
+                  last_edited_by = $19::uuid,
+                  last_edit_reason = $20,
+                  updated_at = now()
+            WHERE id = $1::uuid`,
       [
         args.invoiceId,
         args.customerId,
@@ -1218,6 +1294,7 @@ export class SalesRepository {
         args.revisionCount,
         args.editedBy,
         args.editReason,
+        ...(hasInvoiceDate ? [args.saleDate ? resolveBusinessDate(args.saleDate) : null] : []),
       ],
     );
   }

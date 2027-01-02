@@ -26,14 +26,15 @@ export interface TaxedLineResult {
   total: number;
 }
 
-function round2(value: number): number {
-  return Math.round((Math.abs(value) + Number.EPSILON) * 100) / 100;
-}
+import { roundMoney } from "../../common/money/money";
 
 export function computeDiscountedLineTaxes<T extends DiscountableTaxLine>(
   lines: readonly T[],
   discount: number,
+  /** M-8: عدد منازل تقريب المبالغ (افتراضي 2 للتوافق؛ يمرر المستدعي منازل العملة). */
+  decimalPlaces = 2,
 ): { results: TaxedLineResult[]; totalTax: number } {
+  const round2 = (value: number) => roundMoney(value, decimalPlaces);
   const subtotal = round2(lines.reduce((sum, l) => sum + l.lineSubtotal, 0));
   const discountRounded = round2(Math.max(0, Math.min(discount, subtotal)));
 

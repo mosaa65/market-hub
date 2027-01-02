@@ -107,7 +107,6 @@ export const millingOperationFeeSchema = z.object({
     .optional(),
 });
 
-
 /**
  * مواد التعبئة المصروفة من مخزون المنشأة في عملية الطحن (أكياس، شوالات، خيوط…).
  * BILLED: تُفوتر للعميل كبند بضاعة في فاتورة الطحن. INCLUDED: ضمن الخدمة بلا سعر.
@@ -187,21 +186,23 @@ export const custodyLinkInvoiceSchema = z.object({
 
 export class CustodyLinkInvoiceDto extends createZodDto(custodyLinkInvoiceSchema) {}
 
-export const millingDocumentProcessSchema = z.object({
-  documentId: z.string().uuid({ message: "معرف المستند مطلوب" }),
-  grainItemId: z.string().uuid({ message: "معرف صنف الحبوب مطلوب" }),
-  bagsOut: z.number().min(0).default(0),
-  kgOut: z.number().min(0).default(0),
-  outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
-  // اختياري: مطلوب فقط عند تفعيل تكاليف الطحن (يتحقق منه الخادم).
-  dieselProductId: z.string().uuid({ message: "صنف الديزل غير صالح" }).nullable().optional(),
-  dieselQuantity: z.number().min(0, { message: "كمية الديزل لا تكون سالبة" }).optional(),
-  directLaborCost: z.number().min(0).optional(),
-  notes: z.string().nullable().optional(),
-  requestId: z.string().min(8).max(120).nullable().optional(),
-}).refine((d) => d.bagsOut > 0 || d.kgOut > 0, {
-  message: "يجب تحديد كمية الحبوب المصروفة للطحن",
-});
+export const millingDocumentProcessSchema = z
+  .object({
+    documentId: z.string().uuid({ message: "معرف المستند مطلوب" }),
+    grainItemId: z.string().uuid({ message: "معرف صنف الحبوب مطلوب" }),
+    bagsOut: z.number().min(0).default(0),
+    kgOut: z.number().min(0).default(0),
+    outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
+    // اختياري: مطلوب فقط عند تفعيل تكاليف الطحن (يتحقق منه الخادم).
+    dieselProductId: z.string().uuid({ message: "صنف الديزل غير صالح" }).nullable().optional(),
+    dieselQuantity: z.number().min(0, { message: "كمية الديزل لا تكون سالبة" }).optional(),
+    directLaborCost: z.number().min(0).optional(),
+    notes: z.string().nullable().optional(),
+    requestId: z.string().min(8).max(120).nullable().optional(),
+  })
+  .refine((d) => d.bagsOut > 0 || d.kgOut > 0, {
+    message: "يجب تحديد كمية الحبوب المصروفة للطحن",
+  });
 
 export class MillingDocumentProcessDto extends createZodDto(millingDocumentProcessSchema) {}
 

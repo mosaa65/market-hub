@@ -48,7 +48,7 @@ import { VoucherEditDialog } from "@/components/treasury/voucher-edit-dialog";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { todayKey } from "@/lib/time/business-date";
 import { useI18n } from "@/lib/i18n";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
@@ -989,7 +989,7 @@ function SupplierPaymentVouchersPage() {
               partyName={name}
               partyHint={phone ? <span dir="ltr">{phone}</span> : undefined}
               tone="out"
-              amount={`−${toSystemDigits(money(Number(v.amount) || 0))}`}
+              amount={signedMoney(Number(v.amount) || 0, undefined, "−")}
               amountLabel={isAr ? "المبلغ المصروف" : "Amount"}
               numberAddon={
                 <span className="inline-flex items-center gap-0.5">

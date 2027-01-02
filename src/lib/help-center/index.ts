@@ -279,7 +279,12 @@ export function getHelpSlugForAppRoute(pathname: string, searchStr?: string): st
       return "numbering-printing-communication";
     }
     if (sec === "catalog") return "catalog-and-dimensions";
-    if (sec === "backup" || sec === "appearance" || sec === "sidebar-navigation") {
+    if (
+      sec === "backup" ||
+      sec === "appearance" ||
+      sec === "table-appearance" ||
+      sec === "sidebar-navigation"
+    ) {
       return "backup-and-system-preferences";
     }
   }

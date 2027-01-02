@@ -17,6 +17,42 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+function Confirm-CustomerAction([string]$Message) {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+        throw "Interactive installation confirmation requires a terminal."
+    }
+
+    $selected = 1
+    [Console]::WriteLine($Message)
+    [Console]::WriteLine("Use the arrow keys to choose Yes or No, then press Enter. Esc cancels.")
+    while ($true) {
+        [Console]::Write("`r  ")
+        if ($selected -eq 0) {
+            Write-Host "[ Yes ]" -ForegroundColor Green -NoNewline
+            [Console]::Write("    No       ")
+        }
+        else {
+            [Console]::Write("  Yes       ")
+            Write-Host "[ No ]" -ForegroundColor Yellow -NoNewline
+            [Console]::Write("   ")
+        }
+
+        $key = [Console]::ReadKey($true).Key
+        switch ($key) {
+            { $_ -in @([ConsoleKey]::LeftArrow, [ConsoleKey]::UpArrow) } { $selected = 0 }
+            { $_ -in @([ConsoleKey]::RightArrow, [ConsoleKey]::DownArrow) } { $selected = 1 }
+            ([ConsoleKey]::Enter) {
+                [Console]::WriteLine()
+                return $selected -eq 0
+            }
+            ([ConsoleKey]::Escape) {
+                [Console]::WriteLine()
+                return $false
+            }
+        }
+    }
+}
+
 $InstallDirectory = [System.IO.Path]::GetFullPath($InstallDirectory)
 $DataDirectory = [System.IO.Path]::GetFullPath($DataDirectory)
 $installIsChildOfData = $InstallDirectory.StartsWith(
@@ -321,15 +357,15 @@ if ($migrationExitCode -ne 0) { throw "Migration preview failed; no app containe
 if (($migrationPreview -join "`n") -match "up to date") { throw "A new empty customer database unexpectedly has an existing application migration ledger." }
 $pendingMigrationCount = @($manifest.migration_files).Count
 Write-VortexCustomerProgress -Stage "MIGRATIONS" -Message "Preview passed; $pendingMigrationCount migration file(s) are pending." -LogPath $OperationLog -PercentComplete 77
-$migrationConfirmation = (Read-Host "Type yes to initialize the new empty customer database").Trim()
-if ($migrationConfirmation -notin @("yes", "y", "YES", "Y")) { throw "Cancelled. Supabase is running with an empty application schema; no application images were started." }
+if (-not (Confirm-CustomerAction "Initialize the new empty customer database?")) { throw "Cancelled. Supabase is running with an empty application schema; no application images were started." }
 Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
     -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes") `
     -Description "Applying the reviewed customer database migrations" -LogPath $OperationLog -ProgressPercent 82 | Out-Null
 Write-VortexCustomerProgress -Stage "MIGRATIONS" -Message "Application schema migrations completed." -LogPath $OperationLog -PercentComplete 88
 
-$seedConfirmation = (Read-Host "Type APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS to add references and platform accounts (no sample company/products)").Trim()
-if ($seedConfirmation -cne "APPLY VORTEX CUSTOMER SYSTEM SEEDS AND PLATFORM ADMINS") { throw "Cancelled after schema initialization. No system seed data was added and the app was not started." }
+if (-not (Confirm-CustomerAction "Install the system references and platform-admin accounts for this first setup? (No sample company or products)")) {
+    throw "Cancelled after schema initialization. No system seed data was added and the app was not started."
+}
 Write-VortexCustomerProgress -Stage "SEEDS" -Message "Applying system references and platform-admin accounts." -LogPath $OperationLog
 Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
     -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $SeedRunner, "-Yes") `

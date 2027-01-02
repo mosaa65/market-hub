@@ -1,6 +1,6 @@
 # سكربتات المشروع
 
-مرجع أوامر التشغيل وقواعد البيانات هو [دليل أوامر قواعد البيانات وDocker](../deployment/database-and-docker-commands.md). هذا الدليل يوضح الأوامر النشطة، ملفات البيئة الخاصة بكل هدف، والأوامر القديمة أو الخطرة.
+ابدأ من [README المشروع وأوامر التشغيل](../README.md#operations). انتقل إلى [ترحيل قواعد البيانات](../deployment/database-migrations.md)، أو [النسخ والاستعادة](../deployment/backup-and-restore.md)، أو [إصدارات العملاء وتحديثهم](../deployment/customer-release-install-update.md) حسب المهمة.
 
 ## نقاط الدخول الحالية
 
@@ -13,9 +13,9 @@
 | نشر الترحيلات عبر مساعد السحابة          | `npm run db:cloud:push`؛ يخضع لفحوص المشروع وسجل الترحيلات |
 | تأسيس Supabase المحلي لأول مرة           | `npm run db:selfhosted:bootstrap:local`                    |
 | تطبيق خط الأساس على قاعدة Docker فارغة   | `npm run db:selfhosted:push:local`                         |
-| تحديث جهاز عميل تطوير من Git وبناء Docker | `npm run update:customer:local`                             |
+| تحديث Docker المحلي ببناء الواجهة والباكند والعامل | `npm run update:local:docker -- -Version 1.0.1-dev.1` |
 
-القائمة الكاملة والأوامر الخاصة بالبذور والمالك والحماية موجودة في `package.json` وفي الدليل التشغيلي. `scripts/dev/dev-menu.bat` يوفر اختصارات للتطوير والنسخ الاحتياطي وفتح الدليل فقط؛ لا ينفذ كل عمليات قواعد البيانات.
+القائمة الكاملة والأوامر الخاصة بالبذور والمالك والحماية موجودة في `package.json` وأدلة التشغيل المرتبطة أعلاه. `scripts/dev/dev-menu.bat` يوفر اختصارات للتطوير والنسخ الاحتياطي وفتح الدليل فقط؛ لا ينفذ كل عمليات قواعد البيانات.
 
 لا تستخدم السكربتات القديمة `apply-local-migrations.ps1` أو `db-local-rebuild.ps1` أو `backup.bat` لمسار الإنتاج الحالي. تفاصيلها وتحذيراتها موثقة في الدليل المشار إليه أعلاه.
 

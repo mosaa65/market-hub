@@ -36,7 +36,7 @@ export interface ExpenseSummaryPanelProps {
   note: string;
   onNoteChange: (value: string) => void;
   lineCount: number;
-  totalQuantity: number;
+  totalQuantity?: number;
   rows: SettlementRow[];
   total: string;
   totalHints?: Array<string | null | undefined | false>;

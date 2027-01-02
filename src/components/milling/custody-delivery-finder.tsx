@@ -163,13 +163,16 @@ export function CustodyDeliveryFinder({
         );
       }}
       renderTrailing={(product, active) => {
+        // توحيد الطرف الجانبي مع الاستلام والطحن: الأكياس هي الرقم الرئيسي
+        // والوزن يظهر تحته، بدل عرض الوزن وحده للمستخدم.
+        const bags = Number(byId.get(product.id)?.bags_balance ?? 0);
         const kg = Number(byId.get(product.id)?.kg_balance ?? 0);
         return (
           <div className="shrink-0 text-end">
             <div
               className={cn(
                 "font-mono text-sm font-bold tabular-nums",
-                kg < 0
+                bags < -0.0005 || kg < -0.0005
                   ? "text-rose-600 dark:text-rose-400"
                   : active
                     ? milling
@@ -178,9 +181,9 @@ export function CustodyDeliveryFinder({
                     : "text-foreground",
               )}
             >
-              {fmtGrainQty(kg)} كجم
+              {fmtGrainQty(bags)} كيس
             </div>
-            <div className="text-[10px] text-muted-foreground">رصيد العميل</div>
+            <div className="text-[10px] text-muted-foreground">{fmtGrainQty(kg)} كجم</div>
           </div>
         );
       }}

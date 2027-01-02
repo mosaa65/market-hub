@@ -93,6 +93,24 @@ export function money(n: number, currency?: string, locale?: string) {
   return withCurrencySymbol(toSystemDigits(base), symbol);
 }
 
+/** تنسيق مبلغ مع إشارة معزولة ضمن نفس اتجاه العملة والرقم. */
+export function signedMoney(
+  n: number,
+  currency?: string,
+  sign?: "+" | "-" | "−",
+  locale = "en-US",
+): string {
+  const settings = readCompanyCurrency();
+  const currencyCode =
+    currency || settings.currencyCode || settings.currency || FALLBACK_BASE_CURRENCY;
+  const value = Number.isFinite(n) ? n : 0;
+  const resolvedSign = sign ?? (value < 0 ? "−" : "");
+  const amount = toSystemDigits(
+    formatAmountNumber(Math.abs(value), { locale, currency: currencyCode }),
+  );
+  return withCurrencySymbol(amount, resolveCurrencySymbol(currency), resolvedSign);
+}
+
 export function num(n: number, locale = "en-US") {
   return toSystemDigits(new Intl.NumberFormat(locale).format(n));
 }
@@ -219,7 +237,7 @@ export function qtyCell(n: number | string | null | undefined, locale = "en-US")
 
 /**
  * Currency with grouping — the full-form alternative to `money()`.
- * Example: 12500 → "12,500 ر.ي" · 12.5 → "12.5 ر.ي"
+ * Example: 12500 → "ر.ي 12,500" · 12.5 → "ر.ي 12.5"
  */
 function moneyGrouped(n: number, locale?: string) {
   const settings = readCompanyCurrency();

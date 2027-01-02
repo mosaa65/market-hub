@@ -36,7 +36,9 @@ test("M7: open session stores per-currency floats and blocks a second open box s
         ? { rows: [] }
         : undefined,
     (sql) =>
-      sql.includes("fn_next_cashier_session_number") ? { rows: [{ n: "CSH-2026-12-0001" }] } : undefined,
+      sql.includes("fn_next_cashier_session_number")
+        ? { rows: [{ n: "CSH-2026-12-0001" }] }
+        : undefined,
     (sql) =>
       sql.includes("INSERT INTO public.cashier_sessions")
         ? (inserts.push(sql), { rows: [{ id: "s-1" }] })
@@ -67,7 +69,17 @@ test("M7: close computes variance per currency and stores it", async () => {
   const tx = makeTx([
     (sql) =>
       sql.includes("FROM public.cashier_sessions WHERE id = $1::uuid FOR UPDATE")
-        ? { rows: [{ id: "s-1", session_number: "CSH-1", cashbox_id: "cb-1", cashier_id: "u-cashier", status: "OPEN" }] }
+        ? {
+            rows: [
+              {
+                id: "s-1",
+                session_number: "CSH-1",
+                cashbox_id: "cb-1",
+                cashier_id: "u-cashier",
+                status: "OPEN",
+              },
+            ],
+          }
         : undefined,
     (sql) =>
       sql.includes("cashier_session_lines WHERE session_id")
@@ -104,16 +116,26 @@ test("M7: close rejects counts missing a floated currency", async () => {
   const tx = makeTx([
     (sql) =>
       sql.includes("FROM public.cashier_sessions WHERE id = $1::uuid FOR UPDATE")
-        ? { rows: [{ id: "s-1", session_number: "CSH-1", cashbox_id: "cb-1", cashier_id: "u-cashier", status: "OPEN" }] }
+        ? {
+            rows: [
+              {
+                id: "s-1",
+                session_number: "CSH-1",
+                cashbox_id: "cb-1",
+                cashier_id: "u-cashier",
+                status: "OPEN",
+              },
+            ],
+          }
         : undefined,
     (sql) =>
       sql.includes("cashier_session_lines WHERE session_id")
         ? {
-          rows: [
-            { currency_code: "YER", opening_float: "100000" },
-            { currency_code: "USD", opening_float: "500" },
-          ],
-        }
+            rows: [
+              { currency_code: "YER", opening_float: "100000" },
+              { currency_code: "USD", opening_float: "500" },
+            ],
+          }
         : undefined,
   ]);
   const svc = new CashierService(
@@ -124,7 +146,10 @@ test("M7: close rejects counts missing a floated currency", async () => {
   );
 
   await assert.rejects(
-    svc.closeSession(session, { sessionId: "s-1", counts: [{ currencyCode: "YER", countedQty: 100 }] }),
+    svc.closeSession(session, {
+      sessionId: "s-1",
+      counts: [{ currencyCode: "YER", countedQty: 100 }],
+    }),
     /العدّ لا يشمل العملة USD/,
   );
 });
@@ -148,9 +173,7 @@ test("M7: only manager/owner approves the close (D8) and posts FX variance to ve
           }
         : undefined,
     (sql) =>
-      sql.includes("FROM public.cashboxes cb")
-        ? { rows: [{ account_code: "110101" }] }
-        : undefined,
+      sql.includes("FROM public.cashboxes cb") ? { rows: [{ account_code: "110101" }] } : undefined,
     (sql) =>
       sql.includes("cashier_session_variances WHERE session_id")
         ? {
@@ -160,8 +183,7 @@ test("M7: only manager/owner approves the close (D8) and posts FX variance to ve
             ],
           }
         : undefined,
-    (sql) =>
-      sql.includes("company_settings") ? { rows: [{ currency: "YER" }] } : undefined,
+    (sql) => (sql.includes("company_settings") ? { rows: [{ currency: "YER" }] } : undefined),
     (sql) =>
       sql.includes("UPDATE public.cashier_sessions")
         ? (updates.push(sql), { rows: [] })

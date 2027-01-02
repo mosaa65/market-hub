@@ -168,6 +168,13 @@ export function CustodyGrainLinesGrid({
     };
   };
 
+  // إبراز الرصيد السالب فورياً: الاستلام اللاحق يجب أن يوضح العجز المتبقي
+  // قبل أن يغطيه الاستلام الجديد، بدل عرضه كأنه رصيد صفري.
+  const afterBalanceClass = (after: ReturnType<typeof afterBalance>) =>
+    after.bags < -0.0005 || after.kg < -0.0005
+      ? "text-rose-600 dark:text-rose-400"
+      : "text-foreground";
+
   const bagsInput = (line: CustodyGrainGridLine, row: number, mobile = false) => (
     <QuantityInput
       decimals={0}
@@ -327,14 +334,19 @@ export function CustodyGrainLinesGrid({
 
                     {showBalanceAfter && (
                       <td className="px-2 py-2.5 text-center align-middle">
-                        <span className="block font-mono text-[13px] font-bold tabular-nums text-foreground">
-                          {fmtGrainQty(after.kg)}{" "}
+                        <span
+                          className={cn(
+                            "block font-mono text-[13px] font-bold tabular-nums",
+                            afterBalanceClass(after),
+                          )}
+                        >
+                          {fmtGrainQty(after.bags)}{" "}
                           <span className="text-[10px] font-semibold text-muted-foreground">
-                            كجم
+                            كيس
                           </span>
                         </span>
                         <span className="block text-[10px] text-muted-foreground">
-                          {fmtGrainQty(after.bags)} كيس
+                          {fmtGrainQty(after.kg)} كجم
                           {after.hadBefore ? " · مع الرصيد السابق" : ""}
                         </span>
                         {after.coversNegative && (
@@ -455,7 +467,9 @@ export function CustodyGrainLinesGrid({
                     {output ? "رصيد العميل بعد الطحن" : "رصيد العميل بعد الاستلام"}
                   </span>
                   <span className="font-mono font-bold text-foreground">
-                    {fmtGrainQty(after.kg)} كجم · {fmtGrainQty(after.bags)} كيس
+                    <span className={afterBalanceClass(after)}>
+                      {fmtGrainQty(after.bags)} كيس · {fmtGrainQty(after.kg)} كجم
+                    </span>
                   </span>
                 </div>
               )}

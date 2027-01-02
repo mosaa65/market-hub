@@ -5,7 +5,7 @@ import { AccountingService } from "./accounting.service";
 
 const session = { userId: "u-owner", role: "owner", claims: { sub: "u-owner" } } as any;
 
-function buildService(entry: Record<string, unknown>) {
+function buildService(entry: Record<string, unknown>, lines?: any[]) {
   const created: any[] = [];
   const marked: any[] = [];
   const txRunner = {
@@ -14,10 +14,11 @@ function buildService(entry: Record<string, unknown>) {
   };
   const accountingRepo = {
     lockEntry: async () => entry,
-    entryLines: async () => [
-      { account_code: "1101", debit: 1000, credit: 0, currency_code: "USD", exchange_rate: 500 },
-      { account_code: "4111", debit: 0, credit: 1000, currency_code: "USD", exchange_rate: 500 },
-    ],
+    entryLines: async () =>
+      lines ?? [
+        { account_code: "1101", debit: 1000, credit: 0, currency_code: "USD", exchange_rate: 500 },
+        { account_code: "4111", debit: 0, credit: 1000, currency_code: "USD", exchange_rate: 500 },
+      ],
     markReversed: async (_tx: unknown, entryId: string, reversalId: string) => {
       marked.push({ entryId, reversalId });
     },
@@ -88,4 +89,61 @@ test("reverseJournalEntryInner also carries the original currency and rate", asy
   assert.equal(created.length, 1);
   assert.equal(created[0].currencyCode, "USD");
   assert.equal(created[0].exchangeRate, 500);
+});
+
+test("reverseJournalEntryInner carries reval_currency_code so a reversed FX revaluation nets to zero (A5)", async () => {
+  const { service, created } = buildService(
+    {
+      id: "entry-3",
+      entry_number: "JE-3",
+      entry_date: "2026-12-31",
+      status: "POSTED",
+      memo: "إعادة تقييم فروق العملة",
+      is_system: true,
+      source_type: "fx_revaluation",
+      currency_code: "YER",
+      exchange_rate: "1",
+    },
+    [
+      {
+        account_code: "1211",
+        debit: 10000,
+        credit: 0,
+        partner_type: "customer",
+        partner_id: "11111111-1111-4111-8111-111111111111",
+        currency_code: "YER",
+        exchange_rate: 1,
+        original_debit: 0,
+        original_credit: 0,
+        reval_currency_code: "USD",
+      },
+      {
+        account_code: "4913",
+        debit: 0,
+        credit: 10000,
+        currency_code: "YER",
+        exchange_rate: 1,
+        original_debit: 0,
+        original_credit: 10000,
+        reval_currency_code: null,
+      },
+    ],
+  );
+
+  const tx = { query: async () => ({ rows: [] }) };
+  await service.reverseJournalEntryInner(tx as any, session, {
+    entryId: "entry-3",
+    reason: "عكس تلقائي",
+    reversalDate: "2027-01-01",
+  } as never);
+
+  const lines = created[0].lines;
+  const ar = lines.find((l: any) => l.account_code === "1211");
+  assert.equal(ar.credit, 10000);
+  assert.equal(ar.debit, 0);
+  assert.equal(ar.reval_currency_code, "USD");
+  assert.equal(ar.partner_id, "11111111-1111-4111-8111-111111111111");
+  const gain = lines.find((l: any) => l.account_code === "4913");
+  assert.equal(gain.debit, 10000);
+  assert.equal(gain.reval_currency_code, null);
 });

@@ -39,7 +39,7 @@ function assertIncludesRequiredSeeds(label, configuredSeeds) {
   assert.deepEqual(missing, [], `${label} is missing essential system seeds`);
 }
 
-const systemSeedPaths = (await source("supabase/config.toml"));
+const systemSeedPaths = await source("supabase/config.toml");
 for (const name of essentialSeeds) {
   assert.ok(
     systemSeedPaths.includes(`./seeds/01_system/${name}`),
@@ -75,23 +75,39 @@ const migrationRunnerSeeds = declaredArray(
   "$EssentialSystemSeeds",
 );
 assert.ok(migrationRunnerSeeds.includes("06_platform_admins.sql"));
-assert.ok(!await source("scripts/db/push-local-admin-migrations.ps1").then((text) => text.includes('const platformAdminSeeds')));
+assert.ok(
+  !(await source("scripts/db/push-local-admin-migrations.ps1").then((text) =>
+    text.includes("const platformAdminSeeds"),
+  )),
+);
 
 const localPush = await source("scripts/db/push-local-production-migrations.ps1");
-assert.match(
-  localPush,
-  /if \(-not \$isBaselineOnly\) \{[\s\S]*?\$AdminMigrationRunner -Yes -ApplySystemSeeds[\s\S]*?\n\s*return/,
-  "The forward-migration path must apply essential seeds before returning",
-);
+assert.ok(localPush.includes("-InitializeSystemSeedsOnFreshDatabase"));
+assert.ok(localPush.includes("-ApplyLocalProductionSeedsOnFreshDatabase"));
+assert.ok(!localPush.includes("-ApplySystemSeeds"));
 
-assert.ok((await source("scripts/release/update-development-customer.ps1")).includes('"-ApplySystemSeeds"'));
+const migrationRunner = await source("scripts/db/push-local-admin-migrations.ps1");
+assert.match(migrationRunner, /\$isFreshDatabase -and \$InitializeSystemSeedsOnFreshDatabase/);
+assert.match(migrationRunner, /system_seed_bootstrap/);
+assert.ok(!migrationRunner.includes("ApplySystemSeeds"));
+
+const cloudPush = await source("scripts/db/push-cloud.ps1");
+assert.match(cloudPush, /\$isInitialSeedBootstrap -and \$seedBootstrapStatus -eq "none"/);
+assert.match(cloudPush, /Invoke-CloudSeedRunner \$linkedRef "initial"/);
+assert.match(cloudPush, /db push --db-url \$migrationDbUrl --yes/);
+assert.match(cloudPush, /Use the arrow keys to choose Yes or No, then press Enter/);
+assert.ok(!cloudPush.includes('"scripts/db/apply-cloud-seeds.mjs", $linkedRef)'));
+const cloudSeedRunner = await source("scripts/db/apply-cloud-seeds.mjs");
+assert.ok(cloudSeedRunner.includes('"status", "begin", "initial", "bucket-bootstrap"'));
+assert.match(cloudSeedRunner, /status = 'complete'/);
+
+const devUpdater = await source("scripts/release/update-development-customer.ps1");
+assert.ok(!devUpdater.includes('"-ApplySystemSeeds"'));
+assert.match(devUpdater, /No migrations are pending\./);
+assert.match(devUpdater, /Use the arrow keys to choose Yes or No, then press Enter/);
 const customerUpdater = await source("deploy/update-customer-images.ps1");
-assert.ok(customerUpdater.includes('"-ApplySystemSeeds"'));
-assert.ok(customerUpdater.includes("supabase/seeds/01_system"));
-assert.match(customerUpdater, /\} else \{[\s\S]*?Refreshing essential customer system seeds/);
-assert.match(
-  await source("scripts/release/update-development-customer.ps1"),
-  /\} else \{[\s\S]*?refreshing essential system seeds/,
-);
+assert.ok(!customerUpdater.includes('"-ApplySystemSeeds"'));
+assert.ok(!customerUpdater.includes("Refreshing essential customer system seeds"));
+assert.match(customerUpdater, /No database migrations are pending\./);
 
 console.log(`System seed coverage verified (${essentialSeeds.length} essential files).`);

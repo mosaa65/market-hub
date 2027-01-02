@@ -120,6 +120,7 @@ import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { useAuth } from "@/lib/auth";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
+import { useInvoiceCurrencySetting } from "@/hooks/use-invoice-currency-setting";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
@@ -227,11 +228,14 @@ export interface SalesInvoiceComposerProps {
   editInvoiceId?: string;
   /** عميل يُحدَّد مسبقاً عند القدوم من بطاقة العميل أو ملفه. */
   initialCustomerId?: string;
+  /** صنف يُضاف تلقائيًا كبند أول عند القدوم من تفاصيل الصنف. */
+  initialProductId?: string;
 }
 
 export function SalesInvoiceComposer({
   editInvoiceId,
   initialCustomerId,
+  initialProductId,
 }: SalesInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
   const navigate = useNavigate();
@@ -365,9 +369,18 @@ export function SalesInvoiceComposer({
    * بسعر الصرف الفعّال في تاريخ الفاتورة (المبالغ المرسلة للسداد/الخصم تُحوّل هنا).
    */
   const [currencyCode, setCurrencyCode] = useState<string>("");
+  /**
+   * عملة الفاتورة (مستند) — لا تظهر ولا تُستخدم إلا عند تفعيل المفتاح الاختياري
+   * في إعدادات العملات (company_settings.invoice_currency_enabled). عند تعطيله تبقى
+   * عملة المستند الأساسية كما هو السلوك الافتراضي.
+   */
+  const [newDocCurrency, setNewDocCurrency] = useState<string>("");
+  const invoiceCurrencySetting = useInvoiceCurrencySetting();
+  const invoiceCurrencyEnabled = invoiceCurrencySetting.data === true;
 
   // Document lines
   const [cart, setCart] = useState<PosCartLine[]>([]);
+  const initialProductAppliedRef = useRef(false);
   const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
   const [focusLineRequest, setFocusLineRequest] = useState(0);
   const [pendingBatch, setPendingBatch] = useState<{
@@ -386,9 +399,19 @@ export function SalesInvoiceComposer({
   const [editDocCurrency, setEditDocCurrency] = useState<{ code: string; rate: number } | null>(
     null,
   );
-  const docCurrency = (editDocCurrency?.code || baseCode).trim().toUpperCase();
+  const docCurrency = (
+    editDocCurrency?.code || (invoiceCurrencyEnabled && newDocCurrency ? newDocCurrency : baseCode)
+  )
+    .trim()
+    .toUpperCase();
   const isForeignDoc = docCurrency !== baseCode;
-  const docRate = isForeignDoc ? (editDocCurrency?.rate ?? 1) : 1;
+  const docFx = useEffectiveRate(
+    docCurrency,
+    baseCode,
+    invoiceDate,
+    invoiceCurrencyEnabled && isForeignDoc,
+  );
+  const docRate = editDocCurrency?.rate ?? (isForeignDoc ? docFx.rate : 1);
   /** عملة الدفع (المبلغ المدفوع والصندوق) — مستقلة عن عملة المستند. */
   const effectiveCurrency = (currencyCode || docCurrency).trim().toUpperCase();
   const isForeignCurrency = effectiveCurrency !== baseCode;
@@ -818,6 +841,25 @@ export function SalesInvoiceComposer({
     [originalBaseQtyByProduct, rawOnHandById],
   );
 
+  const availableQuantityForLine = useCallback(
+    (line: PosCartLine, index: number) => {
+      if (!hasTrackedStock(line.product)) return null;
+      const reservedByOtherLines = cart.reduce(
+        (sum, other, otherIndex) =>
+          otherIndex === index || other.product.id !== line.product.id
+            ? sum
+            : sum + lineBaseQuantity(other.quantity, other.uomFactor),
+        0,
+      );
+      return availableInUnit({
+        available: availableOnHand(line.product),
+        reservedByOtherLines,
+        factor: line.uomFactor,
+      });
+    },
+    [availableOnHand, cart],
+  );
+
   /* --------------------------------------------------------------- POS */
 
   /**
@@ -894,6 +936,35 @@ export function SalesInvoiceComposer({
     },
     [allowNegativeSales, availableOnHand, batchSettings, cart, isRtl, warehouseId],
   );
+
+  // صنف قادم من تفاصيل المخزون/المنتجات: أضفه بعد جاهزية المستودع ورصيده.
+  useEffect(() => {
+    if (!initialProductId || isEditMode || initialProductAppliedRef.current) return;
+    if (loading || productsLoading) return;
+    if (warehouseId && productsWarehouseId !== warehouseId) return;
+
+    initialProductAppliedRef.current = true;
+    const product = products.find((candidate) => candidate.id === initialProductId);
+    if (!product) {
+      toast.error(
+        isRtl
+          ? "الصنف غير متاح للبيع أو تعذّر تحميله"
+          : "This item is not available for sale or could not be loaded",
+      );
+      return;
+    }
+    addProduct(product);
+  }, [
+    addProduct,
+    initialProductId,
+    isEditMode,
+    isRtl,
+    loading,
+    products,
+    productsLoading,
+    productsWarehouseId,
+    warehouseId,
+  ]);
 
   /**
    * تبديل وحدة السطر: الكمية تعود إلى 1 من الوحدة الجديدة ويتغيّر السعر إلى سعرها.
@@ -1494,6 +1565,15 @@ export function SalesInvoiceComposer({
     try {
       // العملة الأجنبية: الأسعار والخصم مُدخلان بعملة الفاتورة، والخادم يحوّل الاثنين
       // إلى الأساسي بسعر الصرف. المدفوع والمبالغ النقدية الأخرى تبقى بالأساسية.
+      if (!isEditMode && isForeignDoc && !docFx.rateReady) {
+        toast.error(
+          isRtl
+            ? `لا يوجد سعر صرف فعّال لعملة الفاتورة ${docCurrency} بتاريخ ${invoiceDate}؛ حدّث سعر اليوم من إعدادات العملات أو غيّر عملة الفاتورة.`
+            : `No effective rate for invoice currency ${docCurrency} on ${invoiceDate}; update today's rate or change invoice currency.`,
+        );
+        setSubmitting(false);
+        return;
+      }
       if (cashPaid > 0 && !payRateReady) {
         toast.error(
           isRtl
@@ -2091,65 +2171,47 @@ export function SalesInvoiceComposer({
             ref={rootRef}
             data-form-nav-scope
             dir={isRtl ? "rtl" : "ltr"}
-            className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
+            className="flex flex-col flex-1 min-h-0 overflow-visible gap-3 p-1 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
           >
             {/* ───────────────────────────── عمود المستند */}
-            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
+            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0 lg:pb-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible lg:overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
-                {/* ترويسة المستند */}
-                {/* على الجوال تختفي هذه الترويسة، ويحل محلها صف البحث + المستودع (مطابق للمشتريات). */}
-                <div className="hidden shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2 lg:flex">
-                  <div className="flex items-center gap-2">
-                    <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
-                      <FileText className="size-3.5" />
-                    </span>
-                    <h2 className="text-xs font-bold text-foreground">
-                      {isRtl ? "بنود المستند" : "Document lines"}
-                    </h2>
-                    <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                      {toSystemDigits(cart.length)}
-                    </span>
+                {/* ترويسة المستند: بحث الصنف — مطابقة لواجهة المشتريات */}
+                <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:p-3">
+                  <div ref={finderRef} className="min-w-0 flex-1">
+                    <InvoiceProductFinder
+                      products={effectiveProducts}
+                      isRtl={isRtl}
+                      allowNegativeSales={allowNegativeSales}
+                      disabled={loading || (isEditMode && !editHydrated)}
+                      loading={productsLoading}
+                      onPick={addProduct}
+                      onTabForward={() =>
+                        // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
+                        rootRef.current
+                          ?.querySelector<HTMLInputElement>("[data-line-grid] input")
+                          ?.focus()
+                      }
+                    />
                   </div>
-
-                  <div className="flex items-center gap-2">
-                    {lastInvoice?.number && (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setLuxuryPreviewOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary transition hover:bg-primary/20"
-                        title={isRtl ? "معاينة آخر فاتورة صدرت" : "Preview last invoice"}
-                      >
-                        <Receipt className="size-3" />
-                        <span>
-                          {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
-                        </span>
-                      </button>
-                    )}
-                  </div>
+                  {lastInvoice?.number && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setLuxuryPreviewOpen(true)}
+                      className="hidden shrink-0 items-center gap-1 rounded-xl border border-primary/20 bg-primary/10 px-2.5 py-2 text-[10px] font-bold text-primary transition hover:bg-primary/20 lg:inline-flex"
+                      title={isRtl ? "معاينة آخر فاتورة صدرت" : "Preview last invoice"}
+                    >
+                      <Receipt className="size-3" />
+                      <span>
+                        {isRtl ? "آخر فاتورة:" : "Last:"} {toSystemDigits(lastInvoice.number)}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
-                {/* البحث + البنود — الجسم الوحيد الذي يتمرّر */}
+                {/* البنود — الجسم الوحيد الذي يتمرّر */}
                 <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 sm:p-3">
-                  <div className="-mx-2.5 -mt-2.5 flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:-mx-3 sm:-mt-3 sm:p-3 lg:mx-0 lg:mt-0 lg:border-0 lg:bg-none lg:p-0">
-                    <div ref={finderRef} className="min-w-0 flex-1">
-                      <InvoiceProductFinder
-                        products={effectiveProducts}
-                        isRtl={isRtl}
-                        allowNegativeSales={allowNegativeSales}
-                        disabled={loading || (isEditMode && !editHydrated)}
-                        loading={productsLoading}
-                        onPick={addProduct}
-                        onTabForward={() =>
-                          // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
-                          rootRef.current
-                            ?.querySelector<HTMLInputElement>("[data-line-grid] input")
-                            ?.focus()
-                        }
-                      />
-                    </div>
-                  </div>
-
                   <div
                     className="min-h-0 flex-1 overflow-visible custom-scrollbar lg:overflow-y-auto lg:overscroll-contain"
                     data-line-grid
@@ -2167,7 +2229,9 @@ export function SalesInvoiceComposer({
                         focusLineKey={focusLineKey}
                         focusLineRequest={focusLineRequest}
                         isRtl={isRtl}
+                        currencyCode={docCurrency}
                         onUpdate={updateLine}
+                        availableQuantityForLine={availableQuantityForLine}
                         unitOptionsFor={unitOptionsFor}
                         onUnitChange={changeLineUom}
                         onRemove={removeLine}
@@ -2268,16 +2332,14 @@ export function SalesInvoiceComposer({
                       (isRtl ? "المستودع الرئيسي" : "Main warehouse")) as string
                   }
                   warehouseSlot={
-                    warehouses.length > 0 ? (
-                      <WarehousePicker
-                        options={warehouses}
-                        value={warehouseId}
-                        onChange={setWarehouseId}
-                        lang={isRtl ? "ar" : "en"}
-                        disabled={loading || (isEditMode && !editHydrated)}
-                        variant="pill"
-                      />
-                    ) : undefined
+                    <WarehousePicker
+                      options={warehouses}
+                      value={warehouseId}
+                      onChange={setWarehouseId}
+                      lang={isRtl ? "ar" : "en"}
+                      disabled={loading || (isEditMode && !editHydrated)}
+                      variant="pill"
+                    />
                   }
                   documentCurrency={docCurrency}
                   paymentCurrency={effectiveCurrency}
@@ -2289,14 +2351,45 @@ export function SalesInvoiceComposer({
                       : null
                   }
                   currencySlot={
-                    <CurrencySelect
-                      value={currencyCode}
-                      onChange={setCurrencyCode}
-                      baseCurrency={baseCurrency}
-                      rateDate={invoiceDate}
-                      disabled={submitting}
-                      label={isRtl ? "عملة الدفع" : "Payment currency"}
-                    />
+                    invoiceCurrencyEnabled && !isEditMode ? (
+                      <div className="space-y-2">
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-muted-foreground">
+                            {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                          </span>
+                          <CurrencySelect
+                            value={newDocCurrency || baseCode}
+                            onChange={setNewDocCurrency}
+                            baseCurrency={baseCurrency}
+                            rateDate={invoiceDate}
+                            disabled={submitting}
+                            label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-muted-foreground">
+                            {isRtl ? "عملة الدفع" : "Payment currency"}
+                          </span>
+                          <CurrencySelect
+                            value={currencyCode}
+                            onChange={setCurrencyCode}
+                            baseCurrency={baseCurrency}
+                            rateDate={invoiceDate}
+                            disabled={submitting}
+                            label={isRtl ? "عملة الدفع" : "Payment currency"}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <CurrencySelect
+                        value={currencyCode}
+                        onChange={setCurrencyCode}
+                        baseCurrency={baseCurrency}
+                        rateDate={invoiceDate}
+                        disabled={submitting}
+                        label={isRtl ? "عملة الدفع" : "Payment currency"}
+                      />
+                    )
                   }
                   profitSummary={profitSummary}
                   baseEquivalentHint={

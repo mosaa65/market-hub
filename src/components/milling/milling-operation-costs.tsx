@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fuel, Wand2, ChevronDown, HardHat } from "lucide-react";
@@ -23,6 +24,7 @@ import {
   CHARGE_INPUT_CLASS as ROW_INPUT_CLASS,
 } from "@/components/milling/milling-charge-row";
 import { CustodyGrainAvatar } from "@/components/milling/custody-grain-visual";
+import { calculateDirectLaborCost } from "@/lib/milling/labor-cost";
 
 export interface MillingOperationCostInput {
   dieselProductId: string;
@@ -58,6 +60,8 @@ export function MillingOperationCosts({
   showLabor = true,
   followBags = true,
   unitWord = "كيس",
+  laborUnits,
+  laborUnitWord,
   title,
   subtitle,
   variant = "card",
@@ -73,7 +77,7 @@ export function MillingOperationCosts({
   milledBags?: number;
   /**
    * أساس الديزل بالأكياس المرجعية (مثلاً 50 كجم): كيس 25 كجم = 0.5 وكيس 10 كجم = 0.2.
-   * إن لم يُمرَّر يُستخدم عدد الأكياس الفعلي (milledBags). الأجور تبقى على milledBags.
+   * إن لم يُمرَّر يُستخدم عدد الأكياس الفعلي (milledBags).
    */
   fuelUnits?: number;
   /** كلمة وحدة أساس الديزل في المعادلة (مثلاً «كيس 50 كجم»). */
@@ -91,6 +95,10 @@ export function MillingOperationCosts({
   followBags?: boolean;
   /** كلمة الوحدة في المعادلة («كيس» للطحن، «وحدة» للإنتاج). */
   unitWord?: string;
+  /** عدد الأكياس المرجعية (50 كجم) لاحتساب أجور العمالة. */
+  laborUnits?: number;
+  /** وصف وحدة أجر العمالة، افتراضياً كيس 50 كجم. */
+  laborUnitWord?: string;
   title?: string;
   subtitle?: string;
   /**
@@ -144,12 +152,13 @@ export function MillingOperationCosts({
       : settings.data?.autoCalculate
         ? (settings.data?.fuelRatePerBag ?? 0)
         : 0;
-  /** أجر العامل لكل كيس مطحون (الافتراضي 100). */
+  /** أجر العامل لكل كيس مرجعي 50 كجم (الافتراضي 100). */
   const laborPerBag =
     (mode === "production" ? settings.data?.productionLaborDefault : settings.data?.laborDefault) ??
     100;
-  const autoLabor =
-    milledBags > 0 && laborPerBag > 0 ? Math.round(milledBags * laborPerBag * 100) / 100 : 0;
+  const laborBasisUnits = Math.max(0, laborUnits ?? fuelUnits ?? milledBags);
+  const laborBasisWord = laborUnitWord ?? fuelUnitWord ?? unitWord;
+  const autoLabor = calculateDirectLaborCost(laborBasisUnits, laborPerBag);
   const defaultFuel = pickDefaultFuel(fuel.items, settings.data?.defaultDieselProductId);
   const selectedFuel = fuel.items.find((item) => item.id === value.dieselProductId);
   const fuelBasis = Math.max(0, fuelUnits ?? milledBags);
@@ -204,7 +213,10 @@ export function MillingOperationCosts({
   const unit = selectedFuel?.baseUnit || "لتر";
   const showPicker = pickerOpen || (!value.dieselProductId && fuel.items.length > 0);
 
-  const summary = useMemo(() => `${fmt(total)} ${currency}`.trim(), [total, currency]);
+  const summary = useMemo(
+    () => `${withCurrencySymbol(fmt(total), currency)}`.trim(),
+    [total, currency],
+  );
 
   const totalsRef = useRef(onTotalsChange);
   totalsRef.current = onTotalsChange;
@@ -393,7 +405,8 @@ export function MillingOperationCosts({
     const laborIsAuto = autoLabor > 0 && labor === autoLabor;
     const fuelPrice = selectedFuel?.price ?? 0;
     const basisTotal = breakdownRows.reduce((sum, row) => sum + row.units, 0);
-    const laborRate = milledBags > 0 ? Math.round((labor / milledBags) * 100) / 100 : laborPerBag;
+    const laborRate =
+      laborBasisUnits > 0 ? Math.round((labor / laborBasisUnits) * 100) / 100 : laborPerBag;
     const laborIndex = startIndex + 1;
     return (
       <>
@@ -593,21 +606,26 @@ export function MillingOperationCosts({
               </>
             }
             meta={<span className="truncate">تُرحّل إلى تكلفة الطحن</span>}
-            unit={<ChargeUnitChip label={unitWord} hint="الأجر لكل كيس مطحون" />}
+            unit={<ChargeUnitChip label={laborBasisWord} hint={`الأجر لكل ${laborBasisWord}`} />}
             quantity={
-              <ChargeValue unit={unitWord} title="الأكياس المطحونة" muted={!(milledBags > 0)}>
-                {fmt(milledBags, 3)}
+              <ChargeValue
+                unit={laborBasisWord}
+                title="أكياس 50 كجم مكافئة"
+                muted={!(laborBasisUnits > 0)}
+              >
+                {fmt(laborBasisUnits, 3)}
               </ChargeValue>
             }
             price={
               <AmountInput
-                value={milledBags > 0 || labor > 0 ? laborRate : null}
+                value={laborBasisUnits > 0 || labor > 0 ? laborRate : null}
+
                 onValueChange={(next) => {
                   if (next === laborRate) return;
                   laborTouched.current = true;
                   emit({
                     directLaborCost:
-                      next == null ? "" : String(Math.round(next * milledBags * 100) / 100),
+                      next == null ? "" : String(calculateDirectLaborCost(laborBasisUnits, next)),
                   });
                 }}
                 min={0}
@@ -616,8 +634,8 @@ export function MillingOperationCosts({
                 placeholder={fmt(laborPerBag)}
                 id="milling-direct-labor"
                 data-form-nav
-                disabled={!(milledBags > 0)}
-                aria-label={`أجر العامل لكل ${unitWord}`}
+                disabled={!(laborBasisUnits > 0)}
+                aria-label={`أجر العامل لكل ${laborBasisWord}`}
                 className={ROW_INPUT_CLASS}
               />
             }
@@ -633,7 +651,8 @@ export function MillingOperationCosts({
                     emit({ directLaborCost: String(autoLabor) });
                   }}
                   className="grid size-7 cursor-pointer place-items-center rounded-full text-sky-600 transition hover:bg-sky-500/10 dark:text-sky-400"
-                  title={`إعادة الاحتساب التلقائي (${fmt(milledBags, 3)} × ${fmt(laborPerBag)} = ${fmt(autoLabor)})`}
+                  title={`إعادة الاحتساب التلقائي (${fmt(laborBasisUnits, 3)} ${laborBasisWord} × ${fmt(laborPerBag)} = ${fmt(autoLabor)})`}
+
                   aria-label="إعادة احتساب أجور العمالة"
                 >
                   <Wand2 className="size-3.5" />
@@ -732,7 +751,7 @@ export function MillingOperationCosts({
                 className="mt-1 block cursor-pointer text-[10px] tabular-nums text-muted-foreground hover:text-primary"
                 title="إعادة الاحتساب التلقائي"
               >
-                {fmt(milledBags, 3)} {unitWord} × {fmt(laborPerBag)} = {fmt(autoLabor)}
+                {fmt(laborBasisUnits, 3)} {laborBasisWord} × {fmt(laborPerBag)} = {fmt(autoLabor)}
               </button>
             )}
           </div>
@@ -901,9 +920,7 @@ function DieselBreakdownPanel({
                     <span aria-hidden>×</span>
                     <span>{fmt(unitPrice)}</span>
                     <span aria-hidden>=</span>
-                    <strong>
-                      {fmt(total)} {currency}
-                    </strong>
+                    <strong>{withCurrencySymbol(fmt(total), currency)}</strong>
                   </>
                 )}
               </div>
@@ -931,7 +948,7 @@ function DieselBreakdownPanel({
                       </span>
                       <span className="shrink-0 text-end font-mono [unicode-bidi:isolate]">
                         <span className="block font-bold tabular-nums text-foreground">
-                          {fmt(row.cost)} {currency}
+                          {withCurrencySymbol(fmt(row.cost), currency)}
                         </span>
                         <span className="block text-[10.5px] font-semibold tabular-nums text-amber-700 dark:text-amber-300">
                           {fmt(row.liters, 3)} {unit}
@@ -958,7 +975,7 @@ function DieselBreakdownPanel({
                 الإجمالي · {fmt(quantity, 3)} {unit}
               </span>
               <span className="font-mono text-amber-700 [unicode-bidi:isolate] dark:text-amber-300">
-                {fmt(total)} {currency}
+                {withCurrencySymbol(fmt(total), currency)}
               </span>
             </div>
           </section>

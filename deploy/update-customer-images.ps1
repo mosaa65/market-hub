@@ -9,6 +9,42 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+function Confirm-CustomerMigration([string]$Message) {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+        throw "Interactive migration confirmation requires a terminal."
+    }
+
+    $selected = 1
+    [Console]::WriteLine($Message)
+    [Console]::WriteLine("Use the arrow keys to choose Yes or No, then press Enter. Esc cancels.")
+    while ($true) {
+        [Console]::Write("`r  ")
+        if ($selected -eq 0) {
+            Write-Host "[ Yes ]" -ForegroundColor Green -NoNewline
+            [Console]::Write("    No       ")
+        }
+        else {
+            [Console]::Write("  Yes       ")
+            Write-Host "[ No ]" -ForegroundColor Yellow -NoNewline
+            [Console]::Write("   ")
+        }
+
+        $key = [Console]::ReadKey($true).Key
+        switch ($key) {
+            { $_ -in @([ConsoleKey]::LeftArrow, [ConsoleKey]::UpArrow) } { $selected = 0 }
+            { $_ -in @([ConsoleKey]::RightArrow, [ConsoleKey]::DownArrow) } { $selected = 1 }
+            ([ConsoleKey]::Enter) {
+                [Console]::WriteLine()
+                return $selected -eq 0
+            }
+            ([ConsoleKey]::Escape) {
+                [Console]::WriteLine()
+                return $false
+            }
+        }
+    }
+}
+
 $ReleaseDirectory = Split-Path -Parent $PSScriptRoot
 $ManifestPath = Join-Path $ReleaseDirectory "release.json"
 $HashPath = Join-Path $ReleaseDirectory "images/SHA256.txt"
@@ -152,17 +188,14 @@ if ($hasPendingMigrations) {
         -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $BackupRunner) `
         -Description "Creating the required pre-migration database and Storage backup" -LogPath $OperationLog | Out-Null
 
-    $confirmation = (Read-Host "Type yes to apply the reviewed pending migrations after the backup").Trim()
-    if ($confirmation -notin @("yes", "y", "YES", "Y")) {
+    if (-not (Confirm-CustomerMigration "Apply the reviewed pending migrations after the backup?")) {
         throw "Cancelled. The images were loaded, but database and running application were not changed."
     }
     Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
-        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes", "-ApplySystemSeeds") `
+        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes") `
         -Description "Applying the reviewed customer database migrations" -LogPath $OperationLog | Out-Null
 } else {
-    Invoke-VortexCustomerProcess -FilePath $powershellCommand.Source `
-        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MigrationRunner, "-Yes", "-ApplySystemSeeds") `
-        -Description "Refreshing essential customer system seeds" -LogPath $OperationLog | Out-Null
+    Write-VortexCustomerProgress -Stage "DATABASE" -Message "No database migrations are pending." -LogPath $OperationLog
 }
 
 Write-VortexCustomerProgress -Stage "APPLICATION" -Message "Starting the selected app and backend images." -LogPath $OperationLog

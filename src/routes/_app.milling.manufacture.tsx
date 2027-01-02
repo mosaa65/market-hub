@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -75,6 +76,7 @@ import {
   type CostPool,
 } from "@/lib/production/cost-allocation";
 import { MillingOperationCosts } from "@/components/milling/milling-operation-costs";
+import { calculateDirectLaborCost, referenceLaborUnits } from "@/lib/milling/labor-cost";
 import {
   ProductionIconButton,
   ProductionSection,
@@ -423,44 +425,6 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
     },
     [fuelIds],
   );
-
-  /* أجور العمالة المباشرة = عدد وحدات المواد الأولية × أجر الوحدة (الافتراضي 100).
-   * يُنشأ السطر مرة واحدة، ثم يتبع مبلغه العدد حتى يعدّله المستخدم يدوياً. */
-  const laborPerBag = costsSettings.data?.productionLaborDefault ?? 0;
-  const autoLaborAmount =
-    laborPerBag > 0 && rawUnitsCount > 0 ? Math.round(rawUnitsCount * laborPerBag * 100) / 100 : 0;
-  useEffect(() => {
-    if (isEditMode || !canDirectPostCosts) return;
-    if (!costsSettings.isSuccess || costsSettings.data.enabled === false) return;
-    const laborCategory = eligibleCostCategories.find((c) => c.account_code === "5251");
-    if (!laborCategory || !(laborPerBag > 0)) return;
-    setDirectCosts((current) => {
-      const idx = current.findIndex((line) => line.autoLabor);
-      const amount = autoLaborAmount > 0 ? String(autoLaborAmount) : "";
-      if (idx >= 0) {
-        if (current[idx].amount === amount) return current;
-        return current.map((line, i) => (i === idx ? { ...line, amount } : line));
-      }
-      if (laborSeeded.current || current.length > 0) return current;
-      laborSeeded.current = true;
-      return [
-        {
-          ...blankDirectCost(laborCategory.id),
-          amount,
-          note: "أجور عمالة مباشرة",
-          autoLabor: true,
-        },
-      ];
-    });
-  }, [
-    isEditMode,
-    canDirectPostCosts,
-    costsSettings.isSuccess,
-    costsSettings.data,
-    eligibleCostCategories,
-    laborPerBag,
-    autoLaborAmount,
-  ]);
 
   const products = data?.products ?? [];
   /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
@@ -1010,11 +974,49 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         units: Math.round((mass / fuelReferenceKg) * 1000) / 1000,
         word: `كيس ${fmtNum(fuelReferenceKg)} كجم`,
         byMass: true,
+        massKg: mass,
       };
     }
-    return { units: rawUnitsCount, word: "وحدة", byMass: false };
+    return { units: rawUnitsCount, word: "وحدة", byMass: false, massKg: null };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, productsById, fuelIds, lineMassKg, fuelReferenceKg, rawUnitsCount]);
+
+  const laborPerBag = costsSettings.data?.productionLaborDefault ?? 0;
+  const laborUnits = referenceLaborUnits(dieselBasis.massKg, rawUnitsCount);
+  const laborUnitWord = dieselBasis.massKg != null ? "كيس 50 كجم" : "وحدة";
+  const autoLaborAmount = calculateDirectLaborCost(laborUnits, laborPerBag);
+  useEffect(() => {
+    if (isEditMode || !canDirectPostCosts) return;
+    if (!costsSettings.isSuccess || costsSettings.data.enabled === false) return;
+    const laborCategory = eligibleCostCategories.find((c) => c.account_code === "5251");
+    if (!laborCategory || !(laborPerBag > 0)) return;
+    setDirectCosts((current) => {
+      const idx = current.findIndex((line) => line.autoLabor);
+      const amount = autoLaborAmount > 0 ? String(autoLaborAmount) : "";
+      if (idx >= 0) {
+        if (current[idx].amount === amount) return current;
+        return current.map((line, i) => (i === idx ? { ...line, amount } : line));
+      }
+      if (laborSeeded.current || current.length > 0) return current;
+      laborSeeded.current = true;
+      return [
+        {
+          ...blankDirectCost(laborCategory.id),
+          amount,
+          note: "أجور عمالة مباشرة",
+          autoLabor: true,
+        },
+      ];
+    });
+  }, [
+    isEditMode,
+    canDirectPostCosts,
+    costsSettings.isSuccess,
+    costsSettings.data,
+    eligibleCostCategories,
+    laborPerBag,
+    autoLaborAmount,
+  ]);
 
   /** حصص المواد الخام من أساس الديزل — تُعرض في «عرض المزيد» داخل بطاقة الديزل. */
   const dieselBreakdown = useMemo(() => {
@@ -1716,7 +1718,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
         autoLabor: Boolean(line.autoLabor),
         autoHint:
           isLabor && laborPerBag > 0
-            ? `${fmtNum(rawUnitsCount)} وحدة × ${fmtNum(laborPerBag)}`
+            ? `${fmtNum(laborUnits)} ${laborUnitWord} × ${fmtNum(laborPerBag)}`
             : null,
         canRecalc: isLabor && laborPerBag > 0 && !line.autoLabor,
       };
@@ -1870,7 +1872,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       ? [
           {
             label: `المواد الخام (${toSystemDigits(rawMaterialCount)})`,
-            value: `${fmtNum(estimatedRawCost)} ${currencySymbol}`,
+            value: `${withCurrencySymbol(fmtNum(estimatedRawCost), currencySymbol)}`,
           } as PosTotalsRow,
         ]
       : []),
@@ -1880,7 +1882,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             label: `مواد التعبئة (${toSystemDigits(packagingCount)})`,
             value: (
               <span className="text-violet-600 dark:text-violet-400">
-                {fmtNum(estimatedPackagingCost)} {currencySymbol}
+                {withCurrencySymbol(fmtNum(estimatedPackagingCost), currencySymbol)}
               </span>
             ),
           } as PosTotalsRow,
@@ -1890,7 +1892,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
       ? [
           {
             label: `الديزل (${fmtNum(Number(dieselLine?.quantity) || 0)})`,
-            value: `${fmtNum(estimatedDieselCost)} ${currencySymbol}`,
+            value: `${withCurrencySymbol(fmtNum(estimatedDieselCost), currencySymbol)}`,
           } as PosTotalsRow,
         ]
       : []),
@@ -1903,7 +1905,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             )})`,
             value: (
               <span className="text-sky-600 dark:text-sky-400">
-                {fmtNum(estimatedConversionCost)} {currencySymbol}
+                {withCurrencySymbol(fmtNum(estimatedConversionCost), currencySymbol)}
               </span>
             ),
           } as PosTotalsRow,
@@ -2143,7 +2145,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       ? `${toSystemDigits(rawMaterialCount)} مادة · ${
                           Number.isFinite(estimatedMaterialMass)
                             ? `${fmtNum(estimatedMaterialMass)} كجم`
-                            : `${fmtNum(estimatedRawCost)} ${currencySymbol}`
+                            : `${withCurrencySymbol(fmtNum(estimatedRawCost), currencySymbol)}`
                         }`
                       : undefined
                   }
@@ -2291,7 +2293,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   subtitle="أجور عمالة، وقود مقاس، تعبئة غير مخزنية — ما يخص هذه التشغيلة فقط"
                   chip={
                     costGridLines.length > 0
-                      ? `${toSystemDigits(costGridLines.length)} بند · ${fmtNum(estimatedConversionCost)} ${currencySymbol}`
+                      ? `${toSystemDigits(costGridLines.length)} بند · ${withCurrencySymbol(fmtNum(estimatedConversionCost), currencySymbol)}`
                       : undefined
                   }
                   actions={
@@ -2373,7 +2375,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       }
                       onRecalc={(line) =>
                         updateDirectCost(line.index, {
-                          amount: String(Math.round(rawUnitsCount * laborPerBag * 100) / 100),
+                          amount: String(autoLaborAmount),
                           autoLabor: true,
                         })
                       }
@@ -2397,7 +2399,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       accentClassName="from-sky-400/25 to-sky-500/5 text-sky-600 ring-sky-500/20"
                       icon={Coins}
                       title="لا توجد تكاليف مباشرة (اختياري)"
-                      hint="أجور العمالة تُضاف تلقائياً من الإعدادات حسب عدد وحدات المواد الخام. الإيجار والكهرباء والصيانة المشتركة تُسجّل كمصروفات عامة."
+                      hint="أجور العمالة تُحسب تلقائياً حسب وزن المواد الخام على أساس كيس 50 كجم، أو حسب عدد الوحدات عند تعذر معرفة الوزن. الإيجار والكهرباء والصيانة المشتركة تُسجّل كمصروفات عامة."
                     />
                   )}
                 </ProductionSection>
@@ -2410,12 +2412,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   subtitle="شوالات وجواني وأكياس تُصرف من المخزون"
                   collapsedHint={
                     packagingCount > 0
-                      ? `${toSystemDigits(packagingCount)} مادة · ${fmtNum(estimatedPackagingCost)} ${currencySymbol}`
+                      ? `${toSystemDigits(packagingCount)} مادة · ${withCurrencySymbol(fmtNum(estimatedPackagingCost), currencySymbol)}`
                       : "اضغط لإضافة شوالات أو أكياس للتشغيلة (اختياري)"
                   }
                   chip={
                     packagingCount > 0
-                      ? `${toSystemDigits(packagingCount)} · ${fmtNum(estimatedPackagingCost)} ${currencySymbol}`
+                      ? `${toSystemDigits(packagingCount)} · ${withCurrencySymbol(fmtNum(estimatedPackagingCost), currencySymbol)}`
                       : undefined
                   }
                   collapsible
@@ -2473,12 +2475,12 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                   subtitle="شوالات الحبوب المفرّغة تعود للمخزون وتُخصم قيمتها من تكلفة الحبوب"
                   collapsedHint={
                     recoveries.length > 0
-                      ? `${toSystemDigits(recoveries.length)} صنف · ${fmtNum(recoveryLinesTotal)} ${currencySymbol}`
+                      ? `${toSystemDigits(recoveries.length)} صنف · ${withCurrencySymbol(fmtNum(recoveryLinesTotal), currencySymbol)}`
                       : "اضغط لإرجاع شوالات الحبوب إلى المخزون (اختياري)"
                   }
                   chip={
                     recoveries.length > 0
-                      ? `− ${fmtNum(recoveryLinesTotal)} ${currencySymbol}`
+                      ? `− ${withCurrencySymbol(fmtNum(recoveryLinesTotal), currencySymbol)}`
                       : undefined
                   }
                   collapsible
@@ -2702,7 +2704,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                           سداد التكاليف المباشرة
                         </span>
                         <span className="font-mono text-[11px] font-bold tabular-nums text-sky-700 dark:text-sky-300">
-                          {fmtNum(directCostsTotal)} {currencySymbol}
+                          {withCurrencySymbol(fmtNum(directCostsTotal), currencySymbol)}
                         </span>
                       </div>
                       <DynamicPaymentSelector
@@ -2779,7 +2781,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
                       count={visibleMaterialCount}
                       rows={runTotalsRows}
                       totalLabel="إجمالي تكلفة التشغيلة"
-                      total={`${fmtNum(estimatedTotalRunCost)} ${currencySymbol}`}
+                      total={`${withCurrencySymbol(fmtNum(estimatedTotalRunCost), currencySymbol)}`}
                     />
                   </div>
                   {selfReferencingMaterial && (
@@ -2846,7 +2848,7 @@ export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } 
             <div className="min-w-0 flex-1">
               <span className="block text-[10px] text-muted-foreground">إجمالي تكلفة التشغيلة</span>
               <span className="block truncate font-mono text-base font-black tabular-nums text-foreground">
-                {fmtNum(estimatedTotalRunCost)} {currencySymbol}
+                {withCurrencySymbol(fmtNum(estimatedTotalRunCost), currencySymbol)}
               </span>
               <span className="block truncate text-[10px] text-muted-foreground">
                 {visibleMaterialCount} مادة · {outputs.filter((o) => o.productId).length} ناتج

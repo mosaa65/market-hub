@@ -23,20 +23,28 @@ export interface DayRange {
 
 export interface SaleRow {
   id: string;
+  subtotal?: number | string | null;
+  discount?: number | string | null;
+  tax?: number | string | null;
   total: number | string | null;
   paid?: number | string | null;
+  advance_applied?: number | string | null;
   payment_method?: string | null;
+  invoice_date?: string | null;
   created_at: string;
   customer_id?: string | null;
 }
 export interface SaleItemRow {
   product_id: string | null;
   quantity: number | string | null;
+  tax?: number | string | null;
   total: number | string | null;
   invoice_id?: string | null;
 }
 export interface ReturnRow {
   id: string;
+  subtotal?: number | string | null;
+  tax?: number | string | null;
   total: number | string | null;
   created_at: string;
   customer_id?: string | null;
@@ -44,7 +52,13 @@ export interface ReturnRow {
 export interface ReturnItemRow {
   product_id: string | null;
   quantity: number | string | null;
+  tax?: number | string | null;
   total: number | string | null;
+}
+export interface LedgerExpenseRow {
+  code: string;
+  name_ar?: string | null;
+  amount: number;
 }
 export interface CostMovementRow {
   product_id?: string | null;
@@ -78,6 +92,8 @@ export interface PeriodRows {
   saleCosts: CostMovementRow[];
   returnCosts: CostMovementRow[];
   expenses: ExpenseRow[];
+  /** مصروفات دفتر الأستاذ التشغيلية (غير 5111) شاملة الرواتب والإهلاك وفروق العملة. */
+  ledgerExpenses?: LedgerExpenseRow[];
   purchases: PurchaseRow[];
 }
 
@@ -269,6 +285,18 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 
+/** تاريخ المستند الفعلي للفاتورة (M3: invoice_date أولاً ثم created_at). */
+const saleDocumentDate = (s: SaleRow): string => s.invoice_date || s.created_at;
+
+/** إيراد الفاتورة الصافي بدون ضريبة القيمة المضافة (C4). */
+const saleNetOfTax = (s: SaleRow): number => Math.max(0, n(s.total) - n(s.tax));
+
+/** قيمة المرتجع الصافية بدون ضريبة القيمة المضافة (C4). */
+const returnNetOfTax = (r: ReturnRow): number => Math.max(0, n(r.total) - n(r.tax));
+
+/** التحصيل النقدي الفعلي بعد استبعاد الدفعة المقدمة المطبّقة (C4). */
+const saleCashCollected = (s: SaleRow): number => Math.max(0, n(s.paid) - n(s.advance_applied));
+
 function parseDay(day: string): Date {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(y, (m || 1) - 1, d || 1);
@@ -396,10 +424,12 @@ function refName(ref: NamedRef | null | undefined, isAr: boolean, fallback: stri
 
 interface PeriodTotals {
   grossSales: number;
+  grossBilled: number;
   returns: number;
   netSales: number;
   cogs: number;
   grossProfit: number;
+  entryExpenses: number;
   expenses: number;
   netProfit: number;
   orders: number;
@@ -437,23 +467,30 @@ function expenseParts(
 }
 
 function totalsOf(rows: PeriodRows, allocated: Map<string, number>): PeriodTotals {
-  const grossSales = rows.sales.reduce((a, s) => a + n(s.total), 0);
-  const returns = rows.returns.reduce((a, r) => a + n(r.total), 0);
+  const grossSales = rows.sales.reduce((a, s) => a + saleNetOfTax(s), 0);
+  const grossBilled = rows.sales.reduce((a, s) => a + n(s.total), 0);
+  const returns = rows.returns.reduce((a, r) => a + returnNetOfTax(r), 0);
   const saleCost = rows.saleCosts.reduce((a, m) => a + Math.abs(n(m.total_cost)), 0);
   const returnCost = rows.returnCosts.reduce((a, m) => a + Math.abs(n(m.total_cost)), 0);
   const cogs = Math.max(0, saleCost - returnCost);
   const netSales = grossSales - returns;
   const grossProfit = netSales - cogs;
-  const expenses = rows.expenses.reduce((a, e) => a + expenseParts(e, allocated).total, 0);
+  const entryExpenses = rows.expenses.reduce((a, e) => a + expenseParts(e, allocated).total, 0);
+  const expenses =
+    rows.ledgerExpenses !== undefined
+      ? rows.ledgerExpenses.reduce((a, l) => a + n(l.amount), 0)
+      : entryExpenses;
   const customerIds = new Set(
     rows.sales.map((s) => s.customer_id).filter((id): id is string => Boolean(id)),
   );
   return {
     grossSales,
+    grossBilled,
     returns,
     netSales,
     cogs,
     grossProfit,
+    entryExpenses,
     expenses,
     netProfit: grossProfit - expenses,
     orders: rows.sales.length,
@@ -461,7 +498,7 @@ function totalsOf(rows: PeriodRows, allocated: Map<string, number>): PeriodTotal
     itemsSold:
       rows.items.reduce((a, i) => a + n(i.quantity), 0) -
       rows.returnItems.reduce((a, i) => a + n(i.quantity), 0),
-    collected: rows.sales.reduce((a, s) => a + n(s.paid), 0),
+    collected: rows.sales.reduce((a, s) => a + saleCashCollected(s), 0),
     purchases: rows.purchases.reduce((a, p) => a + n(p.total), 0),
     customerIds,
   };
@@ -519,8 +556,8 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
     itemsSold: metric(cur.itemsSold, prev?.itemsSold),
     collected: metric(cur.collected, prev?.collected),
     collectionRate: metric(
-      pct(cur.collected, cur.grossSales),
-      prev ? pct(prev.collected, prev.grossSales) : null,
+      pct(cur.collected, cur.grossBilled),
+      prev ? pct(prev.collected, prev.grossBilled) : null,
     ),
     purchases: metric(cur.purchases, prev?.purchases),
     returnRate: metric(
@@ -567,16 +604,18 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
   };
   const curInvoiceCost = costByInvoice(current.saleCosts);
   for (const s of current.sales) {
-    place(s.created_at, start, (p) => {
-      p.revenue += n(s.total);
+    const netSale = saleNetOfTax(s);
+    place(saleDocumentDate(s), start, (p) => {
+      p.revenue += netSale;
       p.orders += 1;
-      p.profit += n(s.total) - (curInvoiceCost.get(s.id) ?? 0);
+      p.profit += netSale - (curInvoiceCost.get(s.id) ?? 0);
     });
   }
   for (const r of current.returns) {
+    const netRet = returnNetOfTax(r);
     place(r.created_at, start, (p) => {
-      p.revenue -= n(r.total);
-      p.profit -= n(r.total);
+      p.revenue -= netRet;
+      p.profit -= netRet;
     });
   }
   for (const m of current.returnCosts) {
@@ -599,15 +638,17 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
     const pStart = parseDay(compareRange.from);
     const prevInvoiceCost = costByInvoice(previous.saleCosts);
     for (const s of previous.sales) {
-      place(s.created_at, pStart, (p) => {
-        p.previousRevenue = (p.previousRevenue ?? 0) + n(s.total);
-        p.previousProfit = (p.previousProfit ?? 0) + n(s.total) - (prevInvoiceCost.get(s.id) ?? 0);
+      const netSale = saleNetOfTax(s);
+      place(saleDocumentDate(s), pStart, (p) => {
+        p.previousRevenue = (p.previousRevenue ?? 0) + netSale;
+        p.previousProfit = (p.previousProfit ?? 0) + netSale - (prevInvoiceCost.get(s.id) ?? 0);
       });
     }
     for (const r of previous.returns) {
+      const netRet = returnNetOfTax(r);
       place(r.created_at, pStart, (p) => {
-        p.previousRevenue = (p.previousRevenue ?? 0) - n(r.total);
-        p.previousProfit = (p.previousProfit ?? 0) - n(r.total);
+        p.previousRevenue = (p.previousRevenue ?? 0) - netRet;
+        p.previousProfit = (p.previousProfit ?? 0) - netRet;
       });
     }
     for (const m of previous.returnCosts) {
@@ -623,7 +664,7 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
   for (const s of current.sales) {
     const d = localDate(s.created_at);
     if (!d) continue;
-    cells[d.getDay()][d.getHours()] += n(s.total);
+    cells[d.getDay()][d.getHours()] += saleNetOfTax(s);
     orders[d.getDay()][d.getHours()] += 1;
   }
   let max = 0;
@@ -653,17 +694,26 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
     }
     return row;
   };
+  const invoiceDiscountFactor = new Map<string, number>();
+  for (const s of current.sales) {
+    const disc = n(s.discount);
+    const sub = n(s.subtotal);
+    if (disc > 0 && sub > 0) {
+      invoiceDiscountFactor.set(s.id, Math.max(0, 1 - disc / sub));
+    }
+  }
   for (const it of current.items) {
     const row = bump(it.product_id);
     if (!row) continue;
+    const factor = it.invoice_id ? (invoiceDiscountFactor.get(it.invoice_id) ?? 1) : 1;
     row.qty += n(it.quantity);
-    row.revenue += n(it.total);
+    row.revenue += Math.max(0, n(it.total) - n(it.tax)) * factor;
   }
   for (const it of current.returnItems) {
     const row = bump(it.product_id);
     if (!row) continue;
     row.qty -= n(it.quantity);
-    row.revenue -= n(it.total);
+    row.revenue -= Math.max(0, n(it.total) - n(it.tax));
   }
   for (const m of current.saleCosts) {
     const row = bump(m.product_id);
@@ -729,11 +779,11 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
     const key = s.payment_method || "credit";
     const label = options.paymentLabel?.(s.payment_method) ?? key;
     const row = payAgg.get(key) ?? { name: label, value: 0, count: 0 };
-    row.value += n(s.paid);
+    row.value += saleCashCollected(s);
     row.count += 1;
     payAgg.set(key, row);
   }
-  const unpaid = Math.max(0, cur.grossSales - cur.collected);
+  const unpaid = current.sales.reduce((a, s) => a + Math.max(0, n(s.total) - n(s.paid)), 0);
   if (unpaid > 0.005) {
     payAgg.set("__unpaid", {
       name: t("آجل غير محصّل", "Outstanding credit"),
@@ -759,6 +809,16 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
       expAgg.set(key, row);
     }
   }
+  if (current.ledgerExpenses !== undefined && cur.expenses > cur.entryExpenses + 0.01) {
+    expAgg.set("__gl_other", {
+      name: t(
+        "مصروفات أخرى من الأستاذ (رواتب/إهلاك/فروق)",
+        "Other ledger expenses (payroll/depreciation/FX)",
+      ),
+      value: cur.expenses - cur.entryExpenses,
+      count: current.ledgerExpenses.length,
+    });
+  }
 
   /* ---------------- العملاء ---------------- */
   const customerMap = new Map(snapshot.customers.map((c) => [c.id, c]));
@@ -766,15 +826,16 @@ export function computeAnalytics(options: ComputeOptions): AnalyticsResult {
   let walkInOrders = 0;
   let walkInRevenue = 0;
   for (const s of current.sales) {
+    const netSale = saleNetOfTax(s);
     const c = s.customer_id ? customerMap.get(s.customer_id) : null;
     if (!s.customer_id || c?.is_system) {
       walkInOrders += 1;
-      walkInRevenue += n(s.total);
+      walkInRevenue += netSale;
       continue;
     }
     const row = perCustomer.get(s.customer_id) ?? { orders: 0, spend: 0, lastAt: s.created_at };
     row.orders += 1;
-    row.spend += n(s.total);
+    row.spend += netSale;
     if (s.created_at > row.lastAt) row.lastAt = s.created_at;
     perCustomer.set(s.customer_id, row);
   }

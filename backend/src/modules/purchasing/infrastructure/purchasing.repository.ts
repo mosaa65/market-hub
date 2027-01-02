@@ -405,6 +405,10 @@ export class PurchasingRepository {
       landedCostTreatment?: "COMPANY_LOSS" | "SUPPLIER" | null;
       landedCostAmount?: number;
       landedCostCharged?: number;
+      /** عملة المرتجع وسعره المجمّد (يرثهما من فاتورة الشراء الأصلية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      baseCurrencyCode?: string | null;
       /** معرّف الشركة (المرحلة 10) — NULL = المنشأة الحالية الأحادية (مشترك). */
       companyId?: string | null;
     },
@@ -421,11 +425,14 @@ export class PurchasingRepository {
          (return_number, invoice_id, supplier_id, warehouse_id, refund_method,
           subtotal, tax, total, note, created_by, created_at,
           party_settled_amount, cash_refund_amount, cashbox_id, bank_account_id, payment_reference,
-          landed_cost_treatment, landed_cost_amount, landed_cost_charged, company_id)
+          landed_cost_treatment, landed_cost_amount, landed_cost_charged,
+          currency_code, exchange_rate, base_currency_code, company_id)
        VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5,
                $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid, coalesce($11::timestamptz, now()),
                $12::numeric, $13::numeric, $14::uuid, $15::uuid, $16,
-               $17, $18::numeric, $19::numeric, $20::uuid)
+               $17, $18::numeric, $19::numeric,
+               coalesce($20::char(3), 'YER'), coalesce($21::numeric, 1),
+               coalesce($22::char(3), $20::char(3), 'YER'), $23::uuid)
        RETURNING id::text AS id`,
       [
         args.returnNumber,
@@ -447,6 +454,9 @@ export class PurchasingRepository {
         args.landedCostTreatment ?? null,
         String(args.landedCostAmount ?? 0),
         String(args.landedCostCharged ?? 0),
+        args.currencyCode ?? null,
+        args.exchangeRate ?? 1,
+        args.baseCurrencyCode ?? null,
         args.companyId ?? null,
       ],
     );
@@ -465,12 +475,22 @@ export class PurchasingRepository {
       total: number;
       uomId?: string | null;
       landedCostAmount?: number;
+      /** عملة المرتجع وسعره المجمّد (يرثهما من فاتورة الشراء الأصلية). */
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
     },
   ): Promise<void> {
+    const rate = item.exchangeRate != null && item.exchangeRate > 0 ? item.exchangeRate : 1;
+    const round2Local = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const originalUnitCost =
+      rate === 1 ? item.unitPrice : Math.round((item.unitPrice / rate + Number.EPSILON) * 10000) / 10000;
+    const originalTotal = rate === 1 ? item.total : round2Local(item.total / rate);
     await tx.query(
       `INSERT INTO public.purchase_return_items
-         (return_id, invoice_item_id, product_id, quantity, unit_cost, tax, total, uom_id, landed_cost_amount)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::uuid, $9::numeric)`,
+         (return_id, invoice_item_id, product_id, quantity, unit_cost, tax, total, uom_id, landed_cost_amount,
+          currency_code, exchange_rate, original_unit_cost, original_total)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::uuid, $9::numeric,
+               coalesce($10::char(3), 'YER'), coalesce($11::numeric, 1), $12::numeric, $13::numeric)`,
       [
         item.returnId,
         item.invoiceItemId,
@@ -481,6 +501,10 @@ export class PurchasingRepository {
         String(item.total),
         item.uomId ?? null,
         String(item.landedCostAmount ?? 0),
+        item.currencyCode ?? null,
+        rate,
+        String(originalUnitCost),
+        String(originalTotal),
       ],
     );
   }

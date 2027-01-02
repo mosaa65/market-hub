@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import type { ReactNode } from "react";
 import { ArrowLeftRight, Package } from "lucide-react";
 
@@ -122,13 +123,17 @@ export function InvoiceSettlementCard({
           </strong>{" "}
           {isRtl ? "بند" : lineCount === 1 ? "line" : "lines"}
         </span>
-        <span className="size-1 rounded-full bg-muted-foreground/40" aria-hidden />
-        <span>
-          <strong className="font-mono font-bold text-foreground">
-            {toSystemDigits(String(qty))}
-          </strong>{" "}
-          {isRtl ? "كمية" : "qty"}
-        </span>
+        {totalQuantity !== undefined && (
+          <>
+            <span className="size-1 rounded-full bg-muted-foreground/40" aria-hidden />
+            <span>
+              <strong className="font-mono font-bold text-foreground">
+                {toSystemDigits(String(qty))}
+              </strong>{" "}
+              {isRtl ? "كمية" : "qty"}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="divide-y divide-primary/10 dark:divide-primary/20">
@@ -223,6 +228,6 @@ export function formatExchangeLabel(
   const fmt = (n: number) =>
     (Math.round(n * 10000) / 10000).toLocaleString("en-US", { maximumFractionDigits: 4 });
   return factor >= 1
-    ? `1 ${paymentCurrency} = ${fmt(factor)} ${documentCurrency}`
-    : `1 ${documentCurrency} = ${fmt(1 / factor)} ${paymentCurrency}`;
+    ? `1 ${paymentCurrency} = ${withCurrencySymbol(fmt(factor), documentCurrency)}`
+    : `1 ${documentCurrency} = ${withCurrencySymbol(fmt(1 / factor), paymentCurrency)}`;
 }

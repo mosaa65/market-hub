@@ -1,4 +1,5 @@
 import { useCurrencies } from "@/hooks/use-currencies";
+import { withCurrencySymbol } from "@/lib/format";
 
 /**
  * مبدّل عملة عرض التقارير — يُستخدم في صفحات ميزان المراجعة/الميزانية/قائمة الدخل.
@@ -43,7 +44,7 @@ export function DisplayCurrencyToggle({
       {!isSameCurrency && (
         <span className="text-[11px] text-muted-foreground">
           {rateReady
-            ? `1 ${displayCurrency} = ${rate.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${baseCurrency}`
+            ? `1 ${displayCurrency} = ${withCurrencySymbol(rate.toLocaleString("en-US", { maximumFractionDigits: 6 }), baseCurrency)}`
             : isAr
               ? "جارٍ جلب السعر…"
               : "Loading rate…"}

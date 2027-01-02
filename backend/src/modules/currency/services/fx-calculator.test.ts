@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   computeRealizedFx,
+  computeRevaluationDelta,
   computeUnrealizedFx,
   crossRate,
   normalizeRate,
@@ -52,4 +53,36 @@ test("normalizeRate clamps to 10 decimal places", () => {
 test("round2 rounds half up with floating-point tolerance", () => {
   assert.equal(round2(2468.375), 2468.38);
   assert.equal(round2(100.005), 100.01);
+});
+
+// ── A4: الإشارة من الرصيد الفعلي (الحالات الأربع في تقرير المراجعة 3.1) ──────────
+
+test("computeRevaluationDelta: customer debit balance, rate up ⇒ debit account (gain)", () => {
+  const r = computeRevaluationDelta({ foreignSigned: 100, baseSigned: 250000, newRate: 2600 });
+  assert.equal(r.delta, 10000);
+  assert.equal(r.oldRate, 2500);
+  assert.equal(r.baseAfter, 260000);
+});
+
+test("computeRevaluationDelta: supplier credit balance, rate up ⇒ credit account (loss)", () => {
+  const r = computeRevaluationDelta({ foreignSigned: -100, baseSigned: -250000, newRate: 2600 });
+  assert.equal(r.delta, -10000);
+  assert.equal(r.oldRate, 2500);
+});
+
+test("computeRevaluationDelta: overdrawn USD bank (ASSET with credit balance), rate up ⇒ loss", () => {
+  const r = computeRevaluationDelta({ foreignSigned: -100, baseSigned: -250000, newRate: 2600 });
+  assert.equal(r.delta, -10000);
+});
+
+test("computeRevaluationDelta: supplier advance (LIABILITY with debit balance), rate up ⇒ gain", () => {
+  const r = computeRevaluationDelta({ foreignSigned: 100, baseSigned: 250000, newRate: 2600 });
+  assert.equal(r.delta, 10000);
+});
+
+test("computeRevaluationDelta: zero foreign balance clears the stranded base residual (A2)", () => {
+  const r = computeRevaluationDelta({ foreignSigned: 0, baseSigned: 10000, newRate: 2650 });
+  assert.equal(r.baseAfter, 0);
+  assert.equal(r.delta, -10000);
+  assert.equal(r.oldRate, 2650);
 });

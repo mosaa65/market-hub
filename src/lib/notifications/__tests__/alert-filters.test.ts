@@ -11,10 +11,38 @@ import {
 } from "../alert-filters";
 
 const sampleAlerts: FilterableAlert[] = [
-  { id: "1", kind: "out", severity: "danger", title: "دقيق أبيض", sub: "نفد المخزون", date: "2026-12-20" },
-  { id: "2", kind: "expiry", severity: "warn", title: "دفعة B-12", sub: "قريبة الانتهاء", date: "2026-12-25" },
-  { id: "3", kind: "cash_variance", severity: "danger", title: "صندوق رئيسي", sub: "عجز نقدي", date: "2026-12-27" },
-  { id: "4", kind: "invoice_audit", severity: "warn", title: "تعديل فاتورة", sub: "INV-102", date: "2026-12-28" },
+  {
+    id: "1",
+    kind: "out",
+    severity: "danger",
+    title: "دقيق أبيض",
+    sub: "نفد المخزون",
+    date: "2026-12-20",
+  },
+  {
+    id: "2",
+    kind: "expiry",
+    severity: "warn",
+    title: "دفعة B-12",
+    sub: "قريبة الانتهاء",
+    date: "2026-12-25",
+  },
+  {
+    id: "3",
+    kind: "cash_variance",
+    severity: "danger",
+    title: "صندوق رئيسي",
+    sub: "عجز نقدي",
+    date: "2026-12-27",
+  },
+  {
+    id: "4",
+    kind: "invoice_audit",
+    severity: "warn",
+    title: "تعديل فاتورة",
+    sub: "INV-102",
+    date: "2026-12-28",
+  },
   { id: "5", kind: "backup_due", severity: "warn", title: "نسخ احتياطي", sub: "متأخر" },
 ];
 

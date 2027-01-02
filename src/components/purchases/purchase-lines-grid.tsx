@@ -15,6 +15,8 @@ import { QuantityInput } from "@/components/ui/quantity-input";
 import { LineUnitPicker } from "@/components/units/line-unit-picker";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Input } from "@/components/ui/input";
+import { useNumberFormatSettings } from "@/hooks/use-number-format";
+import { getDisplayDecimals } from "@/lib/number-format-settings";
 import type { PurchasableProduct } from "./purchase-product-finder";
 
 export interface UnitOption {
@@ -43,6 +45,7 @@ export interface PurchaseLinesGridProps {
   focusLineKey?: string | null;
   focusLineRequest?: number;
   isRtl: boolean;
+  currencyCode?: string;
   onUpdate: (index: number, patch: Partial<PurchaseCartLine>) => void;
   unitOptionsFor?: (line: PurchaseCartLine) => UnitOption[];
   onUnitChange?: (index: number, uomId: string | null) => void;
@@ -75,6 +78,7 @@ export function PurchaseLinesGrid({
   focusLineKey,
   focusLineRequest = 0,
   isRtl,
+  currencyCode,
   onUpdate,
   unitOptionsFor,
   onUnitChange,
@@ -90,6 +94,8 @@ export function PurchaseLinesGrid({
   renderTrailingRows,
 }: PurchaseLinesGridProps) {
   const columnCount = showLandedColumn ? 8 : 7;
+  const numberFormat = useNumberFormatSettings();
+  const displayDecimals = getDisplayDecimals(currencyCode, numberFormat);
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
   const gridRef = React.useRef<HTMLDivElement>(null);
   const handledFocusRequestRef = React.useRef(0);
@@ -332,6 +338,7 @@ export function PurchaseLinesGrid({
                         title={isRtl ? "وحدة الشراء" : "Purchase unit"}
                         ariaLabel={isRtl ? `وحدة البند ${index + 1}` : `Unit of line ${index + 1}`}
                         priceLabel={isRtl ? "سعر الشراء" : "Cost"}
+                        currency={currencyCode}
                         onTriggerKeyDown={(e) => handleLineCellNavigation(e)}
                         triggerProps={{ ...lineCellProps(index, "unit"), "data-form-nav": true }}
                       />
@@ -374,6 +381,8 @@ export function PurchaseLinesGrid({
                     <div className="min-w-24">
                       <AmountInput
                         ref={register(index, "price")}
+                        currency={currencyCode}
+                        displayDecimals={displayDecimals}
                         min={0}
                         showInWords={false}
                         value={line.unitPrice === "" ? null : Number(line.unitPrice)}

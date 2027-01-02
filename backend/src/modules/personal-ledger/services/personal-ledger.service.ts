@@ -2,10 +2,15 @@ import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  NotFoundError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import {
   CreatePersonalPartyInput,
+  PersonalOpeningBalanceInput,
   CreatePersonalVoucherInput,
   ListPersonalVouchersInput,
   ReversePersonalVoucherInput,
@@ -13,6 +18,125 @@ import {
 } from "../dto/personal-ledger.dto";
 
 type VoucherKind = "RECEIPT" | "PAYMENT" | "OPENING";
+
+/**
+ * أثر السند على صافي رصيد الجهة (ما للمالك عند الجهة):
+ *   • الصرف يزيده: المالك أعطى الجهة مالًا (قرضًا أو سدادًا أو ردًّا).
+ *   • القبض ينقصه: المالك استلم من الجهة مالًا (تحصيلًا أو قرضًا أو أمانة).
+ *   • الافتتاحي حسب اتجاهه.
+ * يطابق تصنيفات السندات القديمة كلها، فلا يتغير رصيد أي سجل قائم.
+ * موجب = للمالك عند الجهة، سالب = للجهة عند المالك.
+ */
+export const PERSONAL_NET_SIGN_SQL = `CASE
+    WHEN voucher_type = 'PAYMENT' THEN amount
+    WHEN voucher_type = 'RECEIPT' THEN -amount
+    WHEN relation_type = 'OPENING_RECEIVABLE' THEN amount
+    WHEN relation_type = 'OPENING_PAYABLE' THEN -amount
+    ELSE 0 END`;
+
+/** سياق ظهور طريقة الدفع حسب نوع السند، بنفس سياقات سندات القبض والصرف المعتمدة. */
+export const PERSONAL_VOUCHER_PAYMENT_CONTEXT = {
+  RECEIPT: "customer_collection",
+  PAYMENT: "purchases",
+} as const;
+
+export interface PersonalOpeningBalanceLine {
+  role: "PARTY" | "CAPITAL";
+  side: "DEBIT" | "CREDIT";
+  amount: number;
+  currencyCode: string;
+  accountCode: string;
+  description: string;
+}
+
+export interface BalancedPersonalOpeningEntry {
+  relationType: "OPENING_RECEIVABLE" | "OPENING_PAYABLE";
+  amount: number;
+  currencyCode: string;
+  date: string;
+  description: string;
+  lines: [PersonalOpeningBalanceLine, PersonalOpeningBalanceLine];
+  totalDebit: number;
+  totalCredit: number;
+  difference: number;
+}
+
+/**
+ * نفس منطق موازنة القيد الافتتاحي في شاشة إنشاء قيد الرصيد الافتتاحي
+ * (مقابل حساب رأس المال الموازن)، لكنه معزول داخل الدفتر الشخصي للمالك
+ * ولا يمس دفتر الأستاذ العام أو رأس مال المنشأة (3111).
+ */
+export function buildPersonalOpeningBalanceEntry(
+  input: PersonalOpeningBalanceInput,
+): BalancedPersonalOpeningEntry {
+  const amount = Math.round((Number(input.amount) || 0) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new BusinessRuleError("مبلغ الرصيد الافتتاحي يجب أن يكون أكبر من صفر");
+  }
+  const currencyCode = String(input.currencyCode || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currencyCode)) {
+    throw new BusinessRuleError("رمز عملة الرصيد الافتتاحي غير صالح");
+  }
+  const isReceivable = input.side === "RECEIVABLE";
+  const partyLine: PersonalOpeningBalanceLine = {
+    role: "PARTY",
+    side: isReceivable ? "DEBIT" : "CREDIT",
+    amount,
+    currencyCode,
+    accountCode: isReceivable ? "PERSONAL_AR" : "PERSONAL_AP",
+    description: isReceivable ? "رصيد افتتاحي: لك عند الشخص" : "رصيد افتتاحي: للشخص عندك",
+  };
+  const capitalLine: PersonalOpeningBalanceLine = {
+    role: "CAPITAL",
+    side: isReceivable ? "CREDIT" : "DEBIT",
+    amount,
+    currencyCode,
+    accountCode: "PERSONAL_3111",
+    description: "رأس المال الموازن للرصيد الافتتاحي (الدفتر الشخصي)",
+  };
+  const totalDebit =
+    Math.round(
+      ((partyLine.side === "DEBIT" ? amount : 0) + (capitalLine.side === "DEBIT" ? amount : 0)) *
+        100,
+    ) / 100;
+  const totalCredit =
+    Math.round(
+      ((partyLine.side === "CREDIT" ? amount : 0) + (capitalLine.side === "CREDIT" ? amount : 0)) *
+        100,
+    ) / 100;
+  return {
+    relationType: isReceivable ? "OPENING_RECEIVABLE" : "OPENING_PAYABLE",
+    amount,
+    currencyCode,
+    date: input.date,
+    description: isReceivable ? "رصيد افتتاحي: له عند الطرف" : "رصيد افتتاحي: عليه للطرف",
+    lines: [partyLine, capitalLine],
+    totalDebit,
+    totalCredit,
+    difference: Math.round((totalDebit - totalCredit) * 100) / 100,
+  };
+}
+
+/** القيمة القديمة لعمود payment_method (للتوافق مع القراءات السابقة فقط). */
+export function legacyPersonalMethod(
+  ledgerKind: string | null | undefined,
+): "CASH" | "BANK" | "WALLET" | "OTHER" {
+  if (ledgerKind === "CASH") return "CASH";
+  if (ledgerKind === "BANK" || ledgerKind === "CARD") return "BANK";
+  if (ledgerKind === "WALLET") return "WALLET";
+  return "OTHER";
+}
+
+interface CatalogMethodRow {
+  id: string;
+  name_ar: string;
+  ledger_kind: string | null;
+  is_credit_term: boolean;
+  is_active: boolean;
+  enabled: boolean;
+  requires_reference: boolean;
+  effective_contexts: string[] | null;
+}
 
 @Injectable()
 export class PersonalLedgerService {
@@ -47,6 +171,41 @@ export class PersonalLedgerService {
     return `${prefix}-${period}-${String(Number(rows[0]?.sequence_value ?? 1)).padStart(4, "0")}`;
   }
 
+  /**
+   * طريقة الدفع من الكتالوج الموحّد (نفس مصدر سندات القبض والصرف): نشطة
+   * ومفعّلة لسياق السند وليست آجلة ولا مجزأة. لا تُقرأ صناديق المنشأة أو
+   * حساباتها، ولا يُنشأ أي قيد أو حركة خزينة.
+   */
+  private async resolvePaymentMethod(
+    tx: PoolClient,
+    paymentMethodId: string,
+    voucherType: "RECEIPT" | "PAYMENT",
+  ): Promise<CatalogMethodRow> {
+    const { rows } = await tx.query<CatalogMethodRow>(
+      `SELECT id, name_ar, ledger_kind, is_credit_term, is_active, enabled,
+              requires_reference, effective_contexts
+         FROM public.payment_method_catalog_view()
+        WHERE id = $1`,
+      [paymentMethodId],
+    );
+    const method = rows[0];
+    if (!method || !method.is_active || !method.enabled || method.id === "split") {
+      throw new BusinessRuleError("طريقة الدفع غير متاحة؛ اختر طريقة دفع نشطة");
+    }
+    if (method.is_credit_term || method.ledger_kind === "CREDIT") {
+      throw new BusinessRuleError("الدفع الآجل ليس وسيلة دفع فعلية في السند الشخصي");
+    }
+    const context = PERSONAL_VOUCHER_PAYMENT_CONTEXT[voucherType];
+    if (!(method.effective_contexts ?? []).includes(context)) {
+      throw new BusinessRuleError(
+        voucherType === "RECEIPT"
+          ? "طريقة الدفع غير مفعّلة لسندات القبض"
+          : "طريقة الدفع غير مفعّلة لسندات الصرف",
+      );
+    }
+    return method;
+  }
+
   async listParties(session: ServerSession) {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertOwner(tx, session);
@@ -59,27 +218,23 @@ export class PersonalLedgerService {
       );
       const balances = await tx.query(
         `SELECT party_id, currency_code,
-                COALESCE(SUM(CASE
-                  WHEN relation_type IN ('LOAN_GIVEN', 'OPENING_RECEIVABLE') THEN amount
-                  WHEN relation_type = 'REPAYMENT_RECEIVED' THEN -amount
-                  ELSE 0 END), 0) AS receivable,
-                COALESCE(SUM(CASE
-                  WHEN relation_type IN ('LOAN_RECEIVED', 'FUNDS_HELD', 'OPENING_PAYABLE') THEN amount
-                  WHEN relation_type IN ('REPAYMENT_PAID', 'FUNDS_RETURNED') THEN -amount
-                  ELSE 0 END), 0) AS payable,
+                COALESCE(SUM(${PERSONAL_NET_SIGN_SQL}), 0) AS net,
                 MAX(voucher_date) AS last_movement_date
            FROM public.personal_ledger_vouchers
           WHERE owner_user_id = $1::uuid AND status = 'POSTED'
-          GROUP BY party_id, currency_code`,
+          GROUP BY party_id, currency_code
+          ORDER BY currency_code`,
         [session.userId],
       );
       const byParty = new Map<string, Array<Record<string, unknown>>>();
       for (const row of balances.rows) {
         const list = byParty.get(String(row.party_id)) ?? [];
+        const net = Number(row.net ?? 0);
         list.push({
           currencyCode: String(row.currency_code),
-          receivable: Number(row.receivable ?? 0),
-          payable: Number(row.payable ?? 0),
+          net,
+          receivable: net > 0 ? net : 0,
+          payable: net < 0 ? -net : 0,
           lastMovementDate: row.last_movement_date,
         });
         byParty.set(String(row.party_id), list);
@@ -118,32 +273,45 @@ export class PersonalLedgerService {
       const partyId = String(rows[0].id);
       let openingVoucherNumber: string | null = null;
       if (input.openingBalance && input.openingBalance.amount > 0) {
-        const side = input.openingBalance.side;
-        openingVoucherNumber = await this.nextNumber(
+        openingVoucherNumber = await this.insertOpeningVoucher(
           tx,
           session.userId,
-          "OPENING",
-          input.openingBalance.date,
-        );
-        await tx.query(
-          `INSERT INTO public.personal_ledger_vouchers
-             (owner_user_id, party_id, voucher_number, voucher_type, relation_type,
-              voucher_date, amount, currency_code, description, status)
-           VALUES ($1::uuid, $2::uuid, $3, 'OPENING', $4, $5::date, $6, $7, $8, 'POSTED')`,
-          [
-            session.userId,
-            partyId,
-            openingVoucherNumber,
-            side === "RECEIVABLE" ? "OPENING_RECEIVABLE" : "OPENING_PAYABLE",
-            input.openingBalance.date,
-            input.openingBalance.amount,
-            input.openingBalance.currencyCode,
-            side === "RECEIVABLE" ? "رصيد افتتاحي: له عند الطرف" : "رصيد افتتاحي: عليه للطرف",
-          ],
+          partyId,
+          input.openingBalance,
+          null,
         );
       }
       return { partyId, openingVoucherNumber, duplicate: false };
     });
+  }
+
+  private async insertOpeningVoucher(
+    tx: PoolClient,
+    ownerUserId: string,
+    partyId: string,
+    opening: PersonalOpeningBalanceInput,
+    requestKey: string | null,
+  ): Promise<string> {
+    const entry = buildPersonalOpeningBalanceEntry(opening);
+    const openingVoucherNumber = await this.nextNumber(tx, ownerUserId, "OPENING", entry.date);
+    await tx.query(
+      `INSERT INTO public.personal_ledger_vouchers
+         (owner_user_id, party_id, voucher_number, voucher_type, relation_type,
+          voucher_date, amount, currency_code, description, status, request_key)
+       VALUES ($1::uuid, $2::uuid, $3, 'OPENING', $4, $5::date, $6, $7, $8, 'POSTED', $9::uuid)`,
+      [
+        ownerUserId,
+        partyId,
+        openingVoucherNumber,
+        entry.relationType,
+        entry.date,
+        entry.amount,
+        entry.currencyCode,
+        entry.description,
+        requestKey,
+      ],
+    );
+    return openingVoucherNumber;
   }
 
   async updateParty(session: ServerSession, input: UpdatePersonalPartyInput) {
@@ -154,10 +322,117 @@ export class PersonalLedgerService {
             SET name = $3, phone = $4, notes = $5, is_active = $6, updated_at = now()
           WHERE owner_user_id = $1::uuid AND id = $2::uuid
           RETURNING id`,
-        [session.userId, input.partyId, input.name, input.phone ?? null, input.notes ?? null, input.isActive],
+        [
+          session.userId,
+          input.partyId,
+          input.name,
+          input.phone ?? null,
+          input.notes ?? null,
+          input.isActive,
+        ],
       );
       if (!rows[0]) throw new NotFoundError("personal_ledger_party", input.partyId);
-      return { partyId: input.partyId };
+
+      let openingVoucherNumber: string | null = null;
+      let openingUpdated = false;
+
+      if (input.openingBalance !== undefined) {
+        if (input.openingRequestKey) {
+          const { rows: dupRows } = await tx.query(
+            `SELECT voucher_number FROM public.personal_ledger_vouchers
+              WHERE owner_user_id = $1::uuid AND request_key = $2::uuid`,
+            [session.userId, input.openingRequestKey],
+          );
+          if (dupRows[0]) {
+            return {
+              partyId: input.partyId,
+              openingVoucherNumber: String(dupRows[0].voucher_number),
+              openingUpdated: false,
+              duplicate: true,
+            };
+          }
+        }
+
+        const { rows: currentOpenings } = await tx.query<{
+          id: string;
+          relation_type: string;
+          voucher_date: string;
+          amount: string | number;
+          currency_code: string;
+        }>(
+          `SELECT id, relation_type, voucher_date::text AS voucher_date, amount, currency_code
+             FROM public.personal_ledger_vouchers
+            WHERE owner_user_id = $1::uuid
+              AND party_id = $2::uuid
+              AND voucher_type = 'OPENING'
+              AND status = 'POSTED'
+            FOR UPDATE`,
+          [session.userId, input.partyId],
+        );
+
+        if (input.openingBalance === null) {
+          if (currentOpenings.length > 0) {
+            await tx.query(
+              `UPDATE public.personal_ledger_vouchers
+                  SET status = 'REVERSED',
+                      reversed_at = now(),
+                      reversed_by = $3::uuid,
+                      reversal_reason = $4
+                WHERE owner_user_id = $1::uuid
+                  AND party_id = $2::uuid
+                  AND voucher_type = 'OPENING'
+                  AND status = 'POSTED'`,
+              [
+                session.userId,
+                input.partyId,
+                session.userId,
+                "إلغاء الرصيد الافتتاحي عند تعديل بيانات الشخص",
+              ],
+            );
+            openingUpdated = true;
+          }
+        } else {
+          const nextEntry = buildPersonalOpeningBalanceEntry(input.openingBalance);
+          const sameSingleOpening =
+            currentOpenings.length === 1 &&
+            currentOpenings[0].relation_type === nextEntry.relationType &&
+            currentOpenings[0].currency_code === nextEntry.currencyCode &&
+            String(currentOpenings[0].voucher_date).slice(0, 10) === nextEntry.date &&
+            Math.abs(Number(currentOpenings[0].amount) - nextEntry.amount) < 0.005;
+
+          if (!sameSingleOpening) {
+            if (currentOpenings.length > 0) {
+              await tx.query(
+                `UPDATE public.personal_ledger_vouchers
+                    SET status = 'REVERSED',
+                        reversed_at = now(),
+                        reversed_by = $3::uuid,
+                        reversal_reason = $4
+                  WHERE owner_user_id = $1::uuid
+                    AND party_id = $2::uuid
+                    AND voucher_type = 'OPENING'
+                    AND status = 'POSTED'`,
+                [
+                  session.userId,
+                  input.partyId,
+                  session.userId,
+                  "تعديل الرصيد الافتتاحي عند تحديث بيانات الشخص",
+                ],
+              );
+            }
+            openingVoucherNumber = await this.insertOpeningVoucher(
+              tx,
+              session.userId,
+              input.partyId,
+              input.openingBalance,
+              input.openingRequestKey ?? null,
+            );
+            openingUpdated = true;
+          }
+        }
+      }
+
+      return { partyId: input.partyId, openingVoucherNumber, openingUpdated, duplicate: false };
     });
   }
 
@@ -167,7 +442,8 @@ export class PersonalLedgerService {
       const { rows } = await tx.query(
         `SELECT v.id, v.party_id, p.name AS party_name, v.voucher_number,
                 v.voucher_type, v.relation_type, v.voucher_date, v.amount,
-                v.currency_code, v.payment_method, v.reference_no, v.description,
+                v.currency_code, v.payment_method, v.payment_method_id,
+                v.payment_method_name, v.reference_no, v.description,
                 v.notes, v.status, v.reversal_reason, v.created_at
            FROM public.personal_ledger_vouchers v
            JOIN public.personal_ledger_parties p
@@ -201,7 +477,11 @@ export class PersonalLedgerService {
         [session.userId, input.requestKey],
       );
       if (existing[0]) {
-        return { voucherId: existing[0].id, voucherNumber: existing[0].voucher_number, duplicate: true };
+        return {
+          voucherId: existing[0].id,
+          voucherNumber: existing[0].voucher_number,
+          duplicate: true,
+        };
       }
 
       const { rows: partyRows } = await tx.query(
@@ -211,44 +491,27 @@ export class PersonalLedgerService {
       );
       const party = partyRows[0];
       if (!party) throw new NotFoundError("personal_ledger_party", input.partyId);
-      if (!party.is_active) throw new BusinessRuleError("هذا الطرف موقوف؛ فعّله قبل تسجيل حركة جديدة");
+      if (!party.is_active)
+        throw new BusinessRuleError("هذا الطرف موقوف؛ فعّله قبل تسجيل حركة جديدة");
 
-      if (["REPAYMENT_RECEIVED", "REPAYMENT_PAID", "FUNDS_RETURNED"].includes(input.relationType)) {
-        const { rows: balanceRows } = await tx.query(
-          `SELECT COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_GIVEN', 'OPENING_RECEIVABLE') THEN amount
-                    WHEN relation_type = 'REPAYMENT_RECEIVED' THEN -amount
-                    ELSE 0 END), 0) AS receivable,
-                  COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_RECEIVED', 'FUNDS_HELD', 'OPENING_PAYABLE') THEN amount
-                    WHEN relation_type IN ('REPAYMENT_PAID', 'FUNDS_RETURNED') THEN -amount
-                    ELSE 0 END), 0) AS payable
-             FROM public.personal_ledger_vouchers
-            WHERE owner_user_id = $1::uuid AND party_id = $2::uuid
-              AND currency_code = $3 AND status = 'POSTED'`,
-          [session.userId, input.partyId, input.currencyCode],
-        );
-        const current = Number(
-          input.relationType === "REPAYMENT_RECEIVED"
-            ? balanceRows[0]?.receivable ?? 0
-            : balanceRows[0]?.payable ?? 0,
-        );
-        if (input.amount > current + 0.00005) {
-          throw new BusinessRuleError(
-            input.relationType === "REPAYMENT_RECEIVED"
-              ? "مبلغ التحصيل أكبر من الرصيد المستحق لك على هذا الشخص"
-              : "مبلغ السداد أكبر من الرصيد المستحق لهذا الشخص",
-          );
-        }
+      const method = await this.resolvePaymentMethod(tx, input.paymentMethodId, input.voucherType);
+      const referenceNo = input.referenceNo?.trim() || null;
+      if (method.requires_reference && !referenceNo) {
+        throw new BusinessRuleError(`طريقة الدفع «${method.name_ar}» تتطلب رقمًا مرجعيًا`);
       }
 
-      const voucherNumber = await this.nextNumber(tx, session.userId, input.voucherType, input.voucherDate);
+      const voucherNumber = await this.nextNumber(
+        tx,
+        session.userId,
+        input.voucherType,
+        input.voucherDate,
+      );
       const { rows } = await tx.query(
         `INSERT INTO public.personal_ledger_vouchers
            (owner_user_id, party_id, voucher_number, voucher_type, relation_type,
-            voucher_date, amount, currency_code, payment_method, reference_no,
-            description, notes, request_key)
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::date, $7, $8, $9, $10, $11, $12, $13::uuid)
+            voucher_date, amount, currency_code, payment_method, payment_method_id,
+            payment_method_name, reference_no, description, notes, request_key)
+         VALUES ($1::uuid, $2::uuid, $3, $4, NULL, $5::date, $6, $7, $8, $9, $10, $11, $12, $13, $14::uuid)
          ON CONFLICT (owner_user_id, request_key) DO NOTHING
          RETURNING id`,
         [
@@ -256,12 +519,13 @@ export class PersonalLedgerService {
           input.partyId,
           voucherNumber,
           input.voucherType,
-          input.relationType,
           input.voucherDate,
           input.amount,
           input.currencyCode,
-          input.paymentMethod,
-          input.referenceNo ?? null,
+          legacyPersonalMethod(method.ledger_kind),
+          method.id,
+          method.name_ar,
+          referenceNo,
           input.description,
           input.notes ?? null,
           input.requestKey,
@@ -274,7 +538,11 @@ export class PersonalLedgerService {
           [session.userId, input.requestKey],
         );
         if (duplicateRows[0]) {
-          return { voucherId: duplicateRows[0].id, voucherNumber: duplicateRows[0].voucher_number, duplicate: true };
+          return {
+            voucherId: duplicateRows[0].id,
+            voucherNumber: duplicateRows[0].voucher_number,
+            duplicate: true,
+          };
         }
         throw new BusinessRuleError("تعذر حفظ السند الشخصي");
       }
@@ -286,7 +554,7 @@ export class PersonalLedgerService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertOwner(tx, session);
       const { rows } = await tx.query(
-        `SELECT id, party_id, voucher_number, status, relation_type, amount, currency_code
+        `SELECT id, party_id, voucher_number, status
            FROM public.personal_ledger_vouchers
           WHERE owner_user_id = $1::uuid AND id = $2::uuid FOR UPDATE`,
         [session.userId, input.voucherId],
@@ -299,31 +567,6 @@ export class PersonalLedgerService {
           WHERE owner_user_id = $1::uuid AND id = $2::uuid FOR UPDATE`,
         [session.userId, voucher.party_id],
       );
-      if (["LOAN_GIVEN", "OPENING_RECEIVABLE", "LOAN_RECEIVED", "FUNDS_HELD", "OPENING_PAYABLE"].includes(voucher.relation_type)) {
-        const receivableSide = ["LOAN_GIVEN", "OPENING_RECEIVABLE"].includes(voucher.relation_type);
-        const { rows: balanceRows } = await tx.query(
-          `SELECT COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_GIVEN', 'OPENING_RECEIVABLE') THEN amount
-                    WHEN relation_type = 'REPAYMENT_RECEIVED' THEN -amount
-                    ELSE 0 END), 0) AS receivable,
-                  COALESCE(SUM(CASE
-                    WHEN relation_type IN ('LOAN_RECEIVED', 'FUNDS_HELD', 'OPENING_PAYABLE') THEN amount
-                    WHEN relation_type IN ('REPAYMENT_PAID', 'FUNDS_RETURNED') THEN -amount
-                    ELSE 0 END), 0) AS payable
-             FROM public.personal_ledger_vouchers
-            WHERE owner_user_id = $1::uuid AND party_id = $2::uuid
-              AND currency_code = $3 AND status = 'POSTED'`,
-          [session.userId, voucher.party_id, voucher.currency_code],
-        );
-        const current = Number(receivableSide ? balanceRows[0]?.receivable ?? 0 : balanceRows[0]?.payable ?? 0);
-        if (current - Number(voucher.amount) < -0.00005) {
-          throw new BusinessRuleError(
-            receivableSide
-              ? "لا يمكن عكس أصل الدين لأن هناك تحصيلات مسجلة عليه؛ اعكس التحصيلات المرتبطة أولًا"
-              : "لا يمكن عكس أصل المبلغ المستحق لأن هناك سدادًا أو ردًا مسجلًا عليه؛ اعكس حركات التسوية أولًا",
-          );
-        }
-      }
       await tx.query(
         `UPDATE public.personal_ledger_vouchers
             SET status = 'REVERSED', reversed_at = now(), reversed_by = $3::uuid,

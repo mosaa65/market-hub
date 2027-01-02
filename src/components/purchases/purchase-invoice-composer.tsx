@@ -97,6 +97,7 @@ import {
 } from "@/lib/purchases/landed-cost-allocation";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { useInvoiceCurrencySetting } from "@/hooks/use-invoice-currency-setting";
 import { useEffectiveRate } from "@/hooks/use-effective-rate";
 import { CurrencySelect } from "@/components/currency/currency-select";
 import { usePurchasableProducts } from "@/hooks/use-product-catalog";
@@ -213,7 +214,12 @@ export function PurchaseInvoiceComposer({
   );
   const [prevPaymentLeg, setPrevPaymentLeg] = useState<{ code: string; rate: number } | null>(null);
   const baseCode = (baseCurrency || FALLBACK_BASE_CURRENCY).trim().toUpperCase();
-  const docCurrency = (editDocCurrency?.code ?? (documentCurrencyCode || baseCode))
+  /** مفتاح «عملة الفاتورة» الاختياري من إعدادات العملات. */
+  const invoiceCurrencySetting = useInvoiceCurrencySetting();
+  const invoiceCurrencyEnabled = invoiceCurrencySetting.data === true;
+  const docCurrency = (
+    editDocCurrency?.code ?? (invoiceCurrencyEnabled ? documentCurrencyCode || baseCode : baseCode)
+  )
     .trim()
     .toUpperCase();
   const isForeignDoc = docCurrency !== baseCode;
@@ -1130,7 +1136,15 @@ export function PurchaseInvoiceComposer({
           : `Added ${added} items to the purchase draft`,
       );
     }
-  }, [initialProductId, initialProductIds, isEditMode, productsLoading, products, handlePickProduct, isRtl]);
+  }, [
+    initialProductId,
+    initialProductIds,
+    isEditMode,
+    productsLoading,
+    products,
+    handlePickProduct,
+    isRtl,
+  ]);
 
   // Update line
   const handleUpdateLine = useCallback((index: number, patch: Partial<PurchaseCartLine>) => {
@@ -2194,10 +2208,10 @@ export function PurchaseInvoiceComposer({
           {/* Main Grid: Document Lines + Sticky Decision Column */}
           <div
             dir={isRtl ? "rtl" : "ltr"}
-            className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
+            className="flex flex-col flex-1 min-h-0 overflow-visible gap-3 p-1 sm:p-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
           >
             {/* عمود المستند: ترويسة (بحث الصنف + المستودع) ثم البنود ثم التكاليف — واجهة واحدة */}
-            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
+            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0 lg:pb-0">
               <div className="flex min-h-0 flex-1 flex-col overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm lg:overflow-hidden">
                 {/* ترويسة المستند: بحث الصنف (المستودع انتقل بجانب التاريخ في لوحة الملخص) */}
                 <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent p-2.5 sm:p-3">
@@ -2238,6 +2252,7 @@ export function PurchaseInvoiceComposer({
                         focusLineKey={focusLineKey}
                         focusLineRequest={focusLineRequest}
                         isRtl={isRtl}
+                        currencyCode={docCurrency}
                         onUpdate={handleUpdateLine}
                         unitOptionsFor={unitOptionsForLine}
                         onUnitChange={handleUnitChange}
@@ -2428,19 +2443,21 @@ export function PurchaseInvoiceComposer({
                   }
                   currencySlot={
                     <div className="space-y-2">
-                      <div className="space-y-1">
-                        <span className="block text-[10px] font-semibold text-muted-foreground">
-                          {isRtl ? "عملة الفاتورة" : "Invoice currency"}
-                        </span>
-                        <CurrencySelect
-                          value={docCurrency}
-                          onChange={setDocumentCurrencyCode}
-                          baseCurrency={baseCurrency}
-                          rateDate={invoiceDate}
-                          disabled={submitting || isEditMode}
-                          label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
-                        />
-                      </div>
+                      {invoiceCurrencyEnabled ? (
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-semibold text-muted-foreground">
+                            {isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                          </span>
+                          <CurrencySelect
+                            value={docCurrency}
+                            onChange={setDocumentCurrencyCode}
+                            baseCurrency={baseCurrency}
+                            rateDate={invoiceDate}
+                            disabled={submitting || isEditMode}
+                            label={isRtl ? "عملة الفاتورة" : "Invoice currency"}
+                          />
+                        </div>
+                      ) : null}
                       <div className="space-y-1">
                         <span className="block text-[10px] font-semibold text-muted-foreground">
                           {isRtl ? "عملة الدفع" : "Payment currency"}

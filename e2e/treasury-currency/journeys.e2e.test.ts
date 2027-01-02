@@ -39,7 +39,10 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
   const warehouseId = randomUUID();
   const productId = randomUUID();
   const supplierId = randomUUID();
-  let cashboxId = "", usdBankId = "", yerWalletId = "", sarBankId = "";
+  let cashboxId = "",
+    usdBankId = "",
+    yerWalletId = "",
+    sarBankId = "";
   /** رمز حساب الأستاذ المستقل لكل وعاء — تُرسله شاشة الأرصدة الافتتاحية مع السطر. */
   const accountCodeOf = new Map<string, string>();
   let closedSessionId = "";
@@ -58,14 +61,26 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
     const { PgService } = await import(`${B}/core/database/pg.service`);
     const { TransactionRunner } = await import(`${B}/core/database/transaction-runner`);
     const { CacheService } = await import(`${B}/core/cache/cache.service`);
-    const { IdentityRepository } = await import(`${B}/modules/identity/infrastructure/identity.repository`);
-    const { AccountingRepository } = await import(`${B}/modules/accounting/infrastructure/accounting.repository`);
-    const { AccountingService } = await import(`${B}/modules/accounting/services/accounting.service`);
-    const { CurrencyRepository } = await import(`${B}/modules/currency/infrastructure/currency.repository`);
+    const { IdentityRepository } = await import(
+      `${B}/modules/identity/infrastructure/identity.repository`
+    );
+    const { AccountingRepository } = await import(
+      `${B}/modules/accounting/infrastructure/accounting.repository`
+    );
+    const { AccountingService } = await import(
+      `${B}/modules/accounting/services/accounting.service`
+    );
+    const { CurrencyRepository } = await import(
+      `${B}/modules/currency/infrastructure/currency.repository`
+    );
     const { CurrencyService } = await import(`${B}/modules/currency/services/currency.service`);
-    const { TreasuryRepository } = await import(`${B}/modules/treasury/infrastructure/treasury.repository`);
+    const { TreasuryRepository } = await import(
+      `${B}/modules/treasury/infrastructure/treasury.repository`
+    );
     const { TreasuryService } = await import(`${B}/modules/treasury/services/treasury.service`);
-    const { TreasuryVesselsService } = await import(`${B}/modules/treasury/services/treasury-vessels.service`);
+    const { TreasuryVesselsService } = await import(
+      `${B}/modules/treasury/services/treasury-vessels.service`
+    );
     const { SalesRepository } = await import(`${B}/modules/sales/infrastructure/sales.repository`);
     const { SalesService } = await import(`${B}/modules/sales/services/sales.service`);
     const { StockRepository } = await import(`${B}/modules/stock/infrastructure/stock.repository`);
@@ -82,8 +97,24 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
     const stockRepo = new StockRepository();
     const engine = new StockEngine(stockRepo);
     vessels = new TreasuryVesselsService(tx, identity, cache, currency);
-    treasury = new TreasuryService(tx, pg as any, new TreasuryRepository(), identity, accounting, cache, currency);
-    sales = new SalesService(tx, new SalesRepository(pg as any), engine, identity, accounting, cache, currency);
+    treasury = new TreasuryService(
+      tx,
+      pg as any,
+      new TreasuryRepository(),
+      identity,
+      accounting,
+      cache,
+      currency,
+    );
+    sales = new SalesService(
+      tx,
+      new SalesRepository(pg as any),
+      engine,
+      identity,
+      accounting,
+      cache,
+      currency,
+    );
     stock = new StockService(tx, stockRepo, engine, identity, accounting);
     cashier = new CashierService(tx, identity, accounting);
 
@@ -93,7 +124,10 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
        ON CONFLICT (id) DO UPDATE SET currency = EXCLUDED.currency`,
       [BASE],
     );
-    for (const [ccy, rate] of [["USD", USD_RATE], ["SAR", SAR_RATE]] as const) {
+    for (const [ccy, rate] of [
+      ["USD", USD_RATE],
+      ["SAR", SAR_RATE],
+    ] as const) {
       await pool.query(
         `INSERT INTO public.exchange_rates (from_currency, to_currency, rate, effective_date, source)
          SELECT $1::char(3), $2::char(3), $3, $4::date, 'e2e'
@@ -108,12 +142,18 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
        ON CONFLICT (id) DO UPDATE SET is_active = true`,
       [userId],
     );
-    await pool.query(`INSERT INTO public.user_roles (user_id, role) VALUES ($1, 'owner') ON CONFLICT DO NOTHING`, [userId]);
-    await pool.query(`INSERT INTO public.warehouses (id, name) VALUES ($1, $2)`, [warehouseId, `E2E ${tag}`]);
     await pool.query(
-      `INSERT INTO public.suppliers (id, name, is_active) VALUES ($1, $2, true)`,
-      [supplierId, `E2E supplier ${tag}`],
+      `INSERT INTO public.user_roles (user_id, role) VALUES ($1, 'owner') ON CONFLICT DO NOTHING`,
+      [userId],
     );
+    await pool.query(`INSERT INTO public.warehouses (id, name) VALUES ($1, $2)`, [
+      warehouseId,
+      `E2E ${tag}`,
+    ]);
+    await pool.query(`INSERT INTO public.suppliers (id, name, is_active) VALUES ($1, $2, true)`, [
+      supplierId,
+      `E2E supplier ${tag}`,
+    ]);
     await pool.query(
       `INSERT INTO public.products (id, name, name_ar, sku, sale_price, cost_price, is_sellable,
          is_purchasable, item_nature, inventory_policy, costing_method)
@@ -132,10 +172,33 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
     );
 
     // Y10/E4: الأوعية تُنشأ من خدمة الأوعية — كل وعاء بحساب أستاذ مستقل.
-    cashboxId = (await vessels.createCashbox(session, { nameAr: `صندوق متعدد ${tag}`, code: `E2E-CB-${tag}` })).id;
-    usdBankId = (await vessels.createBankAccount(session, { nameAr: `بنك دولار ${tag}`, bankName: "E2E Bank", kind: "BANK", currencyCode: "USD" })).id;
-    sarBankId = (await vessels.createBankAccount(session, { nameAr: `بنك ريال سعودي ${tag}`, bankName: "E2E Bank", kind: "BANK", currencyCode: "SAR" })).id;
-    yerWalletId = (await vessels.createBankAccount(session, { nameAr: `محفظة ريال ${tag}`, bankName: "E2E Wallet", kind: "WALLET", currencyCode: BASE })).id;
+    cashboxId = (
+      await vessels.createCashbox(session, { nameAr: `صندوق متعدد ${tag}`, code: `E2E-CB-${tag}` })
+    ).id;
+    usdBankId = (
+      await vessels.createBankAccount(session, {
+        nameAr: `بنك دولار ${tag}`,
+        bankName: "E2E Bank",
+        kind: "BANK",
+        currencyCode: "USD",
+      })
+    ).id;
+    sarBankId = (
+      await vessels.createBankAccount(session, {
+        nameAr: `بنك ريال سعودي ${tag}`,
+        bankName: "E2E Bank",
+        kind: "BANK",
+        currencyCode: "SAR",
+      })
+    ).id;
+    yerWalletId = (
+      await vessels.createBankAccount(session, {
+        nameAr: `محفظة ريال ${tag}`,
+        bankName: "E2E Wallet",
+        kind: "WALLET",
+        currencyCode: BASE,
+      })
+    ).id;
     const { rows: codes } = await pool.query(
       `SELECT c.id::text AS id, a.code FROM public.cashboxes c JOIN public.accounts a ON a.id = c.account_id WHERE c.id = $1::uuid
        UNION ALL
@@ -153,12 +216,42 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
   test("رحلة 1: رصيد افتتاحي متعدد العملات لصندوق وبنك يظهر بعملاته في التقرير", async () => {
     // كما تبنيه شاشة الأرصدة الافتتاحية (E7): سطر لكل (وعاء، عملة).
     const drafts = [
-      { section: "CASH", amount: 0, cashbox_id: cashboxId, bank_account_id: null, currency_code: BASE, exchange_rate: null, original_amount: 5_000_000, description: "صندوق — ريال" },
-      { section: "CASH", amount: 0, cashbox_id: cashboxId, bank_account_id: null, currency_code: "USD", exchange_rate: USD_RATE, original_amount: 2_000, description: "صندوق — دولار" },
-      { section: "BANK", amount: 0, cashbox_id: null, bank_account_id: usdBankId, currency_code: "USD", exchange_rate: USD_RATE, original_amount: 3_000, description: "بنك دولار" },
+      {
+        section: "CASH",
+        amount: 0,
+        cashbox_id: cashboxId,
+        bank_account_id: null,
+        currency_code: BASE,
+        exchange_rate: null,
+        original_amount: 5_000_000,
+        description: "صندوق — ريال",
+      },
+      {
+        section: "CASH",
+        amount: 0,
+        cashbox_id: cashboxId,
+        bank_account_id: null,
+        currency_code: "USD",
+        exchange_rate: USD_RATE,
+        original_amount: 2_000,
+        description: "صندوق — دولار",
+      },
+      {
+        section: "BANK",
+        amount: 0,
+        cashbox_id: null,
+        bank_account_id: usdBankId,
+        currency_code: "USD",
+        exchange_rate: USD_RATE,
+        original_amount: 3_000,
+        description: "بنك دولار",
+      },
     ].map((l) => recomputeTreasuryLine(l as any, BASE));
     assert.equal(treasuryLinesIssue(drafts, { baseCurrency: BASE }), null);
-    assert.deepEqual(drafts.map((l) => l.amount), [5_000_000, 1_060_000, 1_590_000]);
+    assert.deepEqual(
+      drafts.map((l) => l.amount),
+      [5_000_000, 1_060_000, 1_590_000],
+    );
 
     const { documentId } = await stock.createOpeningBalance(session, {
       effectiveDate: today,
@@ -188,7 +281,10 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
   test("رحلة 2: بيع مقسّم بثلاث طرق وعملتين ثم إقفال جلسة الكاشير بعجز بالدولار", async () => {
     const opened = await cashier.openSession(session, {
       cashboxId,
-      floats: [{ currencyCode: BASE, amount: 0 }, { currencyCode: "USD", amount: 0 }],
+      floats: [
+        { currencyCode: BASE, amount: 0 },
+        { currencyCode: "USD", amount: 0 },
+      ],
     });
     const sessionId = opened.sessionId ?? opened.id;
     assert.ok(sessionId, "فُتحت جلسة الكاشير");
@@ -196,8 +292,22 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
     // كما تبنيه نقطة البيع (E6): المبلغ الأساسي من عملة السطر وسعره.
     const tenders = [
       { method: "cash", currencyCode: "USD", exchangeRate: USD_RATE, amount: 100, cashboxId },
-      { method: "bank_transfer", currencyCode: "USD", exchangeRate: USD_RATE, amount: 100, bankAccountId: usdBankId, reference: `E2E-${tag}` },
-      { method: "mobile_money", currencyCode: BASE, exchangeRate: null, amount: 53_000, bankAccountId: yerWalletId, reference: `W-${tag}` },
+      {
+        method: "bank_transfer",
+        currencyCode: "USD",
+        exchangeRate: USD_RATE,
+        amount: 100,
+        bankAccountId: usdBankId,
+        reference: `E2E-${tag}`,
+      },
+      {
+        method: "mobile_money",
+        currencyCode: BASE,
+        exchangeRate: null,
+        amount: 53_000,
+        bankAccountId: yerWalletId,
+        reference: `W-${tag}`,
+      },
     ];
     const paymentSplits = tenders.map((t) => {
       const r = resolveTenderCurrency(t, BASE);
@@ -228,13 +338,22 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
     const box = await vesselLedger("cashbox", cashboxId);
     assert.equal(box.byCcy.get("USD")?.originalBalance, 2_100, "الدولار النقدي دخل الصندوق بعملته");
     assert.equal(box.byCcy.get(BASE)?.originalBalance, 5_000_000, "لم يُخلط الدولار بالريال");
-    assert.equal((await vesselLedger("bank_account", usdBankId)).byCcy.get("USD")?.originalBalance, 3_100);
-    assert.equal((await vesselLedger("bank_account", yerWalletId)).byCcy.get(BASE)?.originalBalance, 53_000);
+    assert.equal(
+      (await vesselLedger("bank_account", usdBankId)).byCcy.get("USD")?.originalBalance,
+      3_100,
+    );
+    assert.equal(
+      (await vesselLedger("bank_account", yerWalletId)).byCcy.get(BASE)?.originalBalance,
+      53_000,
+    );
 
     // العدّ الفعلي ناقص 10$ عن المتوقع.
     const closed = await cashier.closeSession(session, {
       sessionId,
-      counts: [{ currencyCode: BASE, countedQty: 0 }, { currencyCode: "USD", countedQty: 90 }],
+      counts: [
+        { currencyCode: BASE, countedQty: 0 },
+        { currencyCode: "USD", countedQty: 90 },
+      ],
     });
     const usd = closed.variances.find((l: any) => l.currencyCode === "USD");
     assert.ok(usd, "سطر الدولار ضمن نتيجة الإقفال");
@@ -248,15 +367,19 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
   // معلّق (todo) حتى يُصلح M7: اعتماد العجز اليوم يرحّل على 1101 العام بالأساسية بلا
   // عملة وعلى 1212 غير الموجود في دليل الحسابات، فيفشل الاعتماد؛ ولو نجح لخصم
   // العجز الدولاري من رصيد الريال. يتحول لاختبار ناجح تلقائياً متى أُصلح.
-  test("رحلة 2ب: اعتماد العجز يُخرجه من رصيد الدولار في حساب الصندوق نفسه", {
-    todo: "M7: approveSession يرحّل على 1101 العام بلا عملة وعلى 1212 غير الموجود",
-  }, async () => {
-    assert.ok(closedSessionId, "تعتمد على إقفال رحلة 2");
-    await cashier.approveSession(session, { sessionId: closedSessionId });
-    const after = await vesselLedger("cashbox", cashboxId);
-    assert.equal(after.byCcy.get("USD")?.originalBalance, 2_090, "العجز خرج من الدولار بعملته");
-    assert.equal(after.byCcy.get(BASE)?.originalBalance, 5_000_000, "العجز لم يُخصم من الريال");
-  });
+  test(
+    "رحلة 2ب: اعتماد العجز يُخرجه من رصيد الدولار في حساب الصندوق نفسه",
+    {
+      todo: "M7: approveSession يرحّل على 1101 العام بلا عملة وعلى 1212 غير الموجود",
+    },
+    async () => {
+      assert.ok(closedSessionId, "تعتمد على إقفال رحلة 2");
+      await cashier.approveSession(session, { sessionId: closedSessionId });
+      const after = await vesselLedger("cashbox", cashboxId);
+      assert.equal(after.byCcy.get("USD")?.originalBalance, 2_090, "العجز خرج من الدولار بعملته");
+      assert.equal(after.byCcy.get(BASE)?.originalBalance, 5_000_000, "العجز لم يُخصم من الريال");
+    },
+  );
 
   test("رحلة 3: تحويل صرافة دولار→ريال سعودي مع عمولة على المرسل", async () => {
     const before = await vesselLedger("bank_account", usdBankId);
@@ -295,7 +418,10 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
 
     const src = await vesselLedger("bank_account", usdBankId);
     const dst = await vesselLedger("bank_account", sarBankId);
-    assert.equal(src.byCcy.get("USD")?.originalBalance, before.byCcy.get("USD")!.originalBalance - 1_005);
+    assert.equal(
+      src.byCcy.get("USD")?.originalBalance,
+      before.byCcy.get("USD")!.originalBalance - 1_005,
+    );
     assert.equal(dst.byCcy.get("SAR")?.originalBalance, 3_750);
 
     const { rows } = await pool.query(
@@ -336,6 +462,10 @@ describe("E10 — رحلات الخزينة والعملات طرفاً لطرف
       /رصيد|balance/i,
     );
     const afterBox = await vesselLedger("cashbox", cashboxId);
-    assert.equal(afterBox.byCcy.get("USD")?.originalBalance, available, "لم يتغير الرصيد بعد الرفض");
+    assert.equal(
+      afterBox.byCcy.get("USD")?.originalBalance,
+      available,
+      "لم يتغير الرصيد بعد الرفض",
+    );
   });
 });

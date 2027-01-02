@@ -132,7 +132,12 @@ export function buildStagnantProductAlerts(
   products: readonly ProductNameInput[],
   stockMap: ReadonlyMap<string, number>,
   lastActivityMap: ReadonlyMap<string, string>,
-  options: { today: string; stagnantDays?: number; isAr: boolean; formatNum?: (n: number) => string },
+  options: {
+    today: string;
+    stagnantDays?: number;
+    isAr: boolean;
+    formatNum?: (n: number) => string;
+  },
 ): SmartAlertDraft[] {
   const { today, isAr } = options;
   const threshold = Math.max(7, options.stagnantDays ?? 60);

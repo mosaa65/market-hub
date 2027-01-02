@@ -8,20 +8,19 @@ const currencyCode = z
   .regex(/^[A-Za-z]{3}$/)
   .transform((value) => value.toUpperCase());
 
+export const personalOpeningBalanceSchema = z.object({
+  amount: z.number().positive(),
+  currencyCode,
+  side: z.enum(["RECEIVABLE", "PAYABLE"]),
+  date: dateKey,
+});
+
 export const createPersonalPartySchema = z.object({
   name: z.string().trim().min(1).max(200),
   phone: z.string().trim().max(80).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
   requestKey: z.string().uuid(),
-  openingBalance: z
-    .object({
-      amount: z.number().positive(),
-      currencyCode,
-      side: z.enum(["RECEIVABLE", "PAYABLE"]),
-      date: dateKey,
-    })
-    .nullable()
-    .optional(),
+  openingBalance: personalOpeningBalanceSchema.nullable().optional(),
 });
 
 export class CreatePersonalPartyDto extends createZodDto(createPersonalPartySchema) {}
@@ -32,6 +31,14 @@ export const updatePersonalPartySchema = z.object({
   phone: z.string().trim().max(80).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
   isActive: z.boolean(),
+  /**
+   * الرصيد الافتتاحي عند التعديل:
+   * - غير مُمرَّر (undefined): يُترك كما هو دون مساس.
+   * - null: يُعكس الرصيد الافتتاحي القائم إن وُجد.
+   * - كائن: يُحدَّث بعكس السابق (إن اختلف) وإنشاء سند افتتاحي متوازن جديد.
+   */
+  openingBalance: personalOpeningBalanceSchema.nullable().optional(),
+  openingRequestKey: z.string().uuid().nullable().optional(),
 });
 
 export class UpdatePersonalPartyDto extends createZodDto(updatePersonalPartySchema) {}
@@ -46,28 +53,28 @@ export const listPersonalVouchersSchema = z.object({
 
 export class ListPersonalVouchersDto extends createZodDto(listPersonalVouchersSchema) {}
 
-export const createPersonalVoucherSchema = z
-  .object({
-    partyId: z.string().uuid(),
-    voucherType: z.enum(["RECEIPT", "PAYMENT"]),
-    relationType: z.enum(["LOAN_GIVEN", "LOAN_RECEIVED", "FUNDS_HELD", "REPAYMENT_RECEIVED", "REPAYMENT_PAID", "FUNDS_RETURNED"]),
-    voucherDate: dateKey,
-    amount: z.number().positive(),
-    currencyCode,
-    paymentMethod: z.enum(["CASH", "BANK", "WALLET", "OTHER"]),
-    referenceNo: z.string().trim().max(100).nullable().optional(),
-    description: z.string().trim().max(500).default(""),
-    notes: z.string().trim().max(2000).nullable().optional(),
-    requestKey: z.string().uuid(),
-  })
-  .refine(
-    (value) =>
-      (value.voucherType === "RECEIPT" &&
-        ["LOAN_RECEIVED", "FUNDS_HELD", "REPAYMENT_RECEIVED"].includes(value.relationType)) ||
-      (value.voucherType === "PAYMENT" &&
-        ["LOAN_GIVEN", "REPAYMENT_PAID", "FUNDS_RETURNED"].includes(value.relationType)),
-    { message: "نوع العلاقة لا يطابق نوع السند", path: ["relationType"] },
-  );
+/**
+ * سند قبض/صرف شخصي. نوع العملية يحدده السند نفسه؛ لا يُطلب تصنيف
+ * «طبيعة الحركة». طريقة الدفع معرّف من كتالوج طرق الدفع الموحّد
+ * (public.payment_methods) ولا تختار صندوقًا أو حسابًا للمنشأة.
+ */
+export const createPersonalVoucherSchema = z.object({
+  partyId: z.string().uuid(),
+  voucherType: z.enum(["RECEIPT", "PAYMENT"]),
+  voucherDate: dateKey,
+  amount: z.number().positive(),
+  currencyCode,
+  paymentMethodId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .transform((value) => value.toLowerCase()),
+  referenceNo: z.string().trim().max(100).nullable().optional(),
+  description: z.string().trim().max(500).default(""),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  requestKey: z.string().uuid(),
+});
 
 export class CreatePersonalVoucherDto extends createZodDto(createPersonalVoucherSchema) {}
 
@@ -83,3 +90,5 @@ export type UpdatePersonalPartyInput = z.infer<typeof updatePersonalPartySchema>
 export type ListPersonalVouchersInput = z.infer<typeof listPersonalVouchersSchema>;
 export type CreatePersonalVoucherInput = z.infer<typeof createPersonalVoucherSchema>;
 export type ReversePersonalVoucherInput = z.infer<typeof reversePersonalVoucherSchema>;
+
+export type PersonalOpeningBalanceInput = z.infer<typeof personalOpeningBalanceSchema>;

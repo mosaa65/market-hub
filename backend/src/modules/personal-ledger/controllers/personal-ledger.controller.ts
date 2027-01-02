@@ -50,14 +50,20 @@ export class PersonalLedgerController {
   @Post("vouchers/create")
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "تسجيل سند قبض أو صرف شخصي دون ترحيل محاسبي للمنشأة" })
-  async createVoucher(@CurrentUser() session: ServerSession, @Body() dto: CreatePersonalVoucherDto) {
+  async createVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CreatePersonalVoucherDto,
+  ) {
     return { ok: true, ...(await this.personalLedger.createVoucher(session, dto as any)) };
   }
 
   @Post("vouchers/reverse")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "عكس سند شخصي بسبب موثق" })
-  async reverseVoucher(@CurrentUser() session: ServerSession, @Body() dto: ReversePersonalVoucherDto) {
+  async reverseVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: ReversePersonalVoucherDto,
+  ) {
     return { ok: true, ...(await this.personalLedger.reverseVoucher(session, dto as any)) };
   }
 }

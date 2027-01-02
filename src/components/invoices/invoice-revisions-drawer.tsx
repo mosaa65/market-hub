@@ -1,5 +1,6 @@
 "use client";
 
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import { useEffect, useState } from "react";
 import {
@@ -303,7 +304,7 @@ export function InvoiceRevisionsDrawer({
                             </span>
                             <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
                             <span className="font-bold text-foreground">
-                              {toSystemDigits(money(nextTotal))} {currencySymbol}
+                              {withCurrencySymbol(toSystemDigits(money(nextTotal)), currencySymbol)}
                             </span>
                           </div>
                           {Math.abs(totalDelta) > 0.005 && (
@@ -468,7 +469,7 @@ export function InvoiceRevisionsDrawer({
                             </span>
                             <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
                             <span className="font-bold text-foreground">
-                              {toSystemDigits(money(nextTotal))} {currencySymbol}
+                              {withCurrencySymbol(toSystemDigits(money(nextTotal)), currencySymbol)}
                             </span>
                           </div>
                           {Math.abs(totalDelta) > 0.005 && (

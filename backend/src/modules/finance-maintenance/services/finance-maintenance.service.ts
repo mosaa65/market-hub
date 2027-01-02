@@ -137,7 +137,11 @@ export class FinanceMaintenanceService {
           continue;
         }
 
-        const { rows: headerRows } = await tx.query<{ status: string; reversal_of_id: string | null; source_type: string }>(
+        const { rows: headerRows } = await tx.query<{
+          status: string;
+          reversal_of_id: string | null;
+          source_type: string;
+        }>(
           `SELECT status, reversal_of_id::text AS reversal_of_id, source_type
              FROM public.journal_entries
             WHERE id = $1::uuid`,
@@ -213,16 +217,36 @@ export class FinanceMaintenanceService {
           };
           if (Math.abs(gapDebit) >= 0.01) {
             if (gapDebit > 0) {
-              jLines.push({ account_code: l.account_code, debit: gapDebit, memo: "تصحيح C2 — فرق مدين", ...meta });
+              jLines.push({
+                account_code: l.account_code,
+                debit: gapDebit,
+                memo: "تصحيح C2 — فرق مدين",
+                ...meta,
+              });
             } else {
-              jLines.push({ account_code: l.account_code, credit: -gapDebit, memo: "تصحيح C2 — فرق مدين معاكس", ...meta });
+              jLines.push({
+                account_code: l.account_code,
+                credit: -gapDebit,
+                memo: "تصحيح C2 — فرق مدين معاكس",
+                ...meta,
+              });
             }
           }
           if (Math.abs(gapCredit) >= 0.01) {
             if (gapCredit > 0) {
-              jLines.push({ account_code: l.account_code, credit: gapCredit, memo: "تصحيح C2 — فرق دائن", ...meta });
+              jLines.push({
+                account_code: l.account_code,
+                credit: gapCredit,
+                memo: "تصحيح C2 — فرق دائن",
+                ...meta,
+              });
             } else {
-              jLines.push({ account_code: l.account_code, debit: -gapCredit, memo: "تصحيح C2 — فرق دائن معاكس", ...meta });
+              jLines.push({
+                account_code: l.account_code,
+                debit: -gapCredit,
+                memo: "تصحيح C2 — فرق دائن معاكس",
+                ...meta,
+              });
             }
           }
         }
@@ -262,7 +286,11 @@ export class FinanceMaintenanceService {
     throw new AuthorizationError("التصحيح التاريخي للمالك/المدير/المحاسب فقط");
   }
 
-  private async identityRepoHasRole(tx: PoolClient, userId: string, role: string): Promise<boolean> {
+  private async identityRepoHasRole(
+    tx: PoolClient,
+    userId: string,
+    role: string,
+  ): Promise<boolean> {
     // يستخدم SQL مباشرة لتجنب حقن IdentityModule كاملاً في هذه الوحدة الصغيرة
     const { rows } = await tx.query<{ ok: boolean }>(
       "SELECT public.has_role($1::uuid, $2::public.app_role) AS ok",

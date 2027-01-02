@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money as formatMoney } from "@/lib/format";
+import { money as formatMoney, signedMoney } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
@@ -243,7 +243,10 @@ export function InvoiceSummaryPanel({
     ...(discountN > 0
       ? [
           { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
-          { label: isRtl ? "الخصم" : "Discount", value: `−${money(discountN)}` },
+          {
+            label: isRtl ? "الخصم" : "Discount",
+            value: signedMoney(discountN, documentCurrency || undefined, "−"),
+          },
         ]
       : []),
     ...(profitSummary && profitSummary.revenue > 0
@@ -263,7 +266,7 @@ export function InvoiceSummaryPanel({
       ? [
           {
             label: isRtl ? "المخصوم من رصيد العميل" : "Applied customer credit",
-            value: `−${money(advanceApplied)}`,
+            value: signedMoney(advanceApplied, documentCurrency || undefined, "−"),
           },
         ]
       : []),

@@ -5,6 +5,8 @@ import {
   Post,
   Body,
   Query,
+  Param,
+  ParseUUIDPipe,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -120,13 +122,32 @@ export class CurrencyController {
   @ApiOperation({
     summary: "معاينة إعادة تقييم الأرصدة بعملة أجنبية (قراءة فقط)",
   })
-  async previewRevaluation(
-    @CurrentUser() session: ServerSession,
-    @Query("date") date?: string,
-  ) {
+  async previewRevaluation(@CurrentUser() session: ServerSession, @Query("date") date?: string) {
     const result = await this.fxService.previewRevaluation(session, {
       revaluationDate: date?.trim() || undefined,
     });
+    return { ok: true, ...result };
+  }
+
+  @Get("revaluation/history")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "سجل عمليات إعادة تقييم فروق العملة (الأحدث أولاً)" })
+  async listRevaluations(@CurrentUser() session: ServerSession, @Query("limit") limit?: string) {
+    const parsed = limit ? Number(limit) : undefined;
+    const result = await this.fxService.listRevaluations(session, {
+      limit: Number.isFinite(parsed) ? parsed : undefined,
+    });
+    return { ok: true, ...result };
+  }
+
+  @Get("revaluation/:id/lines")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "سطور عملية إعادة تقييم واحدة" })
+  async getRevaluationLines(
+    @CurrentUser() session: ServerSession,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    const result = await this.fxService.getRevaluationLines(session, id);
     return { ok: true, ...result };
   }
 

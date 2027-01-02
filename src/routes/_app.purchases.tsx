@@ -58,7 +58,7 @@ import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { VoucherRevisionBadge, CopyNumberButton } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
-import { money } from "@/lib/format";
+import { money, signedMoney } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
@@ -190,7 +190,11 @@ interface Invoice {
 const PURCHASE_INVOICE_SELECT =
   "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,walk_in_name,currency_code,exchange_rate,base_currency_code,purchase_returns(id,return_number,total,refund_method,created_at),suppliers(name,phone),warehouses(name,name_ar)";
 
-function formatForeignInvoiceTotal(inv: Invoice, baseAmount: number, fallbackBase: string): string | null {
+function formatForeignInvoiceTotal(
+  inv: Invoice,
+  baseAmount: number,
+  fallbackBase: string,
+): string | null {
   const code = inv.currency_code?.trim().toUpperCase();
   const base = (inv.base_currency_code || fallbackBase)?.trim().toUpperCase();
   const rate = Number(inv.exchange_rate ?? 0);
@@ -1571,11 +1575,23 @@ function PurchasesPage() {
                                 <span className="text-muted-foreground">{t("common.total")}</span>
                                 <div className="flex flex-col items-end">
                                   <span className="truncate font-mono text-sm font-bold text-foreground">
-                                    <Ltr>{money(originalTotal)}</Ltr>
+                                    <Ltr>
+                                      {money(originalTotal, inv.currency_code ?? undefined)}
+                                    </Ltr>
                                   </span>
-                                  {formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency) && (
+                                  {formatForeignInvoiceTotal(
+                                    inv,
+                                    originalTotal,
+                                    companyBaseCurrency,
+                                  ) && (
                                     <span className="truncate font-mono text-[10px] font-medium text-muted-foreground">
-                                      <Ltr>{formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency)}</Ltr>
+                                      <Ltr>
+                                        {formatForeignInvoiceTotal(
+                                          inv,
+                                          originalTotal,
+                                          companyBaseCurrency,
+                                        )}
+                                      </Ltr>
                                     </span>
                                   )}
                                 </div>
@@ -1587,7 +1603,7 @@ function PurchasesPage() {
                                       {isRtl ? "مبلغ المرتجعات" : "Returns"}
                                     </span>
                                     <span className="truncate font-mono font-medium text-orange-600 dark:text-orange-400">
-                                      <Ltr>{`-${money(returnsTotal)}`}</Ltr>
+                                      <Ltr>{signedMoney(returnsTotal, undefined, "−")}</Ltr>
                                     </span>
                                   </div>
                                   <div className="flex items-center justify-between gap-2">
@@ -1825,11 +1841,21 @@ function PurchasesPage() {
                                 {isRtl ? "الإجمالي:" : "Total:"}
                               </div>
                               <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
-                                <Ltr>{money(originalTotal)}</Ltr>
+                                <Ltr>{money(originalTotal, inv.currency_code ?? undefined)}</Ltr>
                               </div>
-                              {formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency) && (
+                              {formatForeignInvoiceTotal(
+                                inv,
+                                originalTotal,
+                                companyBaseCurrency,
+                              ) && (
                                 <div className="truncate font-mono text-[10px] font-medium text-muted-foreground">
-                                  <Ltr>{formatForeignInvoiceTotal(inv, originalTotal, companyBaseCurrency)}</Ltr>
+                                  <Ltr>
+                                    {formatForeignInvoiceTotal(
+                                      inv,
+                                      originalTotal,
+                                      companyBaseCurrency,
+                                    )}
+                                  </Ltr>
                                 </div>
                               )}
                               {bd.hasReturns && (
@@ -2419,7 +2445,7 @@ function ViewDialog({
               <div className="flex justify-between text-emerald-500">
                 <span>{isRtl ? "الخصم المكتسب:" : "Discount:"}</span>
                 <span className="font-mono">
-                  -{toSystemDigits(money(Number(invoice.discount)))}
+                  {signedMoney(Number(invoice.discount), undefined, "−")}
                 </span>
               </div>
             )}

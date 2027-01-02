@@ -5,6 +5,7 @@
  * + أجرة الطحن حسب وحدة الخدمة (كيس أو كجم) + الخصم + طريقة الدفع + المدفوع/الآجل
  * = سند استلام واحد + فاتورة مبيعات رسمية في نفس المعاملة الفورية.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { createFileRoute, useSearch, useNavigate, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef, type ReactNode } from "react";
@@ -688,7 +689,9 @@ function MillingIntakePage() {
     let kg = 0;
     let items = 0;
     for (const value of balanceByItem.values()) {
-      if (value.bags <= 0 && value.kg <= 0) continue;
+      // لا نخفي الرصيد السالب؛ فهو عجز حقيقي يجب أن يظهر في فورم الاستلام
+      // حتى يعرف المستخدم أن الاستلام التالي سيغطيه فورياً.
+      if (Math.abs(value.bags) <= 0.0005 && Math.abs(value.kg) <= 0.0005) continue;
       bags += value.bags;
       kg += value.kg;
       items += 1;
@@ -1909,13 +1912,13 @@ function MillingIntakePage() {
                       rows={[
                         {
                           label: "المجموع قبل الخصم",
-                          value: `${fmtNum(currentSubtotal)} ${currencySymbol}`,
+                          value: `${withCurrencySymbol(fmtNum(currentSubtotal), currencySymbol)}`,
                         },
                         ...(currentDiscount > 0
                           ? [
                               {
                                 label: "الخصم الممنوح",
-                                value: `− ${fmtNum(currentDiscount)} ${currencySymbol}`,
+                                value: `− ${withCurrencySymbol(fmtNum(currentDiscount), currencySymbol)}`,
                                 className: "text-rose-600 dark:text-rose-400 font-semibold",
                               },
                             ]
@@ -1924,14 +1927,14 @@ function MillingIntakePage() {
                       highlightRows={[
                         {
                           label: "المبلغ المدفوع",
-                          value: `${fmtNum(cashPaid)} ${currencySymbol}`,
+                          value: `${withCurrencySymbol(fmtNum(cashPaid), currencySymbol)}`,
                           className: "text-emerald-600 dark:text-emerald-400 font-semibold",
                         },
                         ...(advanceApplied > 0
                           ? [
                               {
                                 label: "المخصوم من رصيد العميل الدائن",
-                                value: `${fmtNum(advanceApplied)} ${currencySymbol}`,
+                                value: `${withCurrencySymbol(fmtNum(advanceApplied), currencySymbol)}`,
                                 className: "text-sky-600 dark:text-sky-400 font-semibold",
                               },
                             ]
@@ -1940,7 +1943,7 @@ function MillingIntakePage() {
                           ? [
                               {
                                 label: "المتبقي كدين آجل",
-                                value: `${fmtNum(remainingDue)} ${currencySymbol}`,
+                                value: `${withCurrencySymbol(fmtNum(remainingDue), currencySymbol)}`,
                                 className: "text-amber-600 dark:text-amber-400 font-bold",
                               },
                             ]
@@ -1948,14 +1951,14 @@ function MillingIntakePage() {
                             ? [
                                 {
                                   label: "الباقي للعميل",
-                                  value: `${fmtNum(payment.change)} ${currencySymbol}`,
+                                  value: `${withCurrencySymbol(fmtNum(payment.change), currencySymbol)}`,
                                   className: "text-sky-600 dark:text-sky-400 font-semibold",
                                 },
                               ]
                             : []),
                       ]}
                       totalLabel="صافي الفاتورة الإجمالي"
-                      total={`${fmtNum(grandTotal)} ${currencySymbol}`}
+                      total={`${withCurrencySymbol(fmtNum(grandTotal), currencySymbol)}`}
                     />
                   )}
 
@@ -1975,8 +1978,8 @@ function MillingIntakePage() {
                       <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                       {selectedCustomer ? (
                         <span className="truncate">
-                          المتبقي ({fmtNum(remainingDue)} {currencySymbol}) كدين آجل على:{" "}
-                          <strong>{selectedCustomer.name}</strong>
+                          المتبقي ({withCurrencySymbol(fmtNum(remainingDue), currencySymbol)}) كدين
+                          آجل على: <strong>{selectedCustomer.name}</strong>
                         </span>
                       ) : (
                         <span>⚠️ يلزم اختيار عميل مسجل لتقييد المبلغ المتبقي كدين آجل.</span>
@@ -2106,7 +2109,9 @@ function MillingIntakePage() {
             onClose={() => setPrintModalOpen(false)}
             doc={printDoc}
             documentType="mill_document"
-            title="معاينة وطباعة فاتورة الاستلام"
+            title={
+              printDoc.title ? `معاينة وطباعة ${printDoc.title}` : "معاينة وطباعة سند الاستلام"
+            }
             customerName={activeDetails?.customers?.name || undefined}
             customerPhone={activeDetails?.customers?.phone || undefined}
           />
@@ -2372,7 +2377,7 @@ function IntakeReceiptSummary({
                       : "text-emerald-600 dark:text-emerald-400",
                   )}
                 >
-                  {fmtNum(Math.abs(balance))} {currencySymbol}
+                  {withCurrencySymbol(fmtNum(Math.abs(balance)), currencySymbol)}
                 </dd>
                 <dd className="text-[10px] text-muted-foreground">
                   {balance > 0 ? "مستحق عليه" : balance < 0 ? "رصيد له" : "خالص"}

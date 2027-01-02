@@ -3,6 +3,17 @@
 )
 
 $ErrorActionPreference = "Stop"
+trap {
+  $previousColor = [Console]::ForegroundColor
+  try {
+    [Console]::ForegroundColor = [ConsoleColor]::Red
+    [Console]::Error.WriteLine("ERROR: $($_.Exception.Message)")
+  }
+  finally {
+    [Console]::ForegroundColor = $previousColor
+  }
+  exit 1
+}
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 $nodeBin = "C:\Program Files\nodejs"
@@ -39,16 +50,71 @@ function Invoke-Supabase {
   $exitCode = $LASTEXITCODE
   $ErrorActionPreference = $previousPreference
 
-  foreach ($line in $output) {
-    $text = [string]$line
-    if ($text -match 'ANON_KEY|PUBLISHABLE_KEY|SECRET_KEY|SERVICE_ROLE_KEY|JWT_SECRET|S3_PROTOCOL_ACCESS_KEY|postgres(?:ql)?://\S+') {
-      continue
-    }
-    Write-Host $text
-  }
+  $safeOutput = @($output | ForEach-Object { [string]$_ } | Where-Object {
+    $_ -notmatch 'ANON_KEY|PUBLISHABLE_KEY|SECRET_KEY|SERVICE_ROLE_KEY|JWT_SECRET|S3_PROTOCOL_ACCESS_KEY|postgres(?:ql)?://\S+'
+  })
   if ($exitCode -ne 0) {
-    throw "Supabase CLI command failed: supabase $($displayArguments -join ' ')"
+    $details = if ($safeOutput.Count -gt 0) { "`n$($safeOutput -join "`n")" } else { "" }
+    throw "Supabase CLI command failed: supabase $($displayArguments -join ' ')$details"
   }
+  return $safeOutput
+}
+
+function Confirm-Migration([string]$Message) {
+  if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+    throw "Interactive cloud migration confirmation requires a terminal. Set CLOUD_PUSH_AUTO_CONFIRM=1 only in an approved automation run."
+  }
+
+  $selected = 1
+  [Console]::WriteLine($Message)
+  [Console]::WriteLine("Use the arrow keys to choose Yes or No, then press Enter. Esc cancels.")
+  while ($true) {
+    [Console]::Write("`r  ")
+    if ($selected -eq 0) {
+      Write-Host "[ Yes ]" -ForegroundColor Green -NoNewline
+      [Console]::Write("    No       ")
+    }
+    else {
+      [Console]::Write("  Yes       ")
+      Write-Host "[ No ]" -ForegroundColor Yellow -NoNewline
+      [Console]::Write("   ")
+    }
+
+    $key = [Console]::ReadKey($true).Key
+    switch ($key) {
+      { $_ -in @([ConsoleKey]::LeftArrow, [ConsoleKey]::UpArrow) } { $selected = 0 }
+      { $_ -in @([ConsoleKey]::RightArrow, [ConsoleKey]::DownArrow) } { $selected = 1 }
+      ([ConsoleKey]::Enter) {
+        [Console]::WriteLine()
+        return $selected -eq 0
+      }
+      ([ConsoleKey]::Escape) {
+        [Console]::WriteLine()
+        return $false
+      }
+    }
+  }
+}
+
+function Invoke-CloudSeedRunner([string]$ProjectRef, [string]$Mode) {
+  $previousPreference = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $raw = @(& node "scripts/db/apply-cloud-seeds.mjs" $ProjectRef $Mode 2>&1)
+    $exitCode = $LASTEXITCODE
+  }
+  finally {
+    $ErrorActionPreference = $previousPreference
+  }
+
+  $safeOutput = @($raw | ForEach-Object { [string]$_ } | Where-Object {
+    $_ -notmatch 'postgres(?:ql)?://\S+|PASSWORD|SECRET|SERVICE_ROLE|ANON_KEY|JWT_SECRET'
+  })
+  if ($exitCode -ne 0) {
+    $details = if ($safeOutput.Count -gt 0) { "`n$($safeOutput -join "`n")" } else { "" }
+    throw "Cloud seed step '$Mode' failed.$details"
+  }
+  return $safeOutput
 }
 
 Push-Location $repoRoot
@@ -70,7 +136,7 @@ try {
 
   if ($ProjectRef) {
     Write-Host "Linking this workspace to cloud project $ProjectRef..." -ForegroundColor Cyan
-    Invoke-Supabase link --project-ref $ProjectRef
+    Invoke-Supabase link --project-ref $ProjectRef | Out-Null
   }
 
   if (-not (Test-Path $linkedRefPath)) {
@@ -87,11 +153,8 @@ try {
     throw "Set SUPABASE_MIGRATION_DB_URL in .env to this project's direct database URL. SUPABASE_DB_URL remains the application runtime connection. Values are never printed or stored by this script."
   }
 
-  # A hosted `db reset` leaves orphan sequences behind when it fails midway
-  # (42P07 on the next run). The baseline creates all sequences with
-  # IF NOT EXISTS, so a plain `db push` re-applies cleanly over leftovers.
-  # Never run `db reset --linked` against a live project without an explicit
-  # fresh-database decision: use this push path instead.
+  # This path never resets a cloud database. It accepts only a completely empty
+  # target or a compatible prefix of this repository's active migration history.
   try {
     $databaseHost = ([uri]$migrationDbUrl).Host
   } catch {
@@ -151,14 +214,22 @@ WITH active_versions AS (
   SELECT count(*)::int AS relation_count
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
+), target_state AS (
+  SELECT CASE
+    WHEN migration_state.other_count > 0 THEN 'INCOMPATIBLE_HISTORY'
+    WHEN migration_state.migration_count = 0 AND public_state.relation_count = 0 THEN 'EMPTY_BASELINE_TARGET'
+    WHEN migration_state.migration_count >= 15 AND migration_state.prefix_mismatch = 0 THEN 'BASELINE_READY'
+    WHEN migration_state.migration_count > 0 AND migration_state.prefix_mismatch = 0 THEN 'COMPATIBLE_PREFIX'
+    ELSE 'UNSAFE_TARGET'
+  END AS migration_target
+  FROM migration_state CROSS JOIN public_state
 )
-SELECT CASE
-  WHEN migration_state.other_count > 0 THEN 'INCOMPATIBLE_HISTORY'
-  WHEN migration_state.migration_count = 0 AND public_state.relation_count = 0 THEN 'EMPTY_BASELINE_TARGET'
-  WHEN migration_state.migration_count >= 15 AND migration_state.prefix_mismatch = 0 THEN 'BASELINE_READY'
-  ELSE 'UNSAFE_TARGET'
-END AS migration_target
-FROM migration_state CROSS JOIN public_state;
+SELECT 'TARGET|' || migration_target AS result FROM target_state
+UNION ALL
+SELECT 'PENDING|' || active.version
+  FROM active_versions active
+ WHERE NOT EXISTS (SELECT 1 FROM ledger_rows ledger WHERE ledger.version = active.version)
+ORDER BY result;
 '@
   $baselineSafetySql = $baselineSafetySql.Replace("__ACTIVE_VERSIONS__", $activeVersionSql)
   $baselineSafetySql = ($baselineSafetySql -replace '\s+', ' ').Trim()
@@ -168,36 +239,94 @@ FROM migration_state CROSS JOIN public_state;
   $safetyExitCode = $LASTEXITCODE
   $ErrorActionPreference = $previousPreference
   if ($safetyExitCode -ne 0) {
-    throw "Could not safely verify the cloud schema and migration ledger. No cloud migration was run."
+    $safetyDetails = @($safetyOutput | ForEach-Object { [string]$_ } | Where-Object {
+      $_ -notmatch 'ANON_KEY|PUBLISHABLE_KEY|SECRET_KEY|SERVICE_ROLE_KEY|JWT_SECRET|postgres(?:ql)?://\S+'
+    })
+    $details = if ($safetyDetails.Count -gt 0) { "`n$($safetyDetails -join "`n")" } else { "" }
+    throw "Could not safely verify the cloud schema and migration ledger. No cloud migration was run.$details"
   }
   $safetyText = $safetyOutput -join "`n"
-  if ($safetyText -notmatch "EMPTY_BASELINE_TARGET|BASELINE_READY") {
-    throw "Refusing to push migrations into this cloud project: its schema is not empty and its migration history is not a complete prefix of the active supabase/migrations history."
+  $targetMatch = [regex]::Match($safetyText, 'TARGET\|(EMPTY_BASELINE_TARGET|BASELINE_READY|COMPATIBLE_PREFIX|INCOMPATIBLE_HISTORY|UNSAFE_TARGET)')
+  if (-not $targetMatch.Success) {
+    throw "Could not identify the cloud migration target state. No cloud migration was run."
   }
+  $targetState = $targetMatch.Groups[1].Value
+
+  $seedStatusLines = @(Invoke-CloudSeedRunner $linkedRef "status")
+  $seedStatusText = $seedStatusLines -join "`n"
+  $seedStatusMatch = [regex]::Match($seedStatusText, 'SEED_BOOTSTRAP\|(none|in_progress|complete)')
+  if (-not $seedStatusMatch.Success) {
+    throw "Could not read the first-install cloud seed status. No migration was run."
+  }
+  $seedBootstrapStatus = $seedStatusMatch.Groups[1].Value
+  $targetIsSafe = $targetState -in @("EMPTY_BASELINE_TARGET", "BASELINE_READY") -or
+    ($targetState -eq "COMPATIBLE_PREFIX" -and $seedBootstrapStatus -eq "in_progress")
+  if (-not $targetIsSafe) {
+    throw "Refusing to push migrations into this cloud project: its schema is not empty and its migration history is not a complete, approved prefix of the active migration history."
+  }
+  $pendingVersions = @([regex]::Matches($safetyText, 'PENDING\|([0-9]+)') | ForEach-Object { $_.Groups[1].Value })
+  $migrationFilesByVersion = @{}
+  foreach ($file in $migrationFiles) {
+    if ($file.Name -notmatch '^([0-9]+)_(.+)\.sql$') {
+      throw "Invalid active migration filename: $($file.Name)"
+    }
+    $migrationFilesByVersion[$Matches[1]] = $file
+  }
+  $pendingFiles = @($pendingVersions | ForEach-Object {
+    if (-not $migrationFilesByVersion.ContainsKey($_)) {
+      throw "Cloud migration ledger returned an unknown pending version: $_"
+    }
+    $migrationFilesByVersion[$_]
+  })
+
+  if ($targetState -eq "EMPTY_BASELINE_TARGET" -and $seedBootstrapStatus -eq "complete") {
+    throw "Cloud target is empty but its initial system seed marker is complete. Reconcile the database state before pushing."
+  }
+  $isInitialSeedBootstrap = $targetState -eq "EMPTY_BASELINE_TARGET" -or $seedBootstrapStatus -eq "in_progress"
 
   Write-Host "Target cloud project: $linkedRef" -ForegroundColor Yellow
-  Write-Host "This command applies pending migrations and safe system reference seeds only. It never resets the cloud database." -ForegroundColor Yellow
-  Write-Host "If a previous reset left orphan sequences behind, the baseline's IF NOT EXISTS clauses absorb them." -ForegroundColor Yellow
-  # في التشغيل الآلي عبر cloud-migrate.ps1 نُمرر التأكيد تلقائياً لأن هدف
-  # الترحيل محدد ومُتحقّق منه في الأعلى (BASELINE_READY) ولا يوجد أي reset.
-  if ($env:CLOUD_PUSH_AUTO_CONFIRM -eq "1") {
-    $confirmation = "CLOUD $linkedRef"
-  } else {
-    $confirmation = Read-Host "Type CLOUD $linkedRef to continue"
+  if ($pendingFiles.Count -eq 0 -and -not $isInitialSeedBootstrap) {
+    Write-Host "Cloud database is up to date." -ForegroundColor Green
+    return
   }
-  if ($confirmation -cne "CLOUD $linkedRef") {
+  if ($pendingFiles.Count -gt 0) {
+    Write-Host "Pending migrations: $($pendingFiles.Count)" -ForegroundColor Cyan
+    $pendingFiles | ForEach-Object { Write-Host "  $($_.Name)" }
+    $confirmationMessage = "Apply these migrations to cloud project $linkedRef?"
+  } else {
+    Write-Host "No migrations are pending; the first-install system seed setup is incomplete." -ForegroundColor Yellow
+    $confirmationMessage = "Finish the first-install system seed setup for cloud project $linkedRef?"
+  }
+
+  # In automation this is set only by the approved deployment job. Interactive
+  # use gets a small Yes/No menu instead of requiring a typed project phrase.
+  if ($env:CLOUD_PUSH_AUTO_CONFIRM -eq "1") {
+    $confirmed = $true
+  } else {
+    $confirmed = Confirm-Migration $confirmationMessage
+  }
+  if (-not $confirmed) {
     throw "Cloud deployment cancelled. No database changes were made."
   }
 
+  if ($isInitialSeedBootstrap -and $seedBootstrapStatus -eq "none") {
+    $beginOutput = @(Invoke-CloudSeedRunner $linkedRef "begin")
+    $beginOutput | ForEach-Object { Write-Host $_ -ForegroundColor Cyan }
+  }
+  if ($isInitialSeedBootstrap) {
+    $bucketOutput = @(Invoke-CloudSeedRunner $linkedRef "bucket-bootstrap")
+    $bucketOutput | ForEach-Object { Write-Host $_ -ForegroundColor Cyan }
+  }
+
   # Use the validated direct connection URI for migration work.
-  Invoke-Supabase db push --db-url $migrationDbUrl
-
-  $seedArgs = @("scripts/db/apply-cloud-seeds.mjs", $linkedRef)
-  node @seedArgs
-  if ($LASTEXITCODE -ne 0) { throw "Cloud seed application failed. The database URL was not printed." }
-
-  Write-Host "Cloud migrations and safe reference seeds completed for $linkedRef." -ForegroundColor Green
-  Write-Host "The migration push used the validated direct database URL."
+  if ($pendingFiles.Count -gt 0) {
+    Invoke-Supabase db push --db-url $migrationDbUrl --yes | Out-Null
+    Write-Host "Applied $($pendingFiles.Count) migration(s) to cloud project $linkedRef." -ForegroundColor Green
+  }
+  if ($isInitialSeedBootstrap) {
+    $seedOutput = @(Invoke-CloudSeedRunner $linkedRef "initial")
+    $seedOutput | ForEach-Object { Write-Host $_ -ForegroundColor Green }
+  }
 }
 finally {
   Pop-Location

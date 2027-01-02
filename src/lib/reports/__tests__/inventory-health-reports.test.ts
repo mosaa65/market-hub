@@ -15,7 +15,7 @@ function fakeSupabase(tables: Record<string, Row[]>) {
   const reads: string[] = [];
   const builder = (table: string) => {
     let rows = [...(tables[table] ?? [])];
-    let orders: string[] = [];
+    const orders: string[] = [];
     let range: [number, number] | null = null;
     let limit: number | null = null;
     const q: any = {

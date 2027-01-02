@@ -85,7 +85,11 @@ function field(line: RawOpeningBalanceLine, snake: string, camel: string): unkno
   return line[snake] ?? line[camel];
 }
 
-function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
+function normalizeLine(
+  raw: unknown,
+  index: number,
+  baseCurrency?: string | null,
+): OpeningBalanceLineInput {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`Opening balance line ${index + 1} is invalid`);
   }
@@ -179,11 +183,36 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
   if (currencyCode && !/^[A-Z]{3}$/.test(currencyCode)) {
     throw new Error(`Opening balance line ${index + 1}: invalid currency code ${currencyCode}`);
   }
-  const exchangeRate =
-    currencyCode != null ? (exchangeRateRaw != null ? exchangeRateRaw : 1) : null;
-  if (exchangeRate != null && (!(exchangeRate > 0) || !Number.isFinite(exchangeRate))) {
+  // H-7: لا يُفترض سعر 1 صامتًا لعملة أجنبية — العملة غير الأساسية تتطلب سعر صرف > 0 صريحًا.
+  // حين تُعرف العملة الأساسية: تطابقها ⇒ السعر 1 (ولا يُقبل سعر غير 1)، وغيرها ⇒ يتطلب سعرًا صريحًا.
+  // وحين لا تُعرف: أي عملة تتطلب سعرًا صريحًا (لا افتراض 1).
+  const base = baseCurrency ? baseCurrency.trim().toUpperCase() : null;
+  if (currencyCode && exchangeRateRaw == null) {
+    if (base && currencyCode === base) {
+      // العملة الأساسية بسعر 1 — مسموح.
+    } else {
+      throw new Error(
+        `Opening balance line ${index + 1}: currency ${currencyCode} requires an explicit positive exchange rate` +
+          (base ? ` (base currency is ${base})` : ""),
+      );
+    }
+  }
+  if (exchangeRateRaw != null && (!(exchangeRateRaw > 0) || !Number.isFinite(exchangeRateRaw))) {
     throw new Error(`Opening balance line ${index + 1}: exchange rate must be positive`);
   }
+  if (
+    currencyCode != null &&
+    base != null &&
+    currencyCode === base &&
+    exchangeRateRaw != null &&
+    exchangeRateRaw !== 1
+  ) {
+    throw new Error(
+      `Opening balance line ${index + 1}: base currency ${currencyCode} must use exchange rate 1`,
+    );
+  }
+  const exchangeRate =
+    currencyCode != null ? (base != null && currencyCode === base ? 1 : exchangeRateRaw) : null;
   const originalAmount = currencyCode != null ? (originalAmountRaw ?? amountCents / 100) : null;
 
   return {
@@ -208,12 +237,15 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
   };
 }
 
-export function normalizeAndBalanceOpeningLines(input: unknown): OpeningBalanceLineInput[] {
+export function normalizeAndBalanceOpeningLines(
+  input: unknown,
+  baseCurrency?: string | null,
+): OpeningBalanceLineInput[] {
   if (!Array.isArray(input) || input.length === 0) {
     throw new Error("Add at least one opening balance line");
   }
 
-  const lines = input.map(normalizeLine);
+  const lines = input.map((raw, index) => normalizeLine(raw, index, baseCurrency));
   const debitCents = lines.reduce(
     (total, line) => total + (line.side === "DEBIT" ? cents(line.amount, "Amount") : 0),
     0,

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { withCurrencySymbol } from "@/lib/format";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CalendarDays, Receipt, TrendingUp, Wallet } from "lucide-react";
@@ -8,6 +9,7 @@ import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge
 import { defaultVisibility } from "@/lib/records/column-registry";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
+import { loadAllReportPages } from "@/lib/reports/load-all-pages";
 import type { ReportKpi } from "@/lib/reports/report-kpis";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
@@ -125,6 +127,13 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
     }),
     [definition, rows, metrics, filters, currencySymbol, visibleColumns],
   );
+  const loadFullExportPayload = useCallback(async (): Promise<ReportExportPayload> => {
+    const full = await loadAllReportPages((pagination) =>
+      executeSalesDailySummaryReport({ data: { ...request, pagination } }),
+    );
+    return { ...exportPayload, rows: full.rows, metrics: full.metrics || metrics };
+  }, [request, exportPayload, metrics]);
+
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
 
   return (
@@ -140,6 +149,7 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
         />
       }
       exportPayload={exportPayload}
+      loadFullExportPayload={loadFullExportPayload}
       toolbar={{
         filterSet: "sales",
         showCompare: false,
@@ -194,7 +204,7 @@ export function DailySummaryTemplate({ definition }: { definition: ReportDefinit
                   />
                   <Tooltip
                     formatter={(value: number) => [
-                      `${formatAmountNumber(value)} ${currencySymbol}`,
+                      `${withCurrencySymbol(formatAmountNumber(value), currencySymbol)}`,
                       "صافي المبيعات",
                     ]}
                   />

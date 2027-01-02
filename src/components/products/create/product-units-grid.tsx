@@ -147,24 +147,28 @@ const DIM_ORDER = ["COUNT", "MASS", "VOLUME", "LENGTH", "AREA", "TIME", "PACKAGI
  */
 const LAYOUT = {
   withBarcode: {
-    grid: "@3xl:grid-cols-[1.75rem_minmax(7.5rem,1.4fr)_minmax(4.75rem,0.75fr)_minmax(5.5rem,1fr)_minmax(5.5rem,1fr)_3.25rem_minmax(6rem,1fr)_3.75rem_1.5rem]",
-    show: "@3xl:grid",
-    hide: "@3xl:hidden",
-    one: "@3xl:col-span-1",
-    block: "@3xl:block",
-    flex: "@3xl:flex",
-    center: "@3xl:items-center",
-    justify: "@3xl:justify-center",
+    grid: "@min-[35.5rem]:grid-cols-[1.5rem_minmax(5.5rem,1.3fr)_minmax(3.75rem,0.6fr)_minmax(4.25rem,1fr)_minmax(4.25rem,1fr)_3rem_minmax(4.5rem,0.8fr)_3.75rem_1.25rem]",
+    show: "@min-[35.5rem]:grid",
+    hide: "@min-[35.5rem]:hidden",
+    one: "@min-[35.5rem]:col-span-1",
+    block: "@min-[35.5rem]:block",
+    flex: "@min-[35.5rem]:flex",
+    center: "@min-[35.5rem]:items-center",
+    justify: "@min-[35.5rem]:justify-center",
+    compact:
+      "@min-[35.5rem]:[&_[data-combo-icon]]:hidden @min-[35.5rem]:[&_[data-combo-meta]]:hidden @min-[50rem]:[&_[data-combo-icon]]:contents",
   },
   noBarcode: {
-    grid: "@2xl:grid-cols-[1.75rem_minmax(7.5rem,1.4fr)_minmax(4.75rem,0.75fr)_minmax(5.5rem,1fr)_minmax(5.5rem,1fr)_3.25rem_3.75rem_1.5rem]",
-    show: "@2xl:grid",
-    hide: "@2xl:hidden",
-    one: "@2xl:col-span-1",
-    block: "@2xl:block",
-    flex: "@2xl:flex",
-    center: "@2xl:items-center",
-    justify: "@2xl:justify-center",
+    grid: "@lg:grid-cols-[1.5rem_minmax(6rem,1.3fr)_minmax(3.75rem,0.6fr)_minmax(4.25rem,1fr)_minmax(4.25rem,1fr)_3rem_3.75rem_1.25rem]",
+    show: "@lg:grid",
+    hide: "@lg:hidden",
+    one: "@lg:col-span-1",
+    block: "@lg:block",
+    flex: "@lg:flex",
+    center: "@lg:items-center",
+    justify: "@lg:justify-center",
+    compact:
+      "@lg:[&_[data-combo-icon]]:hidden @lg:[&_[data-combo-meta]]:hidden @min-[46rem]:[&_[data-combo-icon]]:contents",
   },
 } as const;
 type Layout = (typeof LAYOUT)[keyof typeof LAYOUT];
@@ -472,7 +476,7 @@ export function ProductUnitsGrid({
   ) => (
     <div data-grid-row={rowIndex} data-grid-col="usage" className="min-w-0">
       <CellLabel L={L}>{ar ? "الاستخدام" : "Used for"}</CellLabel>
-      <div className="flex h-8 items-center gap-0.5">
+      <div className="flex h-8 items-center justify-center gap-1">
         {(
           [
             {
@@ -480,18 +484,18 @@ export function ProductUnitsGrid({
               on: sell && canSell,
               allowed: canSell,
               label: ar ? "بيع" : "Sell",
-              icon: <ShoppingCart className="size-3" />,
+              icon: <ShoppingCart className="size-3.5" />,
               isDefault: isDefaultSale,
-              tone: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+              tone: "border-emerald-500/45 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300",
             },
             {
               flag: "can_purchase" as const,
               on: buy && canPurchase,
               allowed: canPurchase,
               label: ar ? "شراء" : "Buy",
-              icon: <ShoppingBag className="size-3" />,
+              icon: <ShoppingBag className="size-3.5" />,
               isDefault: isDefaultPurchase,
-              tone: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+              tone: "border-sky-500/45 bg-sky-500/12 text-sky-600 dark:text-sky-300",
             },
           ] as const
         ).map((pill) => (
@@ -509,16 +513,20 @@ export function ProductUnitsGrid({
                 : pill.label
             }
             className={cn(
-              "relative inline-flex h-7 min-w-0 flex-1 items-center justify-center gap-0.5 rounded-md border text-[10px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-              pill.on ? pill.tone : "border-border/70 text-muted-foreground/70",
+              "relative grid size-7 shrink-0 place-items-center rounded-full border text-[10px] font-bold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+              pill.on
+                ? cn(pill.tone, "shadow-xs")
+                : "border-dashed border-border/80 bg-transparent text-muted-foreground/45 hover:text-muted-foreground",
+              onToggle && pill.allowed && "hover:scale-105 active:scale-95",
               !onToggle && "cursor-default",
               !pill.allowed && "opacity-40",
             )}
           >
             {pill.icon}
-            <span className={L.hide}>{pill.label}</span>
             {pill.isDefault && pill.on && (
-              <Crown className="absolute -top-1.5 end-0 size-2.5 text-amber-500" aria-hidden />
+              <span className="absolute -top-1 -end-1 grid size-3.5 place-items-center rounded-full bg-amber-400 text-white ring-2 ring-card">
+                <Crown className="size-2" aria-hidden />
+              </span>
             )}
           </button>
         ))}
@@ -579,7 +587,7 @@ export function ProductUnitsGrid({
       {/* رأس الجدول — حين تتسع الحاوية للسطر الواحد */}
       <div
         className={cn(
-          "hidden items-center gap-1.5 rounded-lg border border-border/60 bg-muted/35 px-1.5 py-1 text-[10px] font-bold text-muted-foreground",
+          "hidden items-center gap-1.5 rounded-xl border border-border/60 bg-gradient-to-b from-muted/50 to-muted/25 px-1.5 py-1.5 text-[10px] font-bold text-muted-foreground",
           L.show,
           L.grid,
         )}
@@ -603,7 +611,7 @@ export function ProductUnitsGrid({
         {/* ═══ صف وحدة الأساس ═══ */}
         <div
           className={cn(
-            "grid grid-cols-2 items-end gap-1.5 rounded-lg border border-primary/25 bg-gradient-to-l from-primary/[0.06] via-card to-card p-1.5 shadow-xs @md:grid-cols-4",
+            "grid grid-cols-2 items-end gap-1.5 rounded-xl border border-primary/25 bg-gradient-to-l from-primary/[0.07] via-card to-card p-1.5 shadow-xs @md:grid-cols-4",
             L.center,
             L.grid,
           )}
@@ -611,7 +619,7 @@ export function ProductUnitsGrid({
           <span
             className={cn("col-span-2 flex items-center gap-1 @md:col-span-4", L.one, L.justify)}
           >
-            <span className="grid size-5 place-items-center rounded bg-primary text-[10px] font-black text-primary-foreground">
+            <span className="grid size-6 place-items-center rounded-full bg-gradient-to-br from-primary to-primary/75 text-[10px] font-black text-primary-foreground shadow-sm ring-2 ring-primary/15">
               {toSystemDigits(1)}
             </span>
             <span className={cn("flex-1 text-[11px] font-bold text-primary", L.hide)}>
@@ -625,7 +633,7 @@ export function ProductUnitsGrid({
           <div data-grid-row={0} data-grid-col="unit" className={cn("col-span-2 min-w-0", L.one)}>
             <CellLabel L={L}>{ar ? "وحدة الأساس" : "Base unit"}</CellLabel>
             <div className="flex items-center gap-1">
-              <div className="min-w-0 flex-1">
+              <div className={cn("min-w-0 flex-1", L.compact)}>
                 <FormCombobox
                   title={ar ? "وحدة الأساس" : "Base unit"}
                   subtitle={
@@ -774,7 +782,7 @@ export function ProductUnitsGrid({
             <div
               key={row.key}
               className={cn(
-                "group grid grid-cols-2 items-end gap-1.5 rounded-lg border bg-card p-1.5 transition @md:grid-cols-4",
+                "group grid grid-cols-2 items-end gap-1.5 rounded-xl border bg-card p-1.5 transition @md:grid-cols-4",
                 isAnchor
                   ? "border-amber-500/45 bg-amber-500/[0.04]"
                   : "border-border/70 hover:border-primary/25",
@@ -792,15 +800,16 @@ export function ProductUnitsGrid({
               >
                 <span
                   className={cn(
-                    "grid size-5 place-items-center rounded border border-border/70 bg-surface-2 font-mono text-[10px] font-bold text-muted-foreground",
+                    "grid size-6 place-items-center rounded-full bg-violet-500/12 font-mono text-[10px] font-black text-violet-600 ring-1 ring-violet-500/25 dark:text-violet-300",
                     "hidden",
-                    L.flex,
+                    L.show,
+                    "mx-auto",
                   )}
                 >
                   {toSystemDigits(rowIndex + 1)}
                 </span>
                 <span className={cn("flex items-center gap-1", L.hide)}>
-                  <span className="grid size-5 place-items-center rounded border border-border/70 bg-surface-2 font-mono text-[10px] font-bold text-muted-foreground">
+                  <span className="grid size-6 place-items-center rounded-full bg-violet-500/12 font-mono text-[10px] font-black text-violet-600 ring-1 ring-violet-500/25 dark:text-violet-300">
                     {toSystemDigits(rowIndex + 1)}
                   </span>
                   <span className="text-[11px] font-semibold text-muted-foreground">
@@ -828,7 +837,7 @@ export function ProductUnitsGrid({
               >
                 <CellLabel L={L}>{ar ? "الوحدة" : "Unit"}</CellLabel>
                 <div className="flex items-center gap-1">
-                  <div className="min-w-0 flex-1">
+                  <div className={cn("min-w-0 flex-1", L.compact)}>
                     <FormCombobox
                       title={ar ? "وحدة إضافية" : "Extra unit"}
                       subtitle={
@@ -956,7 +965,7 @@ export function ProductUnitsGrid({
                   onClick={() => removeRow(row.key)}
                   aria-label={ar ? "حذف الوحدة" : "Remove unit"}
                   title="Alt+Delete"
-                  className="grid size-6 place-items-center rounded-md text-muted-foreground/60 opacity-60 transition hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100"
+                  className="grid size-6 place-items-center rounded-full text-muted-foreground/60 opacity-60 transition hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100"
                 >
                   <Trash2 className="size-3.5" />
                 </button>

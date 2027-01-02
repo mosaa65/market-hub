@@ -108,7 +108,7 @@ function useHrPayrollLineComponents(lineId: string | null) {
   });
 }
 
-function useHrPayrollRunActions() {
+export function useHrPayrollRunActions() {
   const qc = useQueryClient();
   const invalidate = (id?: string) => {
     void qc.invalidateQueries({ queryKey: [...hrKeys.all, "payroll-runs"] });
@@ -116,8 +116,11 @@ function useHrPayrollRunActions() {
   };
 
   const create = useMutation({
-    mutationFn: (dto: { period_id: string; notes?: string | null }) =>
-      nestApi.hr.createPayrollRun(dto),
+    mutationFn: (dto: {
+      period_id: string;
+      notes?: string | null;
+      currency_code?: string | null;
+    }) => nestApi.hr.createPayrollRun(dto),
     onSuccess: () => {
       invalidate();
       toast.success("تم إنشاء التشغيلة");

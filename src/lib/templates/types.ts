@@ -1,4 +1,4 @@
-import { toSystemDigits, formatAmountNumber } from "@/lib/format-preferences";
+import { toSystemDigits, formatAmountNumber, getCurrencyDirection } from "@/lib/format-preferences";
 import type { PaperProfileId } from "./paper-profiles";
 
 export type DocumentType =
@@ -317,23 +317,34 @@ export function productNameWithoutUnit(product: unknown, unit?: unknown): string
  *
  * `sign` يُلصق بالرقم ("-" للخصم، "+" للضريبة). القيمة السالبة تُكتب بإشارة.
  */
-export function formatMoney(n?: number, cur = "", sign?: "-" | "+"): string {
+export function formatMoney(
+  n?: number,
+  cur = "",
+  sign?: "-" | "+",
+  dir?: "rtl" | "ltr",
+): string {
   const value = Number(n ?? 0);
   const safe = Number.isFinite(value) ? value : 0;
   const negative = safe < 0 && !sign;
   const formatted = toSystemDigits(formatAmountNumber(Math.abs(safe)));
   const prefix = sign === "-" || negative ? "−" : sign === "+" ? "+" : "";
   const symbol = String(cur ?? "").trim();
+  const resolvedDir = getCurrencyDirection(dir);
+  const curHtml = symbol
+    ? `<span class="vx-cur" style="font-size:.86em;font-weight:inherit;opacity:.82">${escapeHtml(symbol)}</span>`
+    : "";
+  const numHtml = `<span class="vx-num" dir="ltr" style="direction:ltr;unicode-bidi:isolate">\u2066${prefix}${formatted}\u2069</span>`;
   return `<span class="vx-money" dir="ltr" style="display:inline-flex;flex-direction:row;align-items:baseline;gap:.28em;direction:ltr;unicode-bidi:isolate;white-space:nowrap">${
-    symbol
-      ? `<span class="vx-cur" style="font-size:.86em;font-weight:inherit;opacity:.82">${escapeHtml(symbol)}</span>`
-      : ""
-  }<span class="vx-num" dir="ltr" style="direction:ltr;unicode-bidi:isolate">\u2066${prefix}${formatted}\u2069</span></span>`;
+    resolvedDir === "ltr" ? `${numHtml}${curHtml}` : `${curHtml}${numHtml}`
+  }</span>`;
 }
 
-/** نسخة نصية (بدون HTML) — للـ QR وESC/POS والنصوص الخام: الرمز أولًا. */
-export function formatMoneyText(n?: number, cur = ""): string {
+/** نسخة نصية (بدون HTML) — للـ QR وESC/POS والنصوص الخام: حسب اللغة (الرمز أولًا في العربي، وآخرًا في الإنجليزي). */
+export function formatMoneyText(n?: number, cur = "", dir?: "rtl" | "ltr"): string {
   const formatted = toSystemDigits(formatAmountNumber(Number(n ?? 0)));
   const symbol = String(cur ?? "").trim();
-  return symbol ? `${symbol} ${formatted}` : formatted;
+  if (!symbol) return formatted;
+  return getCurrencyDirection(dir) === "ltr"
+    ? `${formatted} ${symbol}`
+    : `${symbol} ${formatted}`;
 }

@@ -1,5 +1,16 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+trap {
+    $previousColor = [Console]::ForegroundColor
+    try {
+        [Console]::ForegroundColor = [ConsoleColor]::Red
+        [Console]::Error.WriteLine("ERROR: $($_.Exception.Message)")
+    }
+    finally {
+        [Console]::ForegroundColor = $previousColor
+    }
+    exit 1
+}
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $StackDir = Join-Path $RepoRoot "deploy/supabase-stack"
@@ -22,6 +33,42 @@ function Read-EnvValue([string]$Path, [string]$Name) {
     return $foundRows[0].Substring($prefix.Length).Trim()
 }
 
+function Confirm-Migration([string]$Message) {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+        throw "Interactive migration confirmation requires a terminal."
+    }
+
+    $selected = 1
+    [Console]::WriteLine($Message)
+    [Console]::WriteLine("Use the arrow keys to choose Yes or No, then press Enter. Esc cancels.")
+    while ($true) {
+        [Console]::Write("`r  ")
+        if ($selected -eq 0) {
+            Write-Host "[ Yes ]" -ForegroundColor Green -NoNewline
+            [Console]::Write("    No       ")
+        }
+        else {
+            [Console]::Write("  Yes       ")
+            Write-Host "[ No ]" -ForegroundColor Yellow -NoNewline
+            [Console]::Write("   ")
+        }
+
+        $key = [Console]::ReadKey($true).Key
+        switch ($key) {
+            { $_ -in @([ConsoleKey]::LeftArrow, [ConsoleKey]::UpArrow) } { $selected = 0 }
+            { $_ -in @([ConsoleKey]::RightArrow, [ConsoleKey]::DownArrow) } { $selected = 1 }
+            ([ConsoleKey]::Enter) {
+                [Console]::WriteLine()
+                return $selected -eq 0
+            }
+            ([ConsoleKey]::Escape) {
+                [Console]::WriteLine()
+                return $false
+            }
+        }
+    }
+}
+
 foreach ($path in @($StackEnvPath, $AppEnvPath, $ComposePath, $OverridePath, $AdminMigrationRunner)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Local production setup is incomplete: $path"
@@ -39,16 +86,18 @@ $versions = @{}
 $migrations = @(Get-ChildItem -LiteralPath $MigrationPath -Filter "*.sql" -File | Sort-Object Name)
 $isBaselineOnly = $migrations.Count -eq 17
 if (-not $isBaselineOnly) {
-    Write-Host "Found $($migrations.Count) migrations in supabase/migrations (baseline + forward migrations)." -ForegroundColor Cyan
-    Write-Host "Running incremental local Docker migration runner (supabase_admin)..." -ForegroundColor Cyan
+    Write-Host "Checking pending local Docker migrations..." -ForegroundColor Cyan
     Push-Location $RepoRoot
     try {
-        & $AdminMigrationRunner -DryRun
-        $confirmation = (Read-Host "Type yes to apply pending migrations").Trim()
-        if ($confirmation -notin @("y", "yes", "Y", "YES")) {
+        $preview = @(& $AdminMigrationRunner -DryRun)
+        $preview | ForEach-Object { Write-Host $_ }
+        if (($preview -join "`n") -match "Local Docker database is up to date") {
+            return
+        }
+        if (-not (Confirm-Migration "Apply the pending local Docker migrations?")) {
             throw "Cancelled; no migration was run."
         }
-        & $AdminMigrationRunner -Yes -ApplySystemSeeds
+        & $AdminMigrationRunner -Yes -InitializeSystemSeedsOnFreshDatabase -ApplyLocalProductionSeedsOnFreshDatabase
     }
     finally {
         Pop-Location
@@ -75,9 +124,8 @@ if ($PostgresPassword -notmatch '^[A-Fa-f0-9]{32}$') {
     throw "The generated Postgres password is missing or has an unexpected format. No migration was run."
 }
 
-Write-Host "This applies the 17 baseline migrations to the local Docker production database. It does not reset or delete data."
-$confirmation = (Read-Host "Type yes to continue").Trim()
-if ($confirmation -notin @("y", "yes", "Y", "YES", "APPLY SELF-HOSTED MIGRATIONS")) {
+Write-Host "This installs the 17 baseline migrations in the empty local Docker database. It does not reset or delete data."
+if (-not (Confirm-Migration "Install the baseline migrations and initial system seeds?")) {
     throw "Cancelled; no migration was run."
 }
 
@@ -119,12 +167,7 @@ SELECT
     Push-Location $RepoRoot
     try {
         & $AdminMigrationRunner -DryRun
-        & $AdminMigrationRunner
-
-        & node scripts/db/apply-selfhosted-seeds.mjs
-        if ($LASTEXITCODE -ne 0) {
-            throw "System seed application failed with exit code $LASTEXITCODE."
-        }
+        & $AdminMigrationRunner -Yes -InitializeSystemSeedsOnFreshDatabase -ApplyLocalProductionSeedsOnFreshDatabase
 
         # Verification after the build: the 17 files must be recorded in order,
         # no anon-executable function may remain, and every public function must
@@ -151,8 +194,6 @@ SELECT 'tables' AS check, count(*)::text AS result
         if ($LASTEXITCODE -ne 0) {
             throw "Post-build verification query failed."
         }
-        $verifyRows | ForEach-Object { Write-Host "  $_" }
-
         $ledgerRows = ($verifyRows | Where-Object { $_ -like 'ledger|*' })
         if ($ledgerRows -notmatch '^ledger\|17 rows, latest 017') {
             throw "Post-build verification failed: expected 17 applied migrations ending at 017. Got: $ledgerRows"

@@ -8,6 +8,7 @@
  * المفاتيح: Enter من المبلغ إلى البيان ثم إلى السطر التالي، وبعد آخر سطر ينتقل
  * التركيز إلى القسم التالي (onExitForward).
  */
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import {
   Coins,
@@ -300,7 +301,7 @@ export function ProductionCostLinesGrid({
             {toSystemDigits(lines.length)} بند
           </span>
           <span className="font-mono font-black text-foreground">
-            {fmtNum(total)} {currency}
+            {withCurrencySymbol(fmtNum(total), currency)}
           </span>
         </div>
       </div>

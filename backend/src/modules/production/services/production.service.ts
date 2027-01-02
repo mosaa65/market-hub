@@ -1061,6 +1061,9 @@ export class ProductionService {
 
       const todayStr = businessTodayKey();
       const productionDate = input.productionDate ?? todayStr;
+      if (typeof this.accountingService.assertPeriodOpen === "function") {
+        await this.accountingService.assertPeriodOpen(tx, productionDate);
+      }
       const orderNumber = await this.productionRepo.nextProductionOrderNumber(tx);
 
       const orderId = await this.productionRepo.insertProductionOrder(tx, {
@@ -1235,6 +1238,7 @@ export class ProductionService {
             ownerId: null,
             signedQty: -baseQty,
             unitCost: origUnitCost,
+            exactValue: origStockCost > 0 ? origStockCost : undefined,
             movementKind: "ADJUSTMENT",
             sourceType: "production_order_edit_reversal",
             sourceId: orderId,
@@ -1361,83 +1365,118 @@ export class ProductionService {
     input: ReverseProductionOrderDto,
   ): Promise<{ ok: boolean }> {
     return this.txRunner.withTransaction(async (tx) => {
-      await this.assertProductionRole(session, tx);
+      await this.assertProductionEditRole(session, tx);
 
       const reason = (input.reason ?? "").trim();
       if (reason.length < 3) {
         throw new BusinessRuleError("سبب العكس مطلوب (٣ أحرف على الأقل) لتوثيق إلغاء أمر الإنتاج");
       }
 
-      const order = await this.productionRepo.lockProductionOrder(tx, input.orderId);
-      if (!order) throw new NotFoundError("production order", input.orderId);
-      if (order.status !== "POSTED") {
+      const header = await this.productionRepo.lockProductionOrderForEdit(tx, input.orderId);
+      if (!header) throw new NotFoundError("production order", input.orderId);
+      if (header.status !== "POSTED") {
         throw new BusinessRuleError(
-          `لا يمكن عكس أمر إنتاج حالته الحالية: ${order.status} — العكس مسموح من الحالة POSTED فقط`,
+          `لا يمكن عكس أمر إنتاج حالته الحالية: ${header.status} — العكس مسموح من الحالة POSTED فقط`,
         );
       }
 
-      // 1. عكس حركات المخزون بالتكلفة الأصلية (لا بالمتوسط الحالي) حتى يطابق رصيد المخزون
-      // عكس القيود. المواد تعود أولاً ثم تُسحب النواتج (الشوال المسترد قد صُرف في التشغيلة نفسها).
-      const materials = await this.productionRepo.getOrderMaterialsSnapshot(tx, input.orderId);
-      for (const mat of materials) {
-        const baseQty = Number(mat.base_quantity);
-        if (!(baseQty > 0)) continue;
-        await this.stockEngine.postStockDelta(tx, {
-          productId: mat.product_id,
-          warehouseId: order.warehouse_id,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: baseQty,
-          unitCost: Number(mat.unit_cost || 0),
-          movementKind: "ADJUSTMENT",
-          sourceType: "production_reversal",
-          sourceId: input.orderId,
-          note: `عكس أمر إنتاج ${order.order_number} — إعادة خامات`,
-          actorId: session.userId,
-          movementTypeLegacy: "adjustment",
-        });
-      }
-
-      const outputs = await this.productionRepo.getOrderOutputsSnapshot(tx, input.orderId);
-      for (const out of outputs) {
-        const baseQty = Number(out.base_quantity);
-        if (!(baseQty > 0)) continue;
-        const origStockCost = Number(out.actual_stock_cost || out.allocated_cost || 0);
-        await this.stockEngine.postStockDelta(tx, {
-          productId: out.product_id,
-          warehouseId: order.warehouse_id,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: -baseQty,
-          unitCost:
-            origStockCost > 0 ? roundN(origStockCost / baseQty, 6) : Number(out.unit_cost || 0),
-          movementKind: "ADJUSTMENT",
-          sourceType: "production_reversal",
-          sourceId: input.orderId,
-          note:
-            out.output_role === "RECOVERY"
-              ? `عكس أمر إنتاج ${order.order_number} — سحب أكياس مستردة`
-              : `عكس أمر إنتاج ${order.order_number} — سحب إنتاج تام`,
-          actorId: session.userId,
-          movementTypeLegacy: "adjustment",
-        });
-      }
-
-      // 2. عكس كافة القيود المرتبطة بالتشغيلة: المواد والإقفال وقيود تحميل المصروفات
-      // (قيد التحميل مصدره سطر التخصيص لا الأمر، فكان يبقى مرحلاً ويترك رصيداً في 1312).
-      const journalEntries = await this.productionRepo.findAllOrderJournalEntriesToReverse(
+      const blockers = await this.productionRepo.checkProductionOrderBlockers(
         tx,
         input.orderId,
+        header,
       );
-      for (const je of journalEntries) {
-        await this.accountingService.reverseJournalEntryInner(tx, session, {
-          entryId: je.id,
-          reason: `عكس أمر إنتاج ${order.order_number}: ${reason}`,
-        });
+      if (blockers.length > 0) {
+        throw new BusinessRuleError(blockers[0]);
       }
 
-      // 3. تحديث الحالة مع أعمدة التدقيق
-      await this.productionRepo.reverseOrderAudit(tx, input.orderId, reason, session.userId);
+      await this.accountingService.assertPeriodOpen(tx, header.production_date);
+
+      await tx.query("SELECT set_config('app.production_edit', 'on', true)");
+      try {
+        // 1. عكس حركات المخزون بالتكلفة الأصلية (لا بالمتوسط الحالي) حتى يطابق رصيد المخزون
+        // عكس القيود. المواد تعود أولاً ثم تُسحب النواتج (الشوال المسترد قد صُرف في التشغيلة نفسها).
+        const materials = await this.productionRepo.getOrderMaterialsSnapshot(tx, input.orderId);
+        for (const mat of materials) {
+          const baseQty = Number(mat.base_quantity);
+          if (!(baseQty > 0)) continue;
+          await this.stockEngine.postStockDelta(tx, {
+            productId: mat.product_id,
+            warehouseId: header.warehouse_id,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: baseQty,
+            unitCost: Number(mat.unit_cost || 0),
+            movementKind: "ADJUSTMENT",
+            sourceType: "production_reversal",
+            sourceId: input.orderId,
+            note: `عكس أمر إنتاج ${header.order_number} — إعادة خامات`,
+            actorId: session.userId,
+            movementTypeLegacy: "adjustment",
+          });
+        }
+
+        const outputs = await this.productionRepo.getOrderOutputsSnapshot(tx, input.orderId);
+        for (const out of outputs) {
+          const baseQty = Number(out.base_quantity);
+          if (!(baseQty > 0)) continue;
+          const origStockCost = Number(out.actual_stock_cost || out.allocated_cost || 0);
+          await this.stockEngine.postStockDelta(tx, {
+            productId: out.product_id,
+            warehouseId: header.warehouse_id,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: -baseQty,
+            unitCost:
+              origStockCost > 0 ? roundN(origStockCost / baseQty, 6) : Number(out.unit_cost || 0),
+            exactValue: origStockCost > 0 ? origStockCost : undefined,
+            movementKind: "ADJUSTMENT",
+            sourceType: "production_reversal_output",
+            sourceId: input.orderId,
+            note:
+              out.output_role === "RECOVERY"
+                ? `عكس أمر إنتاج ${header.order_number} — سحب أكياس مستردة`
+                : `عكس أمر إنتاج ${header.order_number} — سحب إنتاج تام`,
+            actorId: session.userId,
+            movementTypeLegacy: "adjustment",
+          });
+        }
+
+        // 2. استرجاع دفعات المواد المستهلكة وخصم دفعات النواتج مع الإبقاء على السجل للتدقيق
+        await this.productionRepo.restoreBatchesForReversal(tx, input.orderId);
+
+        // 3. عكس كافة القيود المرتبطة بالتشغيلة وقيود التكاليف المباشرة بتاريخها الأصلي
+        const journalEntries = await this.productionRepo.findAllOrderJournalEntriesToReverse(
+          tx,
+          input.orderId,
+        );
+        const inlineDirectCostEntries = await this.productionRepo.findInlineDirectCostEntries(
+          tx,
+          input.orderId,
+        );
+        for (const je of journalEntries) {
+          await this.accountingService.reverseJournalEntryInner(tx, session, {
+            entryId: je.id,
+            reason: `عكس أمر إنتاج ${header.order_number}: ${reason}`,
+            reversalDate: je.entry_date,
+          });
+        }
+        for (const dcJe of inlineDirectCostEntries) {
+          await this.accountingService.reverseJournalEntryInner(tx, session, {
+            entryId: dcJe.je_id,
+            reason: `عكس تكلفة مباشرة لأمر إنتاج ${header.order_number}: ${reason}`,
+            reversalDate: dcJe.je_date,
+          });
+        }
+
+        // 4. تحديث الحالة إلى REVERSED أولاً ثم عكس مستندات المصروف المباشر لتفادي حارس guard_allocated_expense_reversal
+        await this.productionRepo.reverseOrderAudit(tx, input.orderId, reason, session.userId);
+        await this.productionRepo.markDirectCostExpensesReversed(
+          tx,
+          inlineDirectCostEntries.map((d) => d.expense_entry_id),
+        );
+      } finally {
+        await tx.query("SELECT set_config('app.production_edit', 'off', true)");
+      }
 
       return { ok: true };
     });
@@ -1469,6 +1508,9 @@ export class SmartManufactureService {
   ): Promise<{ ok: boolean; ref: string }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertProductionRole(session, tx);
+      if (typeof this.accountingService.assertPeriodOpen === "function") {
+        await this.accountingService.assertPeriodOpen(tx, businessTodayKey());
+      }
 
       if (input.grainQty <= 0) {
         throw new BusinessRuleError("كمية القمح يجب أن تكون أكبر من صفر");

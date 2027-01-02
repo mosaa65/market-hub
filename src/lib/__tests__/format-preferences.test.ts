@@ -1,4 +1,4 @@
-import { formatQuantity, money } from "../format";
+import { formatQuantity, money, signedMoney, stripBidiMarks } from "../format";
 import {
   formatFormalDateTime,
   formatRevisionVersion,
@@ -40,6 +40,34 @@ check(
   /[0-9,]+(?:\.[0-9]+)?\u2069?$/.test(money(1234.5)) && !/[٠-٩]/.test(money(1234.5)),
   true,
 );
+const signedAmount = stripBidiMarks(signedMoney(1009, "YER", "+"));
+check(
+  "Arabic mode: currency precedes amount and the plus sign stays beside the number",
+  signedAmount,
+  "ر.ي\u00a0+1,009",
+);
+check(
+  "Arabic mode: minus sign remains inside the isolated money value",
+  stripBidiMarks(signedMoney(1009, "YER", "−")),
+  "ر.ي\u00a0−1,009",
+);
+check(
+  "Arabic mode: LRM isolates prevent Unicode Bidi from flipping Arabic currency right",
+  signedMoney(1009, "YER"),
+  "\u2066\u200eر.ي\u200e\u00a01,009\u2069",
+);
+values.set("lang_v2", "en");
+check(
+  "English mode: number precedes currency symbol with LRM isolation",
+  signedMoney(1009, "USD"),
+  "\u2066\u200e1,009\u00a0\u200e$\u200e\u2069",
+);
+check(
+  "English mode: stripped string shows amount before currency and keeps sign on number",
+  stripBidiMarks(signedMoney(1009, "YER", "−")),
+  "−1,009\u00a0ر.ي",
+);
+values.delete("lang_v2");
 check(
   "Latin date/time honours the preference",
   /[٠-٩]/.test(formatFormalDateTime("2026-11-04T13:05:00Z", { isRtl: true }).full),

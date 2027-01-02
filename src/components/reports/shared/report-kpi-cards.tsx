@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -52,7 +53,7 @@ export function formatKpi(kpi: Pick<ReportKpi, "value" | "kind">, currency: stri
   if (kpi.value === null) return "—";
   if (kpi.kind === "count") return toSystemDigits(String(Math.round(kpi.value)));
   if (kpi.kind === "percent") return `${toSystemDigits(kpi.value.toFixed(1))}%`;
-  return `${formatAmountNumber(kpi.value)} ${currency}`.trim();
+  return `${withCurrencySymbol(formatAmountNumber(kpi.value), currency)}`.trim();
 }
 
 interface ReportKpiCardsProps {
@@ -122,11 +123,16 @@ export function ReportKpiCards({
 export function ReportKpiSection({
   definition,
   currencySymbol,
+  serverMetrics,
 }: {
   definition: ReportDefinition;
   currencySymbol: string;
+  serverMetrics?: Record<string, unknown> | null;
 }) {
-  const { kpis, loading, hasCurrent, compareRange, compare } = useReportKpis(definition);
+  const { kpis, loading, hasCurrent, compareRange, compare } = useReportKpis(
+    definition,
+    serverMetrics,
+  );
   return (
     <ReportKpiCards
       kpis={kpis}

@@ -2,7 +2,7 @@
 
 مرحباً بك في الفهرس الموحد لتوثيق نظام **Vortex ERP (Market Hub)**. كل فئة توثيقية لها مجلد مستقل وفهرس داخلي (`README.md`) يسهّل الوصول إلى أي مستند بأقل عدد من الخطوات.
 
-> **مرجع التشغيل الوحيد:** [Docker وقاعدة البيانات والنشر](../deployment/database-and-docker-commands.md)
+> **أوامر التشغيل:** [README المشروع](../README.md#operations) هو نقطة الدخول، وتفاصيل كل مسار في [أدلة النشر](../deployment/development-and-local-docker.md) و[الترحيلات](../deployment/database-migrations.md) و[النسخ والاستعادة](../deployment/backup-and-restore.md) و[إصدارات العملاء](../deployment/customer-release-install-update.md).
 > **للتطوير والشروحات:** مجلد [`development/`](../development/README.md) — **مستقل تماماً عن هذا المجلد** (تعليمات التطوير، البيئة، والـ Agent، وكل الشروحات `*_guide_*`).
 >
 > هذا المجلد (`docs/`) مخصص لـ **الخطط والتقارير والتوثيق والتدقيق والأرشيف** فقط.
@@ -16,8 +16,8 @@
 | [`architecture/`](architecture/README.md) | المعمارية والمراجعات | مراجعات المعمارية، مخاطر NestJS، وتدقيق الطباعة. (الأدلة الشارحة في `development/guides/architecture/`). |
 | [`decisions/`](decisions/README.md) | القرارات المعمارية (ADR) | `ADR-001`…`ADR-008` + سجل القرارات `DECISIONS-LOG.md`. |
 | [`database/`](database/README.md) | قاعدة البيانات | مرجع مخطط التصنيع، وروابط قواعد الترحيلات والبذور. |
-| دليل التشغيل | النشر | [Docker وقاعدة البيانات والحزم والتثبيت والتحديث](../deployment/database-and-docker-commands.md). |
-| [`operations/`](operations/README.md) | التشغيل | دليل التشغيل الموحد، وثائق النسخ الاحتياطي. |
+| دليل التشغيل | النشر | [README وأوامر التشغيل](../README.md#operations)، مع [ترحيل قواعد البيانات](../deployment/database-migrations.md)، و[النسخ والاستعادة](../deployment/backup-and-restore.md)، و[إصدارات العملاء](../deployment/customer-release-install-update.md). |
+| [`operations/`](operations/README.md) | التشغيل | أدلة النسخ والاستعادة وشروحات محرك النسخ الاحتياطي. |
 | [`accounting/`](accounting/README.md) | المحاسبة | أدلة وتدقيقات المحاسبة والتكاليف. |
 | [`audits/`](audits/README.md) | التدقيق الفني | تقارير التدقيق (المالية، المخزون، المصروفات، الباكند). |
 | [`reports/`](reports/README.md) | التقارير | تقارير التنفيذ والتسليم والفحص. |

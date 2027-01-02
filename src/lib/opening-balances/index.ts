@@ -5,7 +5,9 @@
  * مع توجيه الحسابات إلى دفتر الأستاذ العام.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 import { formatAmountNumber } from "@/lib/format-preferences";
+import { money } from "@/lib/format";
 import { openingBalanceFn } from "@/functions/stock/opening-balance";
 import {
   adjustPostedOpeningBalanceFn,
@@ -329,14 +331,12 @@ export interface CashboxItem {
 }
 
 export async function fetchCashboxes(): Promise<CashboxItem[]> {
-  return unwrap(
-    await db
-      .from("cashboxes")
-      .select("id, name_ar, name_en, code, account_id, warehouse_id, is_default, is_active")
-      .eq("is_active", true)
-      .order("is_default", { ascending: false }),
-    "تعذّر تحميل الصناديق",
-  ) as CashboxItem[];
+  // E4: قراءة الأوعية من الخادم (نفس عقد treasury/vessels) لا من Supabase مباشرةً.
+  const res = await nestApi.treasuryVessels.listCashboxes({ includeInactive: false });
+  const rows = (res.cashboxes ?? []) as unknown as CashboxItem[];
+  return rows
+    .filter((c) => c.is_active)
+    .sort((a, b) => Number(b.is_default) - Number(a.is_default));
 }
 
 export interface BankAccountItem {
@@ -354,16 +354,12 @@ export interface BankAccountItem {
 }
 
 export async function fetchBankAccounts(): Promise<BankAccountItem[]> {
-  return unwrap(
-    await db
-      .from("company_bank_accounts")
-      .select(
-        "id, name_ar, kind, bank_name, account_number, account_id, is_default, is_active, currency_code, currency",
-      )
-      .eq("is_active", true)
-      .order("is_default", { ascending: false }),
-    "تعذّر تحميل الحسابات البنكية والمحافظ",
-  ) as BankAccountItem[];
+  // E4: قراءة الأوعية من الخادم (نفس عقد treasury/vessels) لا من Supabase مباشرةً.
+  const res = await nestApi.treasuryVessels.listBankAccounts({ includeInactive: false });
+  const rows = (res.accounts ?? []) as unknown as BankAccountItem[];
+  return rows
+    .filter((a) => a.is_active)
+    .sort((a, b) => Number(b.is_default) - Number(a.is_default));
 }
 
 async function fetchWarehouses(): Promise<{ id: string; name_ar: string | null; name: string }[]> {
@@ -456,7 +452,7 @@ export async function reverseOpeningDocument(documentId: string, reason: string)
 
 /* -------------------------------------------------------------- helpers */
 
-export const yer = (v: number | null | undefined) => `${formatAmountNumber(v ?? 0)}\u00A0ر.ي`;
+export const yer = (v: number | null | undefined) => money(v ?? 0);
 
 /** رمز العملة فقط — للاستخدام بعد رقم مكتوب يدويًا في الواجهة. */
 const YER_SYMBOL = "ر.ي";

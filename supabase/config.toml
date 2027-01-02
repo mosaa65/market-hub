@@ -1,7 +1,8 @@
 project_id = "lnpyovtnedqrmxtrojjs"
 
 [db.seed]
-# بذور النظام المشتركة فقط؛ بيانات الشركة والعينات تُضاف يدوياً.
+# تُشغّل عند supabase db reset والتهيئة الأولى فقط؛ لا تعمل مع تحديث migrations.
+# بيانات الشركة والعينات الخاصة لا تُضاف هنا.
 
 enabled = true
 sql_paths = [

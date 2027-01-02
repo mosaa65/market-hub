@@ -4,6 +4,7 @@
  * بدون تمرير للصفحة (Zero-Scroll)، سلة تسليم موحدة في اليسار، شريط بحث ذكي للأصناف
  * المتاحة برصيد العميل، دعم كامل للكيبورد واختصارات سريعة، واحتساب آلي للمتبقي.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { useCompanyCurrency as useBaseCurrencyLabel } from "@/hooks/use-company-currency";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -129,6 +130,10 @@ function MillingDeliveryPage() {
   const currencySymbol = lang === "ar" ? companySymbol : companyCurrencyCode;
   const negativeCustody = useNegativeCustodySetting();
   const allowNegativeCustodyDelivery = negativeCustody.data === true;
+
+  // يختار المستخدم صراحةً إظهار الحبوب الخام عند تفعيل التسليم بالسالب؛
+  // تبقى النواتج هي العرض الافتراضي حتى لا تختلط أصناف التسليم المعتادة.
+  const [showRawNegativeDelivery, setShowRawNegativeDelivery] = useState(false);
 
   const [customerId, setCustomerId] = useState(isEditMode ? "" : initialCustomerId || "");
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
@@ -340,15 +345,17 @@ function MillingDeliveryPage() {
     return zeroRows.length > 0 ? [...effectiveBalances, ...zeroRows] : effectiveBalances;
   }, [effectiveBalances, outputItems.data, balances.isSuccess, customerId, warehouseId]);
 
-  // النواتج والحبوب المتاحة للتسليم:
-  // الحبوب الخام برصيد موجب فقط، ونواتج الطحن المؤهلة دائماً (برصيدها الحقيقي أو صفر).
+  // النواتج والحبوب المتاحة للتسليم: الحبوب الخام بالسالب لا تظهر إلا بعد
+  // اختيار ظرفها، بينما النواتج المؤهلة تظهر حتى برصيد صفر عند تفعيل السياسة.
   const available = useMemo(() => {
     const editItemIds = new Set(
       isEditMode ? (editContextQuery.data?.lines ?? []).map((l) => l.item_id) : [],
     );
     return balancesWithOutputs.filter((b) => {
       const positive = Number(b.bags_balance) > 0 || Number(b.kg_balance) > 0;
-      if (isRawGrainClass(b.item_class)) return positive;
+      if (isRawGrainClass(b.item_class)) {
+        return positive || (allowNegativeCustodyDelivery && showRawNegativeDelivery);
+      }
       if (eligibleOutputIds) return eligibleOutputIds.has(b.item_id) || editItemIds.has(b.item_id);
       // قبل تحميل قائمة النواتج المؤهلة: نفس السلوك السابق للنواتج.
       return positive || allowNegativeCustodyDelivery;
@@ -359,13 +366,14 @@ function MillingDeliveryPage() {
     isEditMode,
     editContextQuery.data,
     allowNegativeCustodyDelivery,
+    showRawNegativeDelivery,
   ]);
 
-  // السالب مسموح لنواتج الطحن فقط عند تفعيل الإعداد؛ الحبوب الخام تبقى مقيدة برصيدها.
+  // السالب مسموح للصنف الذي اختاره المستخدم عند تفعيل سياسة التسليم بالسالب.
   const allowsNegativeFor = useCallback(
     (itemClass?: string | null): boolean =>
-      allowNegativeCustodyDelivery && !isRawGrainClass(itemClass),
-    [allowNegativeCustodyDelivery],
+      allowNegativeCustodyDelivery && (!isRawGrainClass(itemClass) || showRawNegativeDelivery),
+    [allowNegativeCustodyDelivery, showRawNegativeDelivery],
   );
 
   // تعبئة تلقائية للعميل والمستودع والصنف عند التحويل من شاشة الأرصدة أو الكشوفات
@@ -619,8 +627,10 @@ function MillingDeliveryPage() {
           summary.beforeKg += beforeKg;
           const afterBags = beforeBags - (Number(deliveryLine?.bags) || 0);
           const afterKg = beforeKg - (Number(deliveryLine?.kg) || 0);
-          summary.afterBags += Math.max(0, afterBags);
-          summary.afterKg += Math.max(0, afterKg);
+          // نعرض الرصيد الفعلي بعد التسليم، بما فيه الإشارة السالبة، حتى يعرف
+          // المستخدم مقدار العجز الذي سيُغطّى من الحركة القادمة.
+          summary.afterBags += afterBags;
+          summary.afterKg += afterKg;
           // ما يُسلَّم بالسالب يبقى ديناً على أمانة العميل ويُسدّ تلقائياً من الطحنة القادمة.
           summary.negativeKg += Math.max(0, -afterKg);
           summary.negativeBags += Math.max(0, -afterBags);
@@ -684,9 +694,9 @@ function MillingDeliveryPage() {
     for (const b of available) {
       const bb = Number(b.bags_balance) || 0;
       const kk = Number(b.kg_balance) || 0;
-      if (bb <= 0 && kk <= 0) continue;
-      bags += Math.max(0, bb);
-      kg += Math.max(0, kk);
+      if (Math.abs(bb) <= 0.0005 && Math.abs(kk) <= 0.0005) continue;
+      bags += bb;
+      kg += kk;
       items += 1;
     }
     return { bags, kg, items };
@@ -1216,6 +1226,24 @@ function MillingDeliveryPage() {
 
                 {/* باحث أرصدة العميل الموحّد (نفس محرك الفاتورة والاستلام بهوية التسليم) */}
                 <div className="relative z-20 shrink-0 border-b border-border/60 bg-muted/20 p-3">
+                  {allowNegativeCustodyDelivery && (
+                    <label className="mb-2 flex cursor-pointer items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] px-2.5 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+                      <input
+                        type="checkbox"
+                        checked={showRawNegativeDelivery}
+                        onChange={(event) => setShowRawNegativeDelivery(event.target.checked)}
+                        disabled={isEditBlocked}
+                        className="mt-0.5 size-3.5 accent-amber-600"
+                      />
+                      <span>
+                        <strong className="font-bold">إظهار خيار تسليم الحبوب الخام بالسالب</strong>
+                        <span className="block opacity-80">
+                          عند تفعيله تظهر الحبوب الخام ذات الرصيد الصفري أو السالب ويمكن تسجيل
+                          العجز.
+                        </span>
+                      </span>
+                    </label>
+                  )}
                   <CustodyDeliveryFinder
                     balances={available}
                     addedIds={addedItemIds}
@@ -1350,8 +1378,8 @@ function MillingDeliveryPage() {
                     <div className="flex items-start gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
                       <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
                       <span>
-                        التسليم بالسالب مفعّل لنواتج الطحن: ما يتجاوز الرصيد يُسجَّل عجزاً على حساب
-                        أمانة العميل، أما الحبوب الخام فلا تُسلَّم بأكثر من رصيدها.
+                        التسليم بالسالب مفعّل: ما يتجاوز الرصيد يُسجَّل عجزاً على حساب أمانة العميل،
+                        والحبوب الخام لا تدخل في القائمة إلا عند تفعيل خيارها أعلاه.
                       </span>
                     </div>
                   )}
@@ -1658,7 +1686,7 @@ function DeliveryReceiptSummary({
                       : "text-emerald-600 dark:text-emerald-400",
                   )}
                 >
-                  {fmtNum(Math.abs(balance))} {currencySymbol}
+                  {withCurrencySymbol(fmtNum(Math.abs(balance)), currencySymbol)}
                 </dd>
                 <dd className="text-[10px] text-muted-foreground">
                   {balance > 0 ? "مستحق عليه" : balance < 0 ? "رصيد له" : "خالص"}
@@ -1796,9 +1824,11 @@ function DeliveryReceiptSummary({
               <p
                 className={cn(
                   "font-mono font-bold",
-                  balanceSummary.afterKg <= 0.0005 && validLineCount > 0
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-foreground",
+                  balanceSummary.afterKg < -0.0005
+                    ? "text-rose-600 dark:text-rose-400"
+                    : balanceSummary.afterKg <= 0.0005 && validLineCount > 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-foreground",
                 )}
               >
                 {fmtGrainQty(balanceSummary.afterKg)}{" "}

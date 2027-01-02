@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Printer, ReceiptText, Search } from "lucide-react";
+import { Plus, Printer, ReceiptText, Search } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -11,7 +11,9 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Spinner, EmptyState } from "@/components/ui/feedback";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { useHrPayrollRuns, useHrPayrollPayslips } from "@/hooks/use-hr-payroll";
+import { PayrollRunCreateDialog } from "@/components/hr/payroll-run-create-dialog";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { withCurrencySymbol } from "@/lib/format";
 import { formatFormalDate, formatAmountNumber } from "@/lib/format-preferences";
 import { printPayslips } from "@/lib/hr/payslip-print";
 import type { HrPayrollRun, HrPayslip } from "@/lib/hr/types";
@@ -43,6 +45,7 @@ function PayslipsPage() {
   const { data: runs = [], isLoading: runsLoading } = useHrPayrollRuns({});
   const [runId, setRunId] = useState<string>("");
   const [query, setQuery] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
 
   // اختيار افتراضي: آخر تشغيلة مرت بالحساب/الترحيل، وإلا أحدث تشغيلة.
   const selectedId = useMemo(() => {
@@ -137,7 +140,10 @@ function PayslipsPage() {
   ];
 
   function formatMoney(value: number) {
-    return `${formatAmountNumber(Number.isFinite(value) ? value : 0, { locale: "ar" })} ${currencySymbol}`;
+    return withCurrencySymbol(
+      formatAmountNumber(Number.isFinite(value) ? value : 0, { locale: "ar" }),
+      currencySymbol,
+    );
   }
 
   return (
@@ -146,11 +152,23 @@ function PayslipsPage() {
         title={t("hr.payslips.title")}
         subtitle={t("hr.payslips.subtitle")}
         actions={
-          <Button onClick={() => print(filtered, run)} disabled={!filtered.length || !run}>
-            <Printer className="size-4" />
-            {t("hr.payslips.print_all")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => setCreateOpen(true)}>
+              <Plus className="size-4" />
+              {t("hr.payslips.new_run")}
+            </Button>
+            <Button onClick={() => print(filtered, run)} disabled={!filtered.length || !run}>
+              <Printer className="size-4" />
+              {t("hr.payslips.print_all")}
+            </Button>
+          </div>
         }
+      />
+
+      <PayrollRunCreateDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(id) => setRunId(id)}
       />
 
       <Card>

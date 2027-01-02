@@ -8,7 +8,7 @@
 
 ![Status: development](https://img.shields.io/badge/status-development-2563EB)
 ![License: not specified](https://img.shields.io/badge/license-not%20specified-6B7280)
-![Version: 0.1](https://img.shields.io/badge/version-v0.1-7C3AED)
+![Version: 1.0.0](https://img.shields.io/badge/version-v1.0.0-7C3AED)
 ![Main language: TypeScript](https://img.shields.io/badge/main%20language-TypeScript-3178C6)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![TanStack Start](https://img.shields.io/badge/TanStack_Start-1-FF4154?logo=tanstack&logoColor=white)
@@ -27,7 +27,7 @@
 
 ## Table of Contents | فهرس المحتويات
 
-- 📖 **[مرجع أوامر التشغيل وDocker والترحيلات (Master Runbook)](./deployment/database-and-docker-commands.md)**
+- 🧰 **[Operations | أوامر التشغيل](#operations)**
 - 📚 **[Documentation Center | مركز التوثيق والخطط الهندسية](docs/README.md)**
 - [Overview](#overview--نظرة-عامة)
 - [Quick Start](#quick-start--بدء-سريع)
@@ -538,6 +538,34 @@ The live project preview is available on [Vercel](https://market-hub-two-theta.v
 تتوفر معاينة المشروع المباشرة على [Vercel](https://market-hub-two-theta.vercel.app/). لإنتاج حزمة التطبيق القابلة للنشر، اضبط قيم بيئة Supabase الموضحة في [التثبيت والإعداد](#installation--configuration--التثبيت-والإعداد)، ثم شغّل `npm run build`. كما يوفر المشروع `npm run preview` لفحص حزمة الإنتاج محلياً. بيئة الإنتاج المعتمدة محلية وتعمل عبر Docker Desktop مع مكدس Supabase الخاص بها؛ راجع [`deploy/README.md`](deploy/README.md).
 
 **Live URL:** https://market-hub-two-theta.vercel.app/
+
+## Operations
+
+**التشغيل وأوامر التطوير المحلية**
+
+🇸🇦 **أوامر التطوير والتشغيل المحلي**
+
+نفّذ أوامر المشروع من PowerShell في جذر المستودع. هذا القسم هو المدخل الموحد للأوامر؛ تفاصيل قاعدة البيانات والنسخ وإصدارات العملاء موجودة في الأدلة المتخصصة المرتبطة أدناه.
+
+| المهمة | الأمر أو الدليل |
+| --- | --- |
+| تشغيل الواجهة للتطوير | `npm run dev` |
+| تشغيل الباكند للتطوير | `npm run backend:dev` |
+| بناء الواجهة | `npm run build` |
+| بناء الباكند | `npm run backend:build` |
+| إنشاء نسخة قاعدة Docker وStorage | `npm run db:backup` |
+| ترحيل قاعدة محلية أو Supabase Cloud | [دليل ترحيل قواعد البيانات](deployment/database-migrations.md) |
+| بناء صور التطبيق وتشغيلها برقم SemVer | [دليل Docker المحلي](deployment/development-and-local-docker.md) |
+| تثبيت عميل أو تحديثه بحزمة | [دليل إصدار العملاء](deployment/customer-release-install-update.md) |
+| النسخ والاستعادة | [دليل النسخ والاستعادة](deployment/backup-and-restore.md) |
+
+**إصدار النظام المقترح:** `1.0.0` هو خط البداية الموحّد لـSemVer؛ لا توجد وسوم Git لإصدارات التطبيق في المستودع لتحديد رقم سابق. ارفع PATCH لإصلاحات العملاء، وMINOR للميزات المتوافقة، وMAJOR للتغييرات غير المتوافقة.
+
+**الأمر الأكثر استخدامًا لتحديث Docker المحلي** — غيّر رقم الإصدار إلى الرقم الجديد:
+
+```powershell
+npm run update:local:docker -- -Version 1.0.1-dev.1
+```
 
 ## Roadmap | خارطة الطريق
 

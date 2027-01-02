@@ -214,7 +214,10 @@ export class OwnerDrawingsService {
       if (drawingCurrency !== baseCurrency) {
         if (input.exchangeRate != null && input.exchangeRate > 0) {
           exchangeRate = input.exchangeRate;
-        } else if (this.currencyService && typeof this.currencyService.resolveRateInner === "function") {
+        } else if (
+          this.currencyService &&
+          typeof this.currencyService.resolveRateInner === "function"
+        ) {
           const resolved = await this.currencyService.resolveRateInner(
             tx,
             drawingCurrency,
@@ -375,7 +378,7 @@ export class OwnerDrawingsService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertFinanceRole(tx, session);
       const { rows } = await tx.query(
-        `SELECT id, drawing_number, status, journal_entry_id
+        `SELECT id, drawing_number, drawing_date::text AS drawing_date, status, journal_entry_id
            FROM public.owner_drawings WHERE id = $1::uuid FOR UPDATE`,
         [input.drawingId],
       );
@@ -387,7 +390,7 @@ export class OwnerDrawingsService {
       const reversal = await this.accountingService.reverseJournalEntryInner(tx, session, {
         entryId: d.journal_entry_id,
         reason: `إلغاء مسحوبات المالك ${d.drawing_number}: ${input.reason}`,
-        reversalDate: input.reversalDate ?? null,
+        reversalDate: input.reversalDate ?? d.drawing_date ?? null,
       });
 
       await tx.query(

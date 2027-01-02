@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ServerSession } from "../../../core/auth/session-context";
-import { FxService, FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "./fx.service";
+import { FxService, nextDateKey, FX_GAIN_ACCOUNT_CODE, FX_LOSS_ACCOUNT_CODE } from "./fx.service";
 
 const session: ServerSession = {
   userId: "33333333-3333-4333-8333-333333333333",
@@ -65,7 +65,9 @@ function buildFxService(
             return { rows: [{ id: "rv-1" }] };
           }
           if (
-            sql.includes("SELECT id::text AS id, account_type::text AS account_type FROM public.accounts")
+            sql.includes(
+              "SELECT id::text AS id, account_type::text AS account_type FROM public.accounts",
+            )
           ) {
             const code = params?.[0];
             return { rows: [{ id: `acc-${code}`, account_type: accountTypes[code] ?? "ASSET" }] };
@@ -100,6 +102,7 @@ function buildFxService(
       captured.reversed = input;
       return { reversalId: "je-rev-1", entryNumber: "JE-REV-1" };
     },
+    assertPeriodOpen: async () => undefined,
   };
   const identityRepo = { hasRole: async () => true };
   const service = new FxService(
@@ -436,4 +439,176 @@ test("reverseRevaluation reverses the journal entry and marks revaluation REVERS
   assert.equal(res.reversalEntryId, "je-rev-1");
   assert.equal(captured.reversed.entryId, "je-1");
   assert.ok(captured.updates.some((u) => u.sql.includes("SET status = 'REVERSED'")));
+});
+
+// ── A4: الحالات العكسية لطبيعة الحساب ─────────────────────────────────────────
+
+test("A4: overdrawn USD bank (ASSET, credit balance) with rising rate posts a LOSS", async () => {
+  const { service, captured } = buildFxService(
+    { "1102": "ASSET" },
+    {
+      rates: { USD: 2600 },
+      dbBalances: [
+        {
+          account_code: "1102",
+          account_type: "ASSET",
+          currency_code: "USD",
+          foreign_balance: "-100.00",
+          base_balance: "-250000.00",
+        },
+      ],
+    },
+  );
+  const res = await service.postRevaluation(session, {
+    revaluationDate: "2026-12-31",
+    items: [{ account_code: "1102", currency_code: "USD" }],
+  });
+  assert.equal(res.totalLoss, 10000);
+  assert.equal(res.totalGain, 0);
+  const lines = captured.journal.lines as any[];
+  assert.equal(lineOf(lines, "1102")[0]?.credit, 10000);
+  assert.equal(lineOf(lines, FX_LOSS_ACCOUNT_CODE)[0]?.debit, 10000);
+  assertBalanced(lines);
+});
+
+test("A4: supplier advance (LIABILITY, debit balance) with rising rate posts a GAIN", async () => {
+  const { service, captured } = buildFxService(
+    { "2111": "LIABILITY" },
+    {
+      rates: { USD: 2600 },
+      dbBalances: [
+        {
+          account_code: "2111",
+          account_type: "LIABILITY",
+          partner_type: "supplier",
+          partner_id: "22222222-2222-4222-8222-222222222222",
+          currency_code: "USD",
+          foreign_balance: "100.00",
+          base_balance: "250000.00",
+        },
+      ],
+    },
+  );
+  const res = await service.postRevaluation(session, {
+    revaluationDate: "2026-12-31",
+    items: [
+      {
+        account_code: "2111",
+        partner_type: "supplier",
+        partner_id: "22222222-2222-4222-8222-222222222222",
+        currency_code: "USD",
+      },
+    ],
+  });
+  assert.equal(res.totalGain, 10000);
+  const lines = captured.journal.lines as any[];
+  assert.equal(lineOf(lines, "2111")[0]?.debit, 10000);
+  assert.equal(lineOf(lines, FX_GAIN_ACCOUNT_CODE)[0]?.credit, 10000);
+  assertBalanced(lines);
+});
+
+test("A2: a stranded base residual with zero foreign balance is cleared", async () => {
+  const { service, captured } = buildFxService(
+    { "1211": "ASSET" },
+    {
+      rates: { USD: 2650 },
+      dbBalances: [
+        {
+          account_code: "1211",
+          account_type: "ASSET",
+          currency_code: "USD",
+          foreign_balance: "0.00",
+          base_balance: "10000.00",
+        },
+      ],
+    },
+  );
+  const preview = await service.previewRevaluation(session, { revaluationDate: "2026-12-31" });
+  assert.equal(preview.items.length, 1);
+  assert.equal(preview.items[0].residual_only, true);
+  assert.equal(preview.items[0].gain_loss, -10000);
+
+  await service.postRevaluation(session, {
+    revaluationDate: "2026-12-31",
+    items: [{ account_code: "1211", currency_code: "USD" }],
+  });
+  const lines = captured.journal.lines as any[];
+  assert.equal(lineOf(lines, "1211")[0]?.credit, 10000);
+  assert.equal(lineOf(lines, FX_LOSS_ACCOUNT_CODE)[0]?.debit, 10000);
+  assert.ok(captured.lineInserts[0][6] > 0, "old_rate must stay positive for the DB check");
+});
+
+test("preview and post return identical figures (single computation path, L3)", async () => {
+  const dbBalances = [
+    {
+      account_code: "1211",
+      account_type: "ASSET",
+      currency_code: "USD",
+      foreign_balance: "100.00",
+      base_balance: "250000.00",
+    },
+    {
+      account_code: "2111",
+      account_type: "LIABILITY",
+      currency_code: "USD",
+      foreign_balance: "-40.00",
+      base_balance: "-100000.00",
+    },
+  ];
+  const { service } = buildFxService(
+    { "1211": "ASSET", "2111": "LIABILITY" },
+    { rates: { USD: 2600 }, dbBalances },
+  );
+  const preview = await service.previewRevaluation(session, { revaluationDate: "2026-12-31" });
+  const posted = await service.postRevaluation(session, {
+    revaluationDate: "2026-12-31",
+    items: preview.items.map((i) => ({
+      account_code: i.account_code,
+      currency_code: i.currency_code,
+    })),
+  });
+  assert.equal(posted.totalGain, preview.totalGain);
+  assert.equal(posted.totalLoss, preview.totalLoss);
+  assert.equal(preview.totalGain, 10000);
+  assert.equal(preview.totalLoss, 4000);
+});
+
+// ── A1: العكس التلقائي في اليوم التالي ─────────────────────────────────────────
+
+test("nextDateKey crosses month, year and leap-day boundaries", () => {
+  assert.equal(nextDateKey("2027-03-31"), "2027-04-01");
+  assert.equal(nextDateKey("2027-12-31"), "2028-01-01");
+  assert.equal(nextDateKey("2028-02-28"), "2028-02-29");
+  assert.equal(nextDateKey("2027-02-28"), "2027-03-01");
+});
+
+test("A1: postRevaluation auto-reverses the entry on the next day", async () => {
+  const { service, captured } = buildFxService(
+    { "1211": "ASSET" },
+    {
+      rates: { USD: 2600 },
+      dbBalances: [
+        {
+          account_code: "1211",
+          account_name: "ذمم",
+          account_type: "ASSET",
+          partner_type: null,
+          partner_id: null,
+          currency_code: "USD",
+          foreign_balance: "100",
+          base_balance: "250000",
+        },
+      ],
+    },
+  );
+  const res = await service.postRevaluation(session, {
+    revaluationDate: "2027-03-31",
+    items: [{ account_code: "1211", currency_code: "USD" }],
+  });
+  assert.equal(res.autoReversalDate, "2027-04-01");
+  assert.equal(res.autoReversalEntryId, "je-rev-1");
+  assert.equal(captured.reversed.entryId, "je-1");
+  assert.equal(captured.reversed.reversalDate, "2027-04-01");
+  const upd = captured.updates.find((u) => u.sql.includes("auto_reversal_entry_id"));
+  assert.deepEqual(upd?.params, ["rv-1", "je-1", "je-rev-1", "2027-04-01"]);
 });

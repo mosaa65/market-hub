@@ -405,3 +405,128 @@ export function salesAfterReturns(
       costedBase > 0 ? round2((grossMarginAfterReturns / costedBase) * 100) : null,
   };
 }
+
+/* ------------------------------------------------------------------ */
+/*  مرتجعات المشتريات (في خادم التطبيق، لا في SQL)                     */
+/* ------------------------------------------------------------------ */
+
+export interface PurchaseReturnLineRow {
+  quantity?: unknown;
+  tax?: unknown;
+  total?: unknown;
+  landed_cost_amount?: unknown;
+}
+
+/** سطر فاتورة الشراء الأصلي لبند المرتجع (لنصيبه من الخصم والتكلفة الإضافية). */
+export interface PurchaseReturnOriginalLine {
+  quantity?: unknown;
+  net_amount?: unknown;
+  allocated_additional_cost?: unknown;
+  unit_cost?: unknown;
+}
+
+export interface PurchaseReturnFigures {
+  quantity: number;
+  /** صافي المرتجع بلا ضريبة. */
+  net: number;
+  tax: number;
+  total: number;
+  /** التكلفة الإضافية المرتجعة إن عُرفت. */
+  additionalCosts: number;
+  /** تكلفة المخزون المرتجعة (إجمالي الشراء قبل الخصم + التكلفة الإضافية المرتجعة، أو الصافي عند غياب الأصل). */
+  inventoryCost: number;
+}
+
+/**
+ * أرقام بند مرتجع الشراء.
+ * الصافي بنسبة الكمية من صافي سطر الشراء الأصلي، وإن غاب السطر الأصلي فالصافي = الإجمالي − الضريبة.
+ */
+export function purchaseReturnFigures(
+  row: PurchaseReturnLineRow,
+  original?: PurchaseReturnOriginalLine | null,
+): PurchaseReturnFigures {
+  const quantity = toNumber(row.quantity);
+  const tax = toNumber(row.tax);
+  const total = toNumber(row.total);
+  const originalQuantity = toNumber(original?.quantity);
+  const ratio = originalQuantity > 0 ? Math.min(1, quantity / originalQuantity) : null;
+  const net =
+    ratio !== null && original?.net_amount !== null && original?.net_amount !== undefined
+      ? round2(toNumber(original.net_amount) * ratio)
+      : round2(total - tax);
+  const landed = toNumber(row.landed_cost_amount);
+  const additionalCosts =
+    landed > 0
+      ? round2(landed)
+      : ratio !== null &&
+          original?.allocated_additional_cost !== null &&
+          original?.allocated_additional_cost !== undefined
+        ? round2(toNumber(original.allocated_additional_cost) * ratio)
+        : 0;
+  const grossBasis =
+    original?.unit_cost !== null && original?.unit_cost !== undefined && quantity > 0
+      ? round2(toNumber(original.unit_cost) * quantity)
+      : net;
+  const inventoryCost = round2(grossBasis + additionalCosts);
+  return { quantity, net, tax, total, additionalCosts, inventoryCost };
+}
+
+export interface PurchaseReturnTotals {
+  returnedQuantity: number;
+  purchaseReturns: number;
+  purchaseReturnsTax: number;
+  purchaseReturnsTotal: number;
+  returnedAdditionalCosts: number;
+  returnedInventoryCost: number;
+  returnLines: number;
+}
+
+export class PurchaseReturnAccumulator {
+  private q = 0;
+  private net = 0;
+  private tax = 0;
+  private total = 0;
+  private extra = 0;
+  private inv = 0;
+  private lines = 0;
+
+  add(figures: PurchaseReturnFigures): this {
+    this.lines += 1;
+    this.q += figures.quantity;
+    this.net += figures.net;
+    this.tax += figures.tax;
+    this.total += figures.total;
+    this.extra += figures.additionalCosts;
+    this.inv += figures.inventoryCost;
+    return this;
+  }
+
+  result(): PurchaseReturnTotals {
+    return {
+      returnedQuantity: round2(this.q),
+      purchaseReturns: round2(this.net),
+      purchaseReturnsTax: round2(this.tax),
+      purchaseReturnsTotal: round2(this.total),
+      returnedAdditionalCosts: round2(this.extra),
+      returnedInventoryCost: round2(this.inv),
+      returnLines: this.lines,
+    };
+  }
+}
+
+export interface PurchaseAfterReturns {
+  netPurchasesAfterReturns: number;
+  inventoryCostAfterReturns: number;
+}
+
+/** صافي المشتريات وتكلفة المخزون بعد طرح مرتجعات الشراء. */
+export function purchaseAfterReturns(
+  purchases: PurchaseTotals,
+  returns: PurchaseReturnAccumulator,
+): PurchaseAfterReturns {
+  const r = returns.result();
+  return {
+    netPurchasesAfterReturns: round2(purchases.netPurchases - r.purchaseReturns),
+    inventoryCostAfterReturns: round2(purchases.inventoryCost - r.returnedInventoryCost),
+  };
+}

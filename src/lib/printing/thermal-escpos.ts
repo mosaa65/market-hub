@@ -15,6 +15,7 @@ import {
   isForeignPrintDocument,
   normalizePrintDocument,
 } from "./document-money";
+import { resolveCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber } from "@/lib/format-preferences";
 import type { PrintRequest } from "./engine";
 import { getCachedCompanyProfile, type CompanyProfile } from "./company-profile";
@@ -53,11 +54,17 @@ const DEFAULTS: Required<Omit<ThermalEscPosOptions, "company">> = {
   showDividers: true,
 };
 
-function money(value: number | undefined, currency: string | undefined, show: boolean): string {
+function money(
+  value: number | undefined,
+  currency: string | undefined,
+  show: boolean,
+  sign?: "−" | "+",
+): string {
   if (!show) return "";
-  const amount = formatAmountNumber(Number(value ?? 0), { grouping: false });
-  // الرمز قبل المبلغ منطقيًا — يطابق موضعه يسار المبلغ في القوالب الورقية.
-  return currency ? `${currency} ${amount}` : amount;
+  const amount = formatAmountNumber(Math.abs(Number(value ?? 0)), { grouping: false });
+  const prefix = sign ?? (Number(value ?? 0) < 0 ? "−" : "");
+  // Keep the sign beside the number while the currency stays on its left.
+  return currency ? `${currency} ${prefix}${amount}` : `${prefix}${amount}`;
 }
 
 /** سطر "عنوان: قيمة" مع محاذاة يمينية للقيمة في عمودين. */
@@ -181,13 +188,13 @@ export function renderThermalEscPos(
     }
     if (doc.discount) {
       blocks.push({
-        text: `${rtl ? "الخصم" : "Discount"}: -${money(doc.discount, currency, true)}`,
+        text: `${rtl ? "الخصم" : "Discount"}: ${money(doc.discount, currency, true, "−")}`,
         align: "right",
       });
     }
     if (doc.tax) {
       blocks.push({
-        text: `${rtl ? "الضريبة" : "Tax"}: +${money(doc.tax, currency, true)}`,
+        text: `${rtl ? "الضريبة" : "Tax"}: ${money(doc.tax, currency, true, "+")}`,
         align: "right",
       });
     }
@@ -197,32 +204,56 @@ export function renderThermalEscPos(
       bold: true,
       size: FONT_SIZE.wide,
     });
-    if (isForeignPrintDocument(doc) && doc.exchangeRate) {
+    if (isForeignPrintDocument(doc)) {
+      const baseName = currencyDisplayName(doc.baseCurrencyCode, rtl);
+      const baseLabel = doc.baseCurrencyCode
+        ? `${baseName} (${doc.baseCurrencyCode.toUpperCase()})`
+        : baseName || doc.baseCurrency || "";
       blocks.push({
         text: `${rtl ? "العملة" : "Currency"}: ${currencyDisplayName(doc.currencyCode, rtl)} (${doc.currencyCode})`,
         align: "right",
       });
-      blocks.push({
-        text: `${rtl ? "سعر الصرف" : "Rate"}: 1 ${doc.currencyCode} = ${money(doc.exchangeRate, doc.baseCurrency, true)}`,
-        align: "right",
-      });
-      blocks.push({
-        text: `${rtl ? "المعادل" : "Equivalent"}: ${money((doc.total ?? 0) * doc.exchangeRate, doc.baseCurrency, true)}`,
-        align: "right",
-      });
+      if (doc.exchangeRate && doc.exchangeRate > 0) {
+        blocks.push({
+          text: `${rtl ? "سعر الصرف" : "Rate"}: 1 ${doc.currencyCode} = ${money(doc.exchangeRate, doc.baseCurrency, true)}${doc.baseCurrencyCode ? ` (${doc.baseCurrencyCode.toUpperCase()})` : ""}`,
+          align: "right",
+        });
+        blocks.push({
+          text: `${rtl ? "المعادل بـ" : "Equivalent in"} ${baseLabel}: ${money((doc.total ?? 0) * doc.exchangeRate, doc.baseCurrency, true)}`,
+          align: "right",
+        });
+      } else {
+        blocks.push({
+          text: `${rtl ? "تنبيه" : "Warning"}: ${rtl ? "سعر الصرف غير مسجل؛ لا يمكن حساب المعادل بـ" : "Exchange rate is missing; equivalent in"} ${baseLabel}`,
+          align: "right",
+        });
+      }
     }
     const payments = (doc.payments ?? []).filter((p) => Math.abs(Number(p.amount) || 0) > 0);
-    if (payments.length > 1 || payments.some((p) => p.account)) {
+    const informativePayments = payments.filter(
+      (p) =>
+        p.account ||
+        p.reference ||
+        (p.currencyCode && p.currencyCode.toUpperCase() !== (doc.currencyCode ?? "").toUpperCase()),
+    );
+    if (payments.length > 1 || informativePayments.length > 0) {
       for (const p of payments) {
         const label = [p.method, p.account].filter(Boolean).join(" - ");
         const isForeignPay =
           Boolean(p.currencyCode && doc.currencyCode) &&
           p.currencyCode!.toUpperCase() !== doc.currencyCode!.toUpperCase();
+        const payCurrency = p.currencyCode ? resolveCurrencySymbol(p.currencyCode) : currency;
         const payText =
           isForeignPay && p.originalAmount != null
-            ? `${money(p.originalAmount, p.currencyCode, true)} (${money(p.amount, currency, true)})`
-            : money(p.amount, p.currencyCode && isForeignPay ? p.currencyCode : currency, true);
+            ? `${money(p.originalAmount, payCurrency, true)} (${money(p.amount, currency, true)})`
+            : money(p.amount, currency, true);
         blocks.push({ text: `${label}: ${payText}`, align: "right" });
+        if (p.reference) {
+          blocks.push({
+            text: `${rtl ? "مرجع" : "Ref"}: ${p.reference}`,
+            align: "right",
+          });
+        }
       }
     }
     if (doc.paid !== undefined) {

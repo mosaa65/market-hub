@@ -15,6 +15,7 @@
  * زر الإغلاق (X) يأتي من SheetContent نفسه؛ لا نضيف زراً ثانياً في الرأس.
  */
 
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import { useMemo, useState } from "react";
 import {
@@ -130,7 +131,8 @@ export function VortexSupplierDetailsSheet({
         }
       : undefined;
 
-  const fmt = (n: number) => `${toSystemDigits(formatSystemNumber(n))} ${currencySymbol}`;
+  const fmt = (n: number) =>
+    `${withCurrencySymbol(toSystemDigits(formatSystemNumber(n)), currencySymbol)}`;
 
   /**
    * الإجماليات: نعتمد إجماليات محوّل حركات المورد عند توفرها (هي نفسها التي

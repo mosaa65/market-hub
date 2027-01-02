@@ -21,6 +21,7 @@ import {
   buildEosSettlementLines,
   buildLoanDisbursementJournalLines,
   buildRemittanceJournalLines,
+  convertAccrualLinesToBase,
 } from "../domain/payroll.posting";
 import { round2 } from "../domain/payroll.rules";
 import {
@@ -143,6 +144,18 @@ export class PayrollPostingService {
         throw new BusinessRuleError("التشغيلة بلا سطور موظفين — أعد حسابها أولاً");
       }
 
+      // H6: منع ترحيل أي تشغيلة تحتوي على موظف استقطاعاته أكبر من استحقاقه (صافي سالب مصفّر).
+      const negativeLines = lines.filter((l) => round2(l.earnings - l.deductions) < -0.005);
+      if (negativeLines.length > 0) {
+        const names = negativeLines
+          .map((l) => l.employeeName)
+          .slice(0, 3)
+          .join("، ");
+        throw new BusinessRuleError(
+          `لا يمكن ترحيل تشغيلة رواتب تحتوي على صافي سالب (الاستقطاعات تتجاوز الاستحقاق) للموظفين: ${names} — يجب تخفيض الاستقطاعات أو تحويل الفائض إلى سلفة موظف (1232).`,
+        );
+      }
+
       const { mapping } = await this.repo.resolveMapping(tx);
 
       const entryDate = input.entry_date ?? (await this.repo.postingDate(tx, run.id));
@@ -178,28 +191,44 @@ export class PayrollPostingService {
         };
       }
 
-      const baseCurrency = (run.currency ?? "").trim().toUpperCase() || (await readBaseCurrency(tx));
+      const baseCurrency = await readBaseCurrency(tx);
+      // H-6: عملة التشغيلة المجمّدة (إن كانت أجنبية) وسعرها.
+      // مقدار التشغيلة (earning/net…) بعملة التشغيلة؛ الأساسي = الأصلي × السعر.
+      const runCurrency =
+        (run.currency_code ?? run.currency ?? "").trim().toUpperCase() || baseCurrency;
+      const runIsForeign = runCurrency !== baseCurrency;
+      const rawRate = Number(run.exchange_rate ?? 1);
+      const runRate = runIsForeign ? rawRate : 1;
+      if (runIsForeign && !(runRate > 0 && Number.isFinite(runRate))) {
+        throw new BusinessRuleError(
+          `عملة تشغيلة الرواتب ${runCurrency} بلا سعر صرف صالح — أعد التشغيلة أو صحّح السعر`,
+        );
+      }
+      // H-6: تحويل السطور إلى العملة الأساسية مع ضبط فرق التقريب (قيد متوازن)؛
+      // الأصلي يبقى بعملة التشغيلة (value قبل التحويل).
+      const converted = convertAccrualLinesToBase(built.lines, runRate);
+      const journalLines = converted.lines.map((l, i) => ({
+        account_code: l.account_code,
+        debit: l.debit,
+        credit: l.credit,
+        memo: l.memo,
+        partner_type: l.partner_type,
+        partner_id: l.partner_id,
+        cost_center_id: l.cost_center_id,
+        currency_code: runCurrency,
+        exchange_rate: runRate,
+        original_debit: built.lines[i]?.debit ?? 0,
+        original_credit: built.lines[i]?.credit ?? 0,
+      }));
       const { entryId, entryNumber } = await this.accounting.createJournalEntryInner(tx, session, {
         memo: `استحقاق رواتب ${run.run_number ?? ""} — ${run.period_code ?? ""}`.trim(),
         entryDate,
         sourceType: "hr_payroll_run",
         sourceId: run.id,
         isSystem: true,
-        currencyCode: baseCurrency,
-        exchangeRate: 1,
-        lines: built.lines.map((l) => ({
-          account_code: l.account_code,
-          debit: l.debit,
-          credit: l.credit,
-          memo: l.memo,
-          partner_type: l.partner_type,
-          partner_id: l.partner_id,
-          cost_center_id: l.cost_center_id,
-          currency_code: baseCurrency,
-          exchange_rate: 1,
-          original_debit: l.debit ?? 0,
-          original_credit: l.credit ?? 0,
-        })),
+        currencyCode: runCurrency,
+        exchangeRate: runRate,
+        lines: journalLines,
       });
 
       await this.repo.markPosted(tx, run.id, session.userId, entryId);

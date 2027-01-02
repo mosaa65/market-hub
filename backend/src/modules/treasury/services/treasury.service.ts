@@ -121,8 +121,18 @@ export class TreasuryService {
    */
   private async chequeCurrency(
     tx: any,
-    cheque: { amount: string; currency_code?: string | null; exchange_rate?: string | null; original_amount?: string | null },
-  ): Promise<{ currencyCode: string; exchangeRate: number; originalAmount: number; baseAmount: number }> {
+    cheque: {
+      amount: string;
+      currency_code?: string | null;
+      exchange_rate?: string | null;
+      original_amount?: string | null;
+    },
+  ): Promise<{
+    currencyCode: string;
+    exchangeRate: number;
+    originalAmount: number;
+    baseAmount: number;
+  }> {
     const base = await this.getBaseCurrency(tx);
     const baseAmount = round2(Number(cheque.amount));
     const code = (cheque.currency_code ?? "").trim().toUpperCase() || base;
@@ -169,7 +179,6 @@ export class TreasuryService {
       );
     });
   }
-
 
   /** جميع الأوعية (صناديق، بنوك، ومحافظ إلكترونية) متعددة العملات ولا تفرض عملة ثابتة. */
   private async getVesselCurrency(
@@ -526,7 +535,10 @@ export class TreasuryService {
         companyId: resolveCompanyContext(session).companyId,
       });
       // Y6: المبلغ الأصلي يُقرَّب بمنازل عملته (JPY بلا كسور)، والمقابل بالأساسي بمنزلتين.
-      input = { ...input, amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode) };
+      input = {
+        ...input,
+        amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode),
+      };
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
       await this.assertVesselCurrency(tx, {
@@ -596,12 +608,8 @@ export class TreasuryService {
           fxContext,
         });
       // مجموع الفارق المحقق = Σ (نقد لكل تخصيص − ذمة لكل تخصيص) = baseAmount − surplus − ΣarBase.
-      const totalArBase = round2(
-        allocatedInvoices.reduce((sum, a) => sum + a.amount, 0),
-      );
-      const totalGainLoss = round2(
-        allocatedInvoices.reduce((sum, a) => sum + a.gainLoss, 0),
-      );
+      const totalArBase = round2(allocatedInvoices.reduce((sum, a) => sum + a.amount, 0));
+      const totalGainLoss = round2(allocatedInvoices.reduce((sum, a) => sum + a.gainLoss, 0));
       // الذمة + الفائض = ما يُقرأ به دفتر العميل.
       const customerCreditBase = round2(totalArBase + surplusCashBase);
 
@@ -771,7 +779,8 @@ export class TreasuryService {
         bankAccountId: input.bankAccountId,
       });
       let baseAmount = round2(amount * fx.exchangeRate);
-      const fxTolerance = fx.exchangeRate !== 1 ? round2(Math.max(0.01, fx.exchangeRate * 0.005)) : 0.001;
+      const fxTolerance =
+        fx.exchangeRate !== 1 ? round2(Math.max(0.01, fx.exchangeRate * 0.005)) : 0.001;
       if (baseAmount > availableCredit + fxTolerance) {
         throw new BusinessRuleError(
           `مبلغ سند الصرف (${baseAmount}) يتجاوز الرصيد الدائن للعميل (${availableCredit})`,
@@ -1066,7 +1075,10 @@ export class TreasuryService {
         companyId: resolveCompanyContext(session).companyId,
       });
       // Y6: المبلغ الأصلي يُقرَّب بمنازل عملته (JPY بلا كسور)، والمقابل بالأساسي بمنزلتين.
-      input = { ...input, amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode) };
+      input = {
+        ...input,
+        amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode),
+      };
       const baseAmount = round2(input.amount * fx.exchangeRate);
       await this.assertVesselCurrency(tx, {
         currencyCode: fx.currencyCode,
@@ -1306,9 +1318,7 @@ export class TreasuryService {
           strictInvoice: false,
           fxContext: tickFxContext,
         });
-        const allocatedAr = round2(
-          settlement.allocations.reduce((sum, a) => sum + a.amount, 0),
-        );
+        const allocatedAr = round2(settlement.allocations.reduce((sum, a) => sum + a.amount, 0));
         const splitGainLoss = round2(
           settlement.allocations.reduce((sum, a) => sum + a.gainLoss, 0),
         );
@@ -1485,7 +1495,10 @@ export class TreasuryService {
         companyId: resolveCompanyContext(session).companyId,
       });
       // Y6: المبلغ الأصلي يُقرَّب بمنازل عملته (JPY بلا كسور)، والمقابل بالأساسي بمنزلتين.
-      input = { ...input, amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode) };
+      input = {
+        ...input,
+        amount: await new CurrencyPrecision(tx).round(input.amount, fx.currencyCode),
+      };
       const baseAmount = round2(input.amount * fx.exchangeRate);
 
       await this.assertVesselCurrency(tx, {
@@ -1527,17 +1540,14 @@ export class TreasuryService {
           invoiceId: input.invoiceId ?? null,
           fxContext,
         });
-      const totalApBase = round2(
-        allocatedInvoices.reduce((sum, a) => sum + a.amount, 0),
-      );
+      const totalApBase = round2(allocatedInvoices.reduce((sum, a) => sum + a.amount, 0));
       const supplierCreditBase = round2(totalApBase + surplusCashBase);
 
       const allocationDesc =
         allocatedInvoices.length > 0
           ? ` (سداد: ${allocatedInvoices.map((a) => `#${a.invoiceNumber}`).join(", ")})`
           : "";
-      const surplusDesc =
-        surplusCashBase > 0 ? ` [دفعة مقدمة للمورد: ${surplusCashBase}]` : "";
+      const surplusDesc = surplusCashBase > 0 ? ` [دفعة مقدمة للمورد: ${surplusCashBase}]` : "";
       const ledgerNotes = [
         input.notes?.trim() || null,
         `سند صرف مورد رقم: ${voucherNumber}${allocationDesc}${surplusDesc}`,
@@ -1965,13 +1975,16 @@ export class TreasuryService {
       };
 
       // Y8: عملة كل طرف إلزامية صراحةً — الصندوق متعدد العملات فلا تُستنتج منه.
-      const fromCurrency = requireExplicitCurrency(input.fromCurrencyCode, "عملة المصدر في التحويل");
+      const fromCurrency = requireExplicitCurrency(
+        input.fromCurrencyCode,
+        "عملة المصدر في التحويل",
+      );
       const toCurrency = requireExplicitCurrency(input.toCurrencyCode, "عملة الوجهة في التحويل");
       const isExchange = fromCurrency !== toCurrency;
 
       const sameVessel = Boolean(
         (input.fromCashboxId && input.fromCashboxId === input.toCashboxId) ||
-          (input.fromBankAccountId && input.fromBankAccountId === input.toBankAccountId),
+        (input.fromBankAccountId && input.fromBankAccountId === input.toBankAccountId),
       );
       if (sameVessel && !isExchange) {
         throw new BusinessRuleError("لا يمكن التحويل إلى نفس الوعاء المالي بنفس العملة");
@@ -2012,7 +2025,13 @@ export class TreasuryService {
           throw new BusinessRuleError("خدمة العملات غير متوفرة لهذه العملية");
         }
         const r = (
-          await this.currencyService.resolveRateInner(tx, currency, baseCurrency, transferDate, companyId)
+          await this.currencyService.resolveRateInner(
+            tx,
+            currency,
+            baseCurrency,
+            transferDate,
+            companyId,
+          )
         ).rate;
         if (!(r > 0)) {
           throw new BusinessRuleError(`لا يوجد سعر صرف فعّال للعملة ${currency} في تاريخ التحويل`);
@@ -2085,7 +2104,9 @@ export class TreasuryService {
             throw new BusinessRuleError(`عملة العمولة: ${(e as Error).message}`);
           });
           if (feeBorneBy === "receiver" && feeCurrency === toCurrency && feeAmount >= toAmount) {
-            throw new BusinessRuleError("عمولة التحويل على المستلم لا يمكن أن تساوي المبلغ الوارد أو تتجاوزه");
+            throw new BusinessRuleError(
+              "عمولة التحويل على المستلم لا يمكن أن تساوي المبلغ الوارد أو تتجاوزه",
+            );
           }
           feeRateToBase =
             feeCurrency === fromCurrency
@@ -2102,9 +2123,14 @@ export class TreasuryService {
             [feeAccountCode],
           );
           if (!feeAcc?.[0]) {
-            throw new BusinessRuleError(`حساب مصروف العمولة ${feeAccountCode} غير موجود أو غير قابل للترحيل`);
+            throw new BusinessRuleError(
+              `حساب مصروف العمولة ${feeAccountCode} غير موجود أو غير قابل للترحيل`,
+            );
           }
-          if (feeAcc[0].account_type && String(feeAcc[0].account_type).toUpperCase() !== "EXPENSE") {
+          if (
+            feeAcc[0].account_type &&
+            String(feeAcc[0].account_type).toUpperCase() !== "EXPENSE"
+          ) {
             throw new BusinessRuleError(`حساب العمولة ${feeAccountCode} يجب أن يكون حساب مصروف`);
           }
         }
@@ -2870,7 +2896,7 @@ export class TreasuryService {
       }
 
       const { rows } = await tx.query(
-        `SELECT id, voucher_number, status, journal_entry_id, coalesce(revision_count, 1) AS revision_count
+        `SELECT id, voucher_number, voucher_date::text AS voucher_date, status, journal_entry_id, coalesce(revision_count, 1) AS revision_count
            FROM public.treasury_vouchers
           WHERE id = $1::uuid FOR UPDATE`,
         [voucherId],
@@ -2911,6 +2937,7 @@ export class TreasuryService {
         const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
           entryId: voucher.journal_entry_id,
           reason: `عكس السند ${voucher.voucher_number}: ${input.reason.trim()}`,
+          reversalDate: voucher.voucher_date ?? null,
         });
         reversalJournalEntryId = rev.reversalId;
       }

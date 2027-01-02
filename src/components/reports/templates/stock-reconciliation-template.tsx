@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   Warehouse,
 } from "lucide-react";
+import { BASE_CURRENCY_SYMBOL } from "@/lib/reports/execution/contract";
 import type { ReportColumnDefinition, ReportDefinition } from "@/lib/reports/types";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
 import {
@@ -172,25 +173,31 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   const { state: urlState, update: updateUrlState } = useReportUrlState();
   const canViewCost = useCanViewReportCost();
   const companyInfo = useReportCompanyInfo();
-  const currencySymbol = companyInfo.currencySymbol || "ر.ي";
+  const currencySymbol = companyInfo.currencySymbol || BASE_CURRENCY_SYMBOL;
 
   // حالة الفلاتر
-  const [startDate, setStartDate] = useState<string>(urlState.from || "");
-  const [endDate, setEndDate] = useState<string>(urlState.to || "");
+  const startDate = urlState.from || "";
+  const endDate = urlState.to || "";
   const [warehouseId, setWarehouseId] = useState<string>("");
   const [productId, setProductId] = useState<string>("");
   const [categoryId, setCategoryId] = useState<string>("");
   const [createdBy, setCreatedBy] = useState<string>("");
   const [reasonFilter, setReasonFilter] = useState<string>("");
-  const [varianceType, setVarianceType] = useState<"all" | "shortage" | "surplus" | "matched">("all");
-  const [healthFilter, setHealthFilter] = useState<"all" | "healthy" | "attention" | "legacy">("all");
+  const [varianceType, setVarianceType] = useState<"all" | "shortage" | "surplus" | "matched">(
+    "all",
+  );
+  const [healthFilter, setHealthFilter] = useState<"all" | "healthy" | "attention" | "legacy">(
+    "all",
+  );
   const [docStatus, setDocStatus] = useState<"all" | "POSTED" | "REVERSED">("all");
   const [costingMethod, setCostingMethod] = useState<string>("");
   const [currencyCode, setCurrencyCode] = useState<string>("");
-  const [searchText, setSearchText] = useState<string>("");
+  const searchText = urlState.search || "";
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(25);
-  const [sortField, setSortField] = useState<string>(definition.defaultSortField || "effective_date");
+  const [sortField, setSortField] = useState<string>(
+    definition.defaultSortField || "effective_date",
+  );
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">(definition.defaultSortOrder || "desc");
 
   const [activeTab, setActiveTab] = useState<string>("operations");
@@ -200,7 +207,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   const [showFilters, setShowFilters] = useState<boolean>(false);
 
   // إعدادات إظهار وإخفاء الأعمدة
-  const columnRegistry = useMemo(() => createReportColumnRegistry(definition.id, definition.columns), [definition]);
+  const columnRegistry = useMemo(
+    () => createReportColumnRegistry(definition.id, definition.columns),
+    [definition],
+  );
   const [visibility, setVisibility] = useState<Record<string, boolean>>(() =>
     defaultVisibility(columnRegistry),
   );
@@ -208,6 +218,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   useEffect(() => {
     setVisibility(defaultVisibility(columnRegistry));
   }, [columnRegistry]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [startDate, endDate, searchText]);
 
   // تحميل خيارات الفلاتر الحقيقية
   const warehousesQ = useQuery({
@@ -299,14 +313,7 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
 
   // الاستعلام الرئيسي للتقرير
   const reportQ = useQuery({
-    queryKey: [
-      "stock-reconciliation-report",
-      filtersPayload,
-      page,
-      pageSize,
-      sortField,
-      sortOrder,
-    ],
+    queryKey: ["stock-reconciliation-report", filtersPayload, page, pageSize, sortField, sortOrder],
     queryFn: () =>
       executeStockReconciliationReport({
         data: {
@@ -349,10 +356,34 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
 
   const docKpis: ReportKpi[] = useMemo(
     () => [
-      makeKpi("totalDocuments", "إجمالي عمليات الجرد", metrics.totalDocuments ?? 0, "primary", "count"),
-      makeKpi("postedDocuments", "العمليات المرحلة", metrics.postedDocuments ?? 0, "emerald", "count"),
-      makeKpi("reversedDocuments", "العمليات المعكوسة", metrics.reversedDocuments ?? 0, "amber", "count"),
-      makeKpi("attentionDocuments", "تحتاج مراجعة", metrics.attentionDocuments ?? 0, (metrics.attentionDocuments ?? 0) > 0 ? "rose" : "emerald", "count"),
+      makeKpi(
+        "totalDocuments",
+        "إجمالي عمليات الجرد",
+        metrics.totalDocuments ?? 0,
+        "primary",
+        "count",
+      ),
+      makeKpi(
+        "postedDocuments",
+        "العمليات المرحلة",
+        metrics.postedDocuments ?? 0,
+        "emerald",
+        "count",
+      ),
+      makeKpi(
+        "reversedDocuments",
+        "العمليات المعكوسة",
+        metrics.reversedDocuments ?? 0,
+        "amber",
+        "count",
+      ),
+      makeKpi(
+        "attentionDocuments",
+        "تحتاج مراجعة",
+        metrics.attentionDocuments ?? 0,
+        (metrics.attentionDocuments ?? 0) > 0 ? "rose" : "emerald",
+        "count",
+      ),
       makeKpi("totalItems", "الأصناف ذات الفروقات", metrics.totalItems ?? 0, "sky", "count"),
     ],
     [metrics],
@@ -373,13 +404,29 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
     ];
     if (!costHidden) {
       items.push(
-        makeKpi("totalShortageValue", "إجمالي قيمة العجز", metrics.totalShortageValue ?? 0, "rose", "money"),
-        makeKpi("totalSurplusValue", "إجمالي قيمة الزيادة", metrics.totalSurplusValue ?? 0, "emerald", "money"),
+        makeKpi(
+          "totalShortageValue",
+          "إجمالي قيمة العجز",
+          metrics.totalShortageValue ?? 0,
+          "rose",
+          "money",
+        ),
+        makeKpi(
+          "totalSurplusValue",
+          "إجمالي قيمة الزيادة",
+          metrics.totalSurplusValue ?? 0,
+          "emerald",
+          "money",
+        ),
         makeKpi(
           "netValueVariance",
           "صافي القيمة المالية",
           metrics.netValueVariance ?? 0,
-          (metrics.netValueVariance ?? 0) < 0 ? "rose" : (metrics.netValueVariance ?? 0) > 0 ? "emerald" : "primary",
+          (metrics.netValueVariance ?? 0) < 0
+            ? "rose"
+            : (metrics.netValueVariance ?? 0) > 0
+              ? "emerald"
+              : "primary",
           "money",
         ),
       );
@@ -424,8 +471,6 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
   ]);
 
   const resetFilters = () => {
-    setStartDate("");
-    setEndDate("");
     setWarehouseId("");
     setProductId("");
     setCategoryId("");
@@ -436,9 +481,8 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
     setDocStatus("all");
     setCostingMethod("");
     setCurrencyCode("");
-    setSearchText("");
     setPage(1);
-    updateUrlState({ from: undefined, to: undefined });
+    updateUrlState({ from: undefined, to: undefined, search: undefined });
   };
 
   const handleSort = (field: string) => {
@@ -471,17 +515,33 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       currencySymbol,
       visibleColumnKeys: visibleColumns.map((c) => c.key),
     };
-  }, [definition, filtersPayload, sortField, sortOrder, appliedFiltersRecord, startDate, endDate, currencySymbol, visibleColumns]);
+  }, [
+    definition,
+    filtersPayload,
+    sortField,
+    sortOrder,
+    appliedFiltersRecord,
+    startDate,
+    endDate,
+    currencySymbol,
+    visibleColumns,
+  ]);
 
   const filteredLineRows = useMemo(() => {
     const needle = lineSearch.trim().toLowerCase();
     if (!needle) return lineRows;
     return lineRows.filter((l) =>
-      [l.document_number, l.sku, l.barcode, l.product_name, l.category_name, l.warehouse_name, l.reason]
-        .some((v) => v && String(v).toLowerCase().includes(needle)),
+      [
+        l.document_number,
+        l.sku,
+        l.barcode,
+        l.product_name,
+        l.category_name,
+        l.warehouse_name,
+        l.reason,
+      ].some((v) => v && String(v).toLowerCase().includes(needle)),
     );
   }, [lineRows, lineSearch]);
-
 
   const renderDocCell = useCallback(
     (col: ReportColumnDefinition, row: Record<string, any>) => {
@@ -530,7 +590,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
               : "text-muted-foreground";
         return (
           <span className={cls}>
-            <Ltr>{val > 0 ? "+" : val < 0 ? "-" : ""}{formatAmountNumber(Math.abs(val))}</Ltr>
+            <Ltr>
+              {val > 0 ? "+" : val < 0 ? "-" : ""}
+              {formatAmountNumber(Math.abs(val))}
+            </Ltr>
           </span>
         );
       }
@@ -571,7 +634,17 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       currencySymbol,
       visibleColumnKeys: visibleColumns.map((c) => c.key),
     }),
-    [definition, rows, metrics, appliedFiltersRecord, startDate, endDate, currencySymbol, visibleColumns, totalCount],
+    [
+      definition,
+      rows,
+      metrics,
+      appliedFiltersRecord,
+      startDate,
+      endDate,
+      currencySymbol,
+      visibleColumns,
+      totalCount,
+    ],
   );
 
   return (
@@ -582,11 +655,14 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       loadFullExportPayload={loadFullExportPayload}
       toolbar={{
         filterSet: "inventory",
-        showPeriod: false,
+        showPeriod: true,
         showCompare: false,
-        showSearch: false,
+        showSearch: true,
+        searchPlaceholder: "رقم الجرد، الصنف، الباركود، الملاحظات...",
         loading: reportQ.isFetching,
-        columns: definition.columns.filter((c) => !shouldHideCostColumn(definition, c.key, !costHidden)),
+        columns: definition.columns.filter(
+          (c) => !shouldHideCostColumn(definition, c.key, !costHidden),
+        ),
         columnVisibility: visibility,
         onChangeVisibility: setVisibility,
         onResetVisibility: () => setVisibility(defaultVisibility(columnRegistry)),
@@ -615,250 +691,265 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
             {!reportQ.isError && (
               <>
                 {/* تنبيهات المعمارية الفعلية للنظام (شفافية كاملة دون بيانات وهمية) */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <Info className="h-4 w-4 shrink-0 text-primary" />
-        <span>
-          يعرض التقرير مستندات التسوية الجردية الفعلية المرحلة ذرياً مع ربطها بحركات المخزون وطبقات التكلفة وقيود دفتر الأستاذ. البنود المطابقة (صفر فرق) لا تُحفظ كحركات عند الترحيل.
-        </span>
-        {costHidden && (
-          <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
-            <EyeOff className="h-3.5 w-3.5" />
-            القيم المالية والتكاليف مخفية وفق صلاحيات حسابك
-          </span>
-        )}
-      </div>
-            <ReportKpiCards kpis={docKpis} currencySymbol={currencySymbol} loading={reportQ.isLoading} />
-            <ReportKpiCards kpis={varianceKpis} currencySymbol={currencySymbol} loading={reportQ.isLoading} />
-
-            {/* شريط الكميات مع حارس اختلاف الوحدات */}
-            <div className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3">
-              <div className="flex items-center justify-between rounded-lg bg-rose-500/5 px-3 py-2">
-                <span className="text-xs font-medium text-muted-foreground">إجمالي كمية العجز</span>
-                <span className="text-sm font-bold text-rose-700 dark:text-rose-300">
-                  <Ltr>-{formatQty(metrics.totalShortageQty ?? 0)}</Ltr>
-                </span>
-              </div>
-              <div className="flex items-center justify-between rounded-lg bg-emerald-500/5 px-3 py-2">
-                <span className="text-xs font-medium text-muted-foreground">إجمالي كمية الزيادة</span>
-                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
-                  <Ltr>+{formatQty(metrics.totalSurplusQty ?? 0)}</Ltr>
-                </span>
-              </div>
-              <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2">
-                <span className="text-xs font-medium text-muted-foreground">صافي فرق الكميات</span>
-                <span className="text-sm font-bold text-foreground">
-                  <Ltr>{formatSignedQty(metrics.netQtyVariance ?? 0)}</Ltr>
-                </span>
-              </div>
-              {metrics.hasMixedUnits && (
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 sm:col-span-3">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  تنبيه دقة الوحدات: تشمل النتائج منتجات بوحدات قياس مختلفة ({toSystemDigits(metrics.distinctUomCount ?? 2)} وحدات)؛ يُرجى عدم تفسير مجموع الكميات كوحدة واحدة، والاعتماد على القيم المالية أو التصفية حسب الصنف.
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                  <Info className="h-4 w-4 shrink-0 text-primary" />
+                  <span>
+                    يعرض التقرير مستندات التسوية الجردية الفعلية المرحلة ذرياً مع ربطها بحركات
+                    المخزون وطبقات التكلفة وقيود دفتر الأستاذ. البنود المطابقة (صفر فرق) لا تُحفظ
+                    كحركات عند الترحيل.
+                  </span>
+                  {costHidden && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                      <EyeOff className="h-3.5 w-3.5" />
+                      القيم المالية والتكاليف مخفية وفق صلاحيات حسابك
+                    </span>
+                  )}
                 </div>
-              )}
-            </div>
+                <ReportKpiCards
+                  kpis={docKpis}
+                  currencySymbol={currencySymbol}
+                  loading={reportQ.isLoading}
+                />
+                <ReportKpiCards
+                  kpis={varianceKpis}
+                  currencySymbol={currencySymbol}
+                  loading={reportQ.isLoading}
+                />
 
+                {/* شريط الكميات مع حارس اختلاف الوحدات */}
+                <div className="grid grid-cols-1 gap-2 rounded-xl border border-border bg-card p-3 sm:grid-cols-3">
+                  <div className="flex items-center justify-between rounded-lg bg-rose-500/5 px-3 py-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      إجمالي كمية العجز
+                    </span>
+                    <span className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                      <Ltr>-{formatQty(metrics.totalShortageQty ?? 0)}</Ltr>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg bg-emerald-500/5 px-3 py-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      إجمالي كمية الزيادة
+                    </span>
+                    <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                      <Ltr>+{formatQty(metrics.totalSurplusQty ?? 0)}</Ltr>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      صافي فرق الكميات
+                    </span>
+                    <span className="text-sm font-bold text-foreground">
+                      <Ltr>{formatSignedQty(metrics.netQtyVariance ?? 0)}</Ltr>
+                    </span>
+                  </div>
+                  {metrics.hasMixedUnits && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 sm:col-span-3">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      تنبيه دقة الوحدات: تشمل النتائج منتجات بوحدات قياس مختلفة (
+                      {toSystemDigits(metrics.distinctUomCount ?? 2)} وحدات)؛ يُرجى عدم تفسير مجموع
+                      الكميات كوحدة واحدة، والاعتماد على القيم المالية أو التصفية حسب الصنف.
+                    </div>
+                  )}
+                </div>
               </>
             )}
 
             {/* لوحة عوامل التصفية والبحث القابلة للإظهار والإخفاء */}
-      {showFilters && (
-        <div className="rounded-lg border border-border bg-muted/20 p-3">
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <Filter className="h-4 w-4 text-primary" />
-            عوامل التصفية والبحث
-          </div>
-          <Button variant="ghost" size="sm" onClick={resetFilters} className="h-7 gap-1 text-xs">
-            <RotateCcw className="h-3.5 w-3.5" />
-            مسح الفلاتر
-          </Button>
-        </div>
+            {showFilters && (
+              <div className="rounded-lg border border-border bg-muted/20 p-3">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <Filter className="h-4 w-4 text-primary" />
+                    عوامل التصفية والبحث
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={resetFilters}
+                    className="h-7 gap-1 text-xs"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    مسح الفلاتر
+                  </Button>
+                </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">من تاريخ</label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">إلى تاريخ</label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">المستودع</label>
-            <select
-              value={warehouseId}
-              onChange={(e) => {
-                setWarehouseId(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="">كل المستودعات</option>
-              {((warehousesQ.data as OptionItem[]) ?? []).map((w) => (
-                <option key={w.id} value={w.id}>{w.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">المنتج</label>
-            <select
-              value={productId}
-              onChange={(e) => {
-                setProductId(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="">كل المنتجات</option>
-              {((productsQ.data as OptionItem[]) ?? []).map((p) => (
-                <option key={p.id} value={p.id}>{p.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">تصنيف المنتج</label>
-            <select
-              value={categoryId}
-              onChange={(e) => {
-                setCategoryId(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="">كل التصنيفات</option>
-              {((categoriesQ.data as OptionItem[]) ?? []).map((c) => (
-                <option key={c.id} value={c.id}>{c.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">منفذ الجرد</label>
-            <select
-              value={createdBy}
-              onChange={(e) => {
-                setCreatedBy(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="">كل المستخدمين</option>
-              {((usersQ.data as OptionItem[]) ?? []).map((u) => (
-                <option key={u.id} value={u.id}>{u.label}</option>
-              ))}
-            </select>
-          </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      المستودع
+                    </label>
+                    <select
+                      value={warehouseId}
+                      onChange={(e) => {
+                        setWarehouseId(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="">كل المستودعات</option>
+                      {((warehousesQ.data as OptionItem[]) ?? []).map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">المنتج</label>
+                    <select
+                      value={productId}
+                      onChange={(e) => {
+                        setProductId(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="">كل المنتجات</option>
+                      {((productsQ.data as OptionItem[]) ?? []).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      تصنيف المنتج
+                    </label>
+                    <select
+                      value={categoryId}
+                      onChange={(e) => {
+                        setCategoryId(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="">كل التصنيفات</option>
+                      {((categoriesQ.data as OptionItem[]) ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      منفذ الجرد
+                    </label>
+                    <select
+                      value={createdBy}
+                      onChange={(e) => {
+                        setCreatedBy(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="">كل المستخدمين</option>
+                      {((usersQ.data as OptionItem[]) ?? []).map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">نوع الفرق</label>
-            <select
-              value={varianceType}
-              onChange={(e) => {
-                setVarianceType(e.target.value as any);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="all">الكل</option>
-              <option value="shortage">عجز فقط</option>
-              <option value="surplus">زيادة فقط</option>
-              <option value="matched">مطابق فقط</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">سبب الفرق</label>
-            <select
-              value={reasonFilter}
-              onChange={(e) => {
-                setReasonFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="">كل الأسباب</option>
-              {((data?.availableReasons as string[]) ?? []).map((r) => (
-                <option key={r} value={r}>{r}</option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">حالة المستند</label>
-            <select
-              value={docStatus}
-              onChange={(e) => {
-                setDocStatus(e.target.value as any);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="all">كل الحالات</option>
-              <option value="POSTED">مرحّل</option>
-              <option value="REVERSED">معكوس</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">حالة المطابقة</label>
-            <select
-              value={healthFilter}
-              onChange={(e) => {
-                setHealthFilter(e.target.value as any);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="all">الكل</option>
-              <option value="healthy">سليم</option>
-              <option value="attention">يحتاج مراجعة</option>
-              <option value="legacy">قديم بدون لقطة رصيد</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">طريقة التقييم</label>
-            <select
-              value={costingMethod}
-              onChange={(e) => {
-                setCostingMethod(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-            >
-              <option value="">كل الطرق</option>
-              {((data?.availableCostingMethods as string[]) ?? ["MOVING_AVERAGE"]).map((m) => (
-                <option key={m} value={m}>{reportValueLabel("costing_method", m)}</option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-muted-foreground">بحث شامل</label>
-            <input
-              type="text"
-              value={searchText}
-              onChange={(e) => {
-                setSearchText(e.target.value);
-                setPage(1);
-              }}
-              placeholder="رقم الجرد، الصنف، الباركود، الملاحظات..."
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-            />
-          </div>
-        </div>
-      </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      نوع الفرق
+                    </label>
+                    <select
+                      value={varianceType}
+                      onChange={(e) => {
+                        setVarianceType(e.target.value as any);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="all">الكل</option>
+                      <option value="shortage">عجز فقط</option>
+                      <option value="surplus">زيادة فقط</option>
+                      <option value="matched">مطابق فقط</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      سبب الفرق
+                    </label>
+                    <select
+                      value={reasonFilter}
+                      onChange={(e) => {
+                        setReasonFilter(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="">كل الأسباب</option>
+                      {((data?.availableReasons as string[]) ?? []).map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      حالة المستند
+                    </label>
+                    <select
+                      value={docStatus}
+                      onChange={(e) => {
+                        setDocStatus(e.target.value as any);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="all">كل الحالات</option>
+                      <option value="POSTED">مرحّل</option>
+                      <option value="REVERSED">معكوس</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      حالة المطابقة
+                    </label>
+                    <select
+                      value={healthFilter}
+                      onChange={(e) => {
+                        setHealthFilter(e.target.value as any);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="all">الكل</option>
+                      <option value="healthy">سليم</option>
+                      <option value="attention">يحتاج مراجعة</option>
+                      <option value="legacy">قديم بدون لقطة رصيد</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      طريقة التقييم
+                    </label>
+                    <select
+                      value={costingMethod}
+                      onChange={(e) => {
+                        setCostingMethod(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    >
+                      <option value="">كل الطرق</option>
+                      {((data?.availableCostingMethods as string[]) ?? ["MOVING_AVERAGE"]).map(
+                        (m) => (
+                          <option key={m} value={m}>
+                            {reportValueLabel("costing_method", m)}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         ) : undefined
@@ -867,7 +958,11 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
       {/* حالة الخطأ */}
       {reportQ.isError && (
         <ReportErrorState
-          error={reportQ.error instanceof Error ? reportQ.error.message : "تعذّر تحميل تقرير التسويات والجرد"}
+          error={
+            reportQ.error instanceof Error
+              ? reportQ.error.message
+              : "تعذّر تحميل تقرير التسويات والجرد"
+          }
           onRetry={() => reportQ.refetch()}
         />
       )}
@@ -935,7 +1030,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
           <TabsContent value="variances" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs text-muted-foreground">
-                إجمالي البنود المطابقة للفلاتر: <strong className="text-foreground">{toSystemDigits(filteredLineRows.length)}</strong>
+                إجمالي البنود المطابقة للفلاتر:{" "}
+                <strong className="text-foreground">
+                  {toSystemDigits(filteredLineRows.length)}
+                </strong>
               </div>
               <input
                 type="text"
@@ -1002,14 +1100,18 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         </td>
                         <td className="px-3 py-2 text-left">
                           {ln.legacy_no_snapshot ? (
-                            <span className="text-[11px] text-sky-600 dark:text-sky-400">غير متاح</span>
+                            <span className="text-[11px] text-sky-600 dark:text-sky-400">
+                              غير متاح
+                            </span>
                           ) : (
                             <Ltr>{formatQty(ln.system_qty)}</Ltr>
                           )}
                         </td>
                         <td className="px-3 py-2 text-left">
                           {ln.legacy_no_snapshot ? (
-                            <span className="text-[11px] text-sky-600 dark:text-sky-400">غير متاح</span>
+                            <span className="text-[11px] text-sky-600 dark:text-sky-400">
+                              غير متاح
+                            </span>
                           ) : (
                             <Ltr>{formatQty(ln.counted_qty)}</Ltr>
                           )}
@@ -1031,7 +1133,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         {!costHidden && (
                           <>
                             <td className="px-3 py-2 text-left">
-                              <Ltr>{formatAmountNumber(Number(ln.unit_cost ?? 0), { maxDecimals: 4 })}</Ltr>
+                              <Ltr>
+                                {formatAmountNumber(Number(ln.unit_cost ?? 0), { maxDecimals: 4 })}
+                              </Ltr>
                             </td>
                             <td className="px-3 py-2 text-left font-medium">
                               <Ltr>{formatAmountNumber(Number(ln.value_variance ?? 0))}</Ltr>
@@ -1048,7 +1152,8 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 </table>
                 {filteredLineRows.length > 500 && (
                   <div className="border-t border-border bg-muted/30 px-3 py-2 text-center text-[11px] text-muted-foreground">
-                    يُعرض أول ٥٠٠ بند لتحسين سرعة العرض؛ استخدم التصفية أو التصدير للحصول على جميع البنود ({toSystemDigits(filteredLineRows.length)}).
+                    يُعرض أول ٥٠٠ بند لتحسين سرعة العرض؛ استخدم التصفية أو الطباعة للحصول على جميع
+                    البنود ({toSystemDigits(filteredLineRows.length)}).
                   </div>
                 )}
               </div>
@@ -1067,7 +1172,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                   <div className="rounded-xl border border-border bg-card p-3">
                     <div className="text-[11px] text-muted-foreground">عدد القيود</div>
-                    <div className="mt-1 text-lg font-bold">{toSystemDigits(accounting.entry_count)}</div>
+                    <div className="mt-1 text-lg font-bold">
+                      {toSystemDigits(accounting.entry_count)}
+                    </div>
                   </div>
                   <div className="rounded-xl border border-border bg-card p-3">
                     <div className="text-[11px] text-muted-foreground">إجمالي المدين</div>
@@ -1114,11 +1221,19 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                       <tbody className="divide-y divide-border">
                         {accounting.account_totals.map((acc: any) => (
                           <tr key={acc.account_code}>
-                            <td className="px-3 py-2 font-semibold"><Ltr>{acc.account_code}</Ltr></td>
+                            <td className="px-3 py-2 font-semibold">
+                              <Ltr>{acc.account_code}</Ltr>
+                            </td>
                             <td className="px-3 py-2">{acc.account_name_ar}</td>
-                            <td className="px-3 py-2 text-left"><Ltr>{formatAmountNumber(acc.debit)}</Ltr></td>
-                            <td className="px-3 py-2 text-left"><Ltr>{formatAmountNumber(acc.credit)}</Ltr></td>
-                            <td className="px-3 py-2 text-left font-medium"><Ltr>{formatAmountNumber(acc.net)}</Ltr></td>
+                            <td className="px-3 py-2 text-left">
+                              <Ltr>{formatAmountNumber(acc.debit)}</Ltr>
+                            </td>
+                            <td className="px-3 py-2 text-left">
+                              <Ltr>{formatAmountNumber(acc.credit)}</Ltr>
+                            </td>
+                            <td className="px-3 py-2 text-left font-medium">
+                              <Ltr>{formatAmountNumber(acc.net)}</Ltr>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1135,7 +1250,10 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 ) : (
                   <div className="space-y-2.5">
                     {accounting.entries.map((je: any) => (
-                      <div key={je.id} className="overflow-hidden rounded-xl border border-border bg-card">
+                      <div
+                        key={je.id}
+                        className="overflow-hidden rounded-xl border border-border bg-card"
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-primary">
@@ -1149,7 +1267,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                             >
                               <Ltr>{je.document_number}</Ltr>
                             </button>
-                            <span className="text-muted-foreground">التاريخ: <Ltr>{je.entry_date}</Ltr></span>
+                            <span className="text-muted-foreground">
+                              التاريخ: <Ltr>{je.entry_date}</Ltr>
+                            </span>
                             <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
                               {reportValueLabel("reconciliation_status", je.status)}
                             </span>
@@ -1186,7 +1306,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                           <tbody className="divide-y divide-border">
                             {(je.lines ?? []).map((ln: any) => (
                               <tr key={ln.id}>
-                                <td className="px-3 py-1.5 font-medium"><Ltr>{ln.account_code}</Ltr></td>
+                                <td className="px-3 py-1.5 font-medium">
+                                  <Ltr>{ln.account_code}</Ltr>
+                                </td>
                                 <td className="px-3 py-1.5">{ln.account_name_ar}</td>
                                 <td className="px-3 py-1.5 text-left">
                                   {ln.debit > 0 ? <Ltr>{formatAmountNumber(ln.debit)}</Ltr> : "—"}
@@ -1194,7 +1316,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                                 <td className="px-3 py-1.5 text-left">
                                   {ln.credit > 0 ? <Ltr>{formatAmountNumber(ln.credit)}</Ltr> : "—"}
                                 </td>
-                                <td className="px-3 py-1.5 text-muted-foreground">{ln.memo || "—"}</td>
+                                <td className="px-3 py-1.5 text-muted-foreground">
+                                  {ln.memo || "—"}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
@@ -1258,19 +1382,33 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         : subReports.surplusByProduct) ?? []
                     ).map((r: any) => (
                       <tr key={`${r.product_id}-${r.warehouse_id}`}>
-                        <td className="px-3 py-2 text-muted-foreground"><Ltr>{r.sku}</Ltr></td>
+                        <td className="px-3 py-2 text-muted-foreground">
+                          <Ltr>{r.sku}</Ltr>
+                        </td>
                         <td className="px-3 py-2 font-medium">{r.product_name}</td>
                         <td className="px-3 py-2">{r.warehouse_name}</td>
-                        <td className="px-3 py-2 text-left font-semibold"><Ltr>{formatQty(r.quantity)}</Ltr></td>
+                        <td className="px-3 py-2 text-left font-semibold">
+                          <Ltr>{formatQty(r.quantity)}</Ltr>
+                        </td>
                         <td className="px-3 py-2 text-center">{r.base_uom_name}</td>
                         {!costHidden && (
                           <>
-                            <td className="px-3 py-2 text-left"><Ltr>{formatAmountNumber(Number(r.avg_unit_cost ?? 0), { maxDecimals: 4 })}</Ltr></td>
-                            <td className="px-3 py-2 text-left font-semibold"><Ltr>{formatAmountNumber(Number(r.total_value ?? 0))}</Ltr></td>
+                            <td className="px-3 py-2 text-left">
+                              <Ltr>
+                                {formatAmountNumber(Number(r.avg_unit_cost ?? 0), {
+                                  maxDecimals: 4,
+                                })}
+                              </Ltr>
+                            </td>
+                            <td className="px-3 py-2 text-left font-semibold">
+                              <Ltr>{formatAmountNumber(Number(r.total_value ?? 0))}</Ltr>
+                            </td>
                           </>
                         )}
                         <td className="px-3 py-2 text-center">{toSystemDigits(r.occurrences)}</td>
-                        <td className="px-3 py-2 text-muted-foreground">{(r.reasons ?? []).join("، ")}</td>
+                        <td className="px-3 py-2 text-muted-foreground">
+                          {(r.reasons ?? []).join("، ")}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1303,18 +1441,32 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         <td className="px-3 py-2 font-medium">
                           {w.warehouse_name}
                           {w.has_mixed_units && (
-                            <span className="mr-1.5 text-[10px] text-amber-600">(وحدات مختلطة)</span>
+                            <span className="mr-1.5 text-[10px] text-amber-600">
+                              (وحدات مختلطة)
+                            </span>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-center">{toSystemDigits(w.document_count)}</td>
+                        <td className="px-3 py-2 text-center">
+                          {toSystemDigits(w.document_count)}
+                        </td>
                         <td className="px-3 py-2 text-center">{toSystemDigits(w.item_count)}</td>
-                        <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300"><Ltr>{formatQty(w.shortage_qty)}</Ltr></td>
-                        <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300"><Ltr>{formatQty(w.surplus_qty)}</Ltr></td>
+                        <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300">
+                          <Ltr>{formatQty(w.shortage_qty)}</Ltr>
+                        </td>
+                        <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300">
+                          <Ltr>{formatQty(w.surplus_qty)}</Ltr>
+                        </td>
                         {!costHidden && (
                           <>
-                            <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300"><Ltr>{formatAmountNumber(Number(w.shortage_value ?? 0))}</Ltr></td>
-                            <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300"><Ltr>{formatAmountNumber(Number(w.surplus_value ?? 0))}</Ltr></td>
-                            <td className="px-3 py-2 text-left font-semibold"><Ltr>{formatAmountNumber(Number(w.net_value ?? 0))}</Ltr></td>
+                            <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300">
+                              <Ltr>{formatAmountNumber(Number(w.shortage_value ?? 0))}</Ltr>
+                            </td>
+                            <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300">
+                              <Ltr>{formatAmountNumber(Number(w.surplus_value ?? 0))}</Ltr>
+                            </td>
+                            <td className="px-3 py-2 text-left font-semibold">
+                              <Ltr>{formatAmountNumber(Number(w.net_value ?? 0))}</Ltr>
+                            </td>
                           </>
                         )}
                       </tr>
@@ -1351,13 +1503,23 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         <td className="px-3 py-2 text-muted-foreground">{r.reason_category}</td>
                         <td className="px-3 py-2 text-center">{toSystemDigits(r.occurrences)}</td>
                         <td className="px-3 py-2 text-center">{toSystemDigits(r.product_count)}</td>
-                        <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300"><Ltr>{formatQty(r.shortage_qty)}</Ltr></td>
-                        <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300"><Ltr>{formatQty(r.surplus_qty)}</Ltr></td>
+                        <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300">
+                          <Ltr>{formatQty(r.shortage_qty)}</Ltr>
+                        </td>
+                        <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300">
+                          <Ltr>{formatQty(r.surplus_qty)}</Ltr>
+                        </td>
                         {!costHidden && (
                           <>
-                            <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300"><Ltr>{formatAmountNumber(Number(r.shortage_value ?? 0))}</Ltr></td>
-                            <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300"><Ltr>{formatAmountNumber(Number(r.surplus_value ?? 0))}</Ltr></td>
-                            <td className="px-3 py-2 text-left font-semibold"><Ltr>{formatAmountNumber(Number(r.net_value ?? 0))}</Ltr></td>
+                            <td className="px-3 py-2 text-left text-rose-700 dark:text-rose-300">
+                              <Ltr>{formatAmountNumber(Number(r.shortage_value ?? 0))}</Ltr>
+                            </td>
+                            <td className="px-3 py-2 text-left text-emerald-700 dark:text-emerald-300">
+                              <Ltr>{formatAmountNumber(Number(r.surplus_value ?? 0))}</Ltr>
+                            </td>
+                            <td className="px-3 py-2 text-left font-semibold">
+                              <Ltr>{formatAmountNumber(Number(r.net_value ?? 0))}</Ltr>
+                            </td>
                           </>
                         )}
                       </tr>
@@ -1372,7 +1534,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
                   <div className="rounded-xl border border-border bg-card p-3">
                     <div className="text-[11px] text-muted-foreground">إجمالي العمليات المرحلة</div>
-                    <div className="mt-1 text-xl font-bold">{toSystemDigits(subReports.performance?.posted_documents ?? 0)}</div>
+                    <div className="mt-1 text-xl font-bold">
+                      {toSystemDigits(subReports.performance?.posted_documents ?? 0)}
+                    </div>
                   </div>
                   <div className="rounded-xl border border-border bg-card p-3">
                     <div className="text-[11px] text-muted-foreground">عمليات محمية ضد التكرار</div>
@@ -1394,7 +1558,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                   </div>
                 </div>
                 <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-                  مؤشرات «متوسط مدة الجرد» و«العمليات المتأخرة» و«المعادة للمراجعة» غير متوفرة حالياً لأن جدول التسويات لا يخزّن جلسات جرد منفصلة بأوقات بدء وانتهاء ودورة اعتماد متعددة المراحل.
+                  مؤشرات «متوسط مدة الجرد» و«العمليات المتأخرة» و«المعادة للمراجعة» غير متوفرة
+                  حالياً لأن جدول التسويات لا يخزّن جلسات جرد منفصلة بأوقات بدء وانتهاء ودورة اعتماد
+                  متعددة المراحل.
                 </div>
               </div>
             )}
@@ -1442,7 +1608,8 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
               )}
             </DialogTitle>
             <DialogDescription>
-              عرض تفصيلي لرصيد النظام والعد الفعلي والفروقات والتكلفة التاريخية وقيود دفتر الأستاذ والحركات القريبة زمنياً.
+              عرض تفصيلي لرصيد النظام والعد الفعلي والفروقات والتكلفة التاريخية وقيود دفتر الأستاذ
+              والحركات القريبة زمنياً.
             </DialogDescription>
           </DialogHeader>
 
@@ -1454,7 +1621,11 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
 
           {detailQ.isError && (
             <ReportErrorState
-              error={detailQ.error instanceof Error ? detailQ.error.message : "تعذّر تحميل تفاصيل المستند"}
+              error={
+                detailQ.error instanceof Error
+                  ? detailQ.error.message
+                  : "تعذّر تحميل تفاصيل المستند"
+              }
               onRetry={() => detailQ.refetch()}
             />
           )}
@@ -1478,7 +1649,9 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                 </div>
                 <div>
                   <div className="text-[11px] text-muted-foreground">منفذ الجرد</div>
-                  <div className="mt-0.5 font-semibold">{detailQ.data.document.created_by_name}</div>
+                  <div className="mt-0.5 font-semibold">
+                    {detailQ.data.document.created_by_name}
+                  </div>
                 </div>
                 <div>
                   <div className="text-[11px] text-muted-foreground">الحالة والمطابقة</div>
@@ -1534,11 +1707,15 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                   <tbody className="divide-y divide-border">
                     {(detailQ.data.lines ?? []).map((ln: any) => (
                       <tr key={ln.id}>
-                        <td className="px-2.5 py-2 text-muted-foreground"><Ltr>{ln.sku}</Ltr></td>
+                        <td className="px-2.5 py-2 text-muted-foreground">
+                          <Ltr>{ln.sku}</Ltr>
+                        </td>
                         <td className="px-2.5 py-2 font-medium">
                           {ln.product_name}
                           {ln.note && (
-                            <span className="block text-[10px] text-muted-foreground">{ln.note}</span>
+                            <span className="block text-[10px] text-muted-foreground">
+                              {ln.note}
+                            </span>
                           )}
                         </td>
                         <td className="px-2.5 py-2 text-center">
@@ -1550,10 +1727,18 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                           )}
                         </td>
                         <td className="px-2.5 py-2 text-left">
-                          {ln.legacy_no_snapshot ? "غير متاح" : <Ltr>{formatQty(ln.system_qty)}</Ltr>}
+                          {ln.legacy_no_snapshot ? (
+                            "غير متاح"
+                          ) : (
+                            <Ltr>{formatQty(ln.system_qty)}</Ltr>
+                          )}
                         </td>
                         <td className="px-2.5 py-2 text-left">
-                          {ln.legacy_no_snapshot ? "غير متاح" : <Ltr>{formatQty(ln.counted_qty)}</Ltr>}
+                          {ln.legacy_no_snapshot ? (
+                            "غير متاح"
+                          ) : (
+                            <Ltr>{formatQty(ln.counted_qty)}</Ltr>
+                          )}
                         </td>
                         <td className="px-2.5 py-2 text-left font-bold">
                           <Ltr>{formatSignedQty(ln.qty_variance)}</Ltr>
@@ -1562,12 +1747,22 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                           <VarianceBadge type={ln.variance_type} />
                         </td>
                         <td className="px-2.5 py-2 text-left">
-                          {ln.post_balance === null ? "غير متاح" : <Ltr>{formatQty(ln.post_balance)}</Ltr>}
+                          {ln.post_balance === null ? (
+                            "غير متاح"
+                          ) : (
+                            <Ltr>{formatQty(ln.post_balance)}</Ltr>
+                          )}
                         </td>
                         {!detailQ.data.costHidden && (
                           <>
-                            <td className="px-2.5 py-2 text-left"><Ltr>{formatAmountNumber(Number(ln.unit_cost ?? 0), { maxDecimals: 4 })}</Ltr></td>
-                            <td className="px-2.5 py-2 text-left font-semibold"><Ltr>{formatAmountNumber(Number(ln.value_variance ?? 0))}</Ltr></td>
+                            <td className="px-2.5 py-2 text-left">
+                              <Ltr>
+                                {formatAmountNumber(Number(ln.unit_cost ?? 0), { maxDecimals: 4 })}
+                              </Ltr>
+                            </td>
+                            <td className="px-2.5 py-2 text-left font-semibold">
+                              <Ltr>{formatAmountNumber(Number(ln.value_variance ?? 0))}</Ltr>
+                            </td>
                             <td className="px-2.5 py-2 text-center text-[11px] text-muted-foreground">
                               {reportValueLabel("valuation_source", ln.valuation_source)}
                             </td>
@@ -1580,53 +1775,64 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
               </div>
 
               {/* القيود المحاسبية المرتبطة */}
-              {!detailQ.data.costHidden && (detailQ.data.accounting?.entries?.length ?? 0) > 0 && detailQ.data.accounting && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="flex items-center gap-1.5 text-sm font-semibold">
-                      <BookOpen className="h-4 w-4 text-primary" />
-                      القيود المحاسبية المرتبطة
-                    </h4>
-                    <span className="text-[11px] text-muted-foreground">
-                      فرق تقريب المخزون مقابل القيد: <Ltr>{formatAmountNumber(Number(detailQ.data.document.stock_vs_journal_diff ?? 0), { maxDecimals: 4 })}</Ltr>
-                    </span>
-                  </div>
-                  {detailQ.data.accounting.entries.map((je: any) => (
-                    <div key={je.id} className="overflow-hidden rounded-xl border border-border">
-                      <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-3 py-1.5">
-                        <span className="font-semibold">
-                          قيد <Ltr>{je.entry_number}</Ltr> — {je.is_balanced ? "متوازن" : "غير متوازن"}
-                        </span>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          className="h-6 gap-1 px-0 text-xs"
-                          onClick={() => navigate({ to: "/daily-journal" })}
-                        >
-                          دفتر اليومية
-                          <ExternalLink className="h-3 w-3" />
-                        </Button>
-                      </div>
-                      <table className="w-full text-xs">
-                        <tbody className="divide-y divide-border">
-                          {(je.lines ?? []).map((ln: any) => (
-                            <tr key={ln.id}>
-                              <td className="px-3 py-1.5 font-medium"><Ltr>{ln.account_code}</Ltr></td>
-                              <td className="px-3 py-1.5">{ln.account_name_ar}</td>
-                              <td className="px-3 py-1.5 text-left">
-                                {ln.debit > 0 ? `مدين: ${formatAmountNumber(ln.debit)}` : "—"}
-                              </td>
-                              <td className="px-3 py-1.5 text-left">
-                                {ln.credit > 0 ? `دائن: ${formatAmountNumber(ln.credit)}` : "—"}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+              {!detailQ.data.costHidden &&
+                (detailQ.data.accounting?.entries?.length ?? 0) > 0 &&
+                detailQ.data.accounting && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="flex items-center gap-1.5 text-sm font-semibold">
+                        <BookOpen className="h-4 w-4 text-primary" />
+                        القيود المحاسبية المرتبطة
+                      </h4>
+                      <span className="text-[11px] text-muted-foreground">
+                        فرق تقريب المخزون مقابل القيد:{" "}
+                        <Ltr>
+                          {formatAmountNumber(
+                            Number(detailQ.data.document.stock_vs_journal_diff ?? 0),
+                            { maxDecimals: 4 },
+                          )}
+                        </Ltr>
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
+                    {detailQ.data.accounting.entries.map((je: any) => (
+                      <div key={je.id} className="overflow-hidden rounded-xl border border-border">
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-3 py-1.5">
+                          <span className="font-semibold">
+                            قيد <Ltr>{je.entry_number}</Ltr> —{" "}
+                            {je.is_balanced ? "متوازن" : "غير متوازن"}
+                          </span>
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-6 gap-1 px-0 text-xs"
+                            onClick={() => navigate({ to: "/daily-journal" })}
+                          >
+                            دفتر اليومية
+                            <ExternalLink className="h-3 w-3" />
+                          </Button>
+                        </div>
+                        <table className="w-full text-xs">
+                          <tbody className="divide-y divide-border">
+                            {(je.lines ?? []).map((ln: any) => (
+                              <tr key={ln.id}>
+                                <td className="px-3 py-1.5 font-medium">
+                                  <Ltr>{ln.account_code}</Ltr>
+                                </td>
+                                <td className="px-3 py-1.5">{ln.account_name_ar}</td>
+                                <td className="px-3 py-1.5 text-left">
+                                  {ln.debit > 0 ? `مدين: ${formatAmountNumber(ln.debit)}` : "—"}
+                                </td>
+                                <td className="px-3 py-1.5 text-left">
+                                  {ln.credit > 0 ? `دائن: ${formatAmountNumber(ln.credit)}` : "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
               {/* الحركات المخزنية القريبة زمنياً (±24 ساعة) */}
               {(detailQ.data.concurrentMovements?.length ?? 0) > 0 && (
@@ -1650,9 +1856,15 @@ export function StockReconciliationTemplate({ definition }: { definition: Report
                         {detailQ.data.concurrentMovements.map((m: any) => (
                           <tr key={m.id}>
                             <td className="px-2 py-1">{m.product_name}</td>
-                            <td className="px-2 py-1 text-center">{reportValueLabel("movement_type", m.movement_type)}</td>
-                            <td className="px-2 py-1 text-left"><Ltr>{formatSignedQty(m.quantity)}</Ltr></td>
-                            <td className="px-2 py-1 text-center"><Ltr>{formatBusinessDateTime(m.created_at).full}</Ltr></td>
+                            <td className="px-2 py-1 text-center">
+                              {reportValueLabel("movement_type", m.movement_type)}
+                            </td>
+                            <td className="px-2 py-1 text-left">
+                              <Ltr>{formatSignedQty(m.quantity)}</Ltr>
+                            </td>
+                            <td className="px-2 py-1 text-center">
+                              <Ltr>{formatBusinessDateTime(m.created_at).full}</Ltr>
+                            </td>
                             <td className="px-2 py-1 text-center">
                               {m.relation === "before"
                                 ? `قبل الترحيل بـ ${toSystemDigits(m.minutes_offset)} دقيقة`

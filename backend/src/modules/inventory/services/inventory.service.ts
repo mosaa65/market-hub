@@ -303,9 +303,7 @@ export class InventoryService {
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
       if (!isOwner && !isManager && !isAccountant) {
-        throw new AuthorizationError(
-          "تعديل سياسة الصنف مقتصر على المالك أو المدير أو المحاسب",
-        );
+        throw new AuthorizationError("تعديل سياسة الصنف مقتصر على المالك أو المدير أو المحاسب");
       }
 
       const { rows: currentRows } = await tx.query<{

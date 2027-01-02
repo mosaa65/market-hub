@@ -486,7 +486,10 @@ test("H-06 non-supplier expense payment debits 2221 to match accrual credit", as
     lines: Array<{ account_code: string; debit?: number; credit?: number }>;
   };
   assert.equal(payEntry.lines.find((l) => l.account_code === "2221")?.debit, 100);
-  assert.equal(payEntry.lines.find((l) => l.account_code === "2111"), undefined);
+  assert.equal(
+    payEntry.lines.find((l) => l.account_code === "2111"),
+    undefined,
+  );
 });
 
 /* ── الصرف المباشر الذري: إنشاء + اعتماد + ترحيل + سداد في معاملة واحدة ── */
@@ -497,7 +500,9 @@ function directFixture(opts: { failPost?: boolean; existing?: { status: string }
   const { service } = makeService({
     repo: {
       findExpenseByIdempotencyKey: async () =>
-        opts.existing ? { id: ENTRY_ID, reference: "EXP-1", status: opts.existing.status, version: 3 } : null,
+        opts.existing
+          ? { id: ENTRY_ID, reference: "EXP-1", status: opts.existing.status, version: 3 }
+          : null,
       insertExpenseEntry: async (_tx: unknown, e: { status: string }) => {
         status = e.status;
         steps.push(`create:${e.status}`);
@@ -534,7 +539,8 @@ function directFixture(opts: { failPost?: boolean; existing?: { status: string }
       },
     },
   });
-  const runner = (service as unknown as { txRunner: { withTransaction: (fn: unknown) => unknown } }).txRunner;
+  const runner = (service as unknown as { txRunner: { withTransaction: (fn: unknown) => unknown } })
+    .txRunner;
   const original = runner.withTransaction;
   runner.withTransaction = (fn: unknown) => {
     transactions += 1;
@@ -553,7 +559,13 @@ test("direct expense: create, approve, post and pay inside one transaction", asy
   const res = await f.service.createAndPostExpense(session, directInput as never);
   assert.equal(res.status, "POSTED");
   assert.equal(f.transactions(), 1);
-  assert.deepEqual(f.steps, ["create:SUBMITTED", "approval", "status:APPROVED", "status:POSTED", "payment"]);
+  assert.deepEqual(f.steps, [
+    "create:SUBMITTED",
+    "approval",
+    "status:APPROVED",
+    "status:POSTED",
+    "payment",
+  ]);
 });
 
 test("direct expense: a posting failure rejects the whole request (nothing left approved)", async () => {

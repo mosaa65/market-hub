@@ -50,6 +50,7 @@ export interface BuildReportResponseInput<Row> {
   uncostedLines?: number;
   openingRow?: Row;
   closingRow?: Row;
+  currencySymbol?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -82,7 +83,7 @@ export function buildReportResponse<Row>(
     meta: {
       ...(input.meta ?? {}),
       appliedFilters: input.filters,
-      currencySymbol: BASE_CURRENCY_SYMBOL,
+      currencySymbol: input.currencySymbol ?? BASE_CURRENCY_SYMBOL,
       costBasisNotice: input.costBasisNotice,
       uncostedLines: input.uncostedLines,
       page,

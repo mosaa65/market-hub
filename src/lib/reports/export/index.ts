@@ -1,11 +1,8 @@
 /**
- * Vortex ERP — مجمع محركات التصدير والطباعة (Export & Print Engine Barrel)
- * المراحل 6 و 7
+ * Vortex ERP — مجمع محركات الطباعة الموحّدة للتقارير
+ * بعد حذف محركات التصدير (Excel / CSV) والإبقاء على قالب الطباعة الموحّد فقط.
  */
 
 export * from "./types";
-export * from "./csv-engine";
-export * from "./chunked-export";
-export * from "./excel-engine";
 export * from "./print-engine";
 export * from "./thermal-slip-engine";

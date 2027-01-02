@@ -5,6 +5,7 @@
  * → تسجيل النواتج المستخرجة (دقيق، نخالة، سميد) بالبحث السريع واختصارات الكيبورد
  * → مطابقة فيزيائية وميزان أوزان حي في لوحة السلة اليسرى مع الفاقد التشغيلي.
  */
+import { withCurrencySymbol } from "@/lib/format";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef } from "react";
@@ -95,6 +96,7 @@ import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialo
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { deriveGrainKgFromBags } from "@/lib/milling/grain-weight";
+import { referenceLaborUnits } from "@/lib/milling/labor-cost";
 import { InvoiceSettlementCard } from "@/components/commerce/invoice-settlement-card";
 import { todayKey } from "@/lib/time/business-date";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
@@ -677,7 +679,10 @@ function MillingMillPage() {
         if (i !== idx) return line;
         const item = (outputItems.data ?? []).find((p: ProductOption) => p.id === line.itemId);
         const cap = capacityKgOf(item) || Number(item?.package_weight_kg) || 0;
-        const autoKg = b > 0 && cap > 0 ? String(Math.round(b * cap * 100) / 100) : line.kg;
+        // مسح العدد (b <= 0) مسح الوزن المحسوب معه — وإلا بقي وزن الدفعة القديمة
+        // مُحتسبًا في المطابقة/الفاقد بعد إدخال عدد جديد فيُضاف الجديد فوقه.
+        const autoKg =
+          b > 0 && cap > 0 ? String(Math.round(b * cap * 100) / 100) : b <= 0 ? "" : line.kg;
         return { ...line, bags: v, kg: autoKg };
       }),
     );
@@ -1607,7 +1612,7 @@ function MillingMillPage() {
                     trailing={
                       feeCheckout.enabled && feeCheckout.subtotal > 0 ? (
                         <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-primary">
-                          {fmtNum(feeCheckout.subtotal)} {currencySymbol}
+                          {withCurrencySymbol(fmtNum(feeCheckout.subtotal), currencySymbol)}
                         </span>
                       ) : null
                     }
@@ -1623,7 +1628,7 @@ function MillingMillPage() {
                             ? [
                                 {
                                   label: "تكلفة داخلية",
-                                  value: `${fmtNum(operationTotals.diesel + operationTotals.labor)} ${currencySymbol}`,
+                                  value: `${withCurrencySymbol(fmtNum(operationTotals.diesel + operationTotals.labor), currencySymbol)}`,
                                   tone: "amber" as const,
                                 },
                               ]
@@ -1632,7 +1637,7 @@ function MillingMillPage() {
                             ? [
                                 {
                                   label: "على العميل",
-                                  value: `${fmtNum(feeCheckout.subtotal)} ${currencySymbol}`,
+                                  value: `${withCurrencySymbol(fmtNum(feeCheckout.subtotal), currencySymbol)}`,
                                   tone: "primary" as const,
                                   strong: true,
                                 },
@@ -1658,6 +1663,9 @@ function MillingMillPage() {
                         milledBags={currentMilledBags}
                         fuelUnits={dieselBasis.units}
                         fuelUnitWord={`كيس ${fmtNum(fuelReferenceKg)} كجم`}
+                        laborUnits={referenceLaborUnits(currentMilledKg, currentMilledBags)}
+                        laborUnitWord="كيس 50 كجم"
+
                         breakdown={dieselBasis.rows}
                         value={operationCosts}
                         onChange={setOperationCosts}
@@ -1926,10 +1934,10 @@ function MillingMillPage() {
                         totalLabel={
                           pkgTotals.exchangeValue > 0 ? "الصافي المستحق" : "صافي الفاتورة"
                         }
-                        total={`${fmtNum(net)} ${currencySymbol}`}
+                        total={`${withCurrencySymbol(fmtNum(net), currencySymbol)}`}
                         totalHints={[
                           costsSettings.data?.enabled && totalOperationCost > 0
-                            ? `تكاليف تشغيل داخلية ${fmtNum(totalOperationCost)} ${currencySymbol} — لا تُفوتر`
+                            ? `تكاليف تشغيل داخلية ${withCurrencySymbol(fmtNum(totalOperationCost), currencySymbol)} — لا تُفوتر`
                             : null,
                         ]}
                         paidRatio={net > 0 ? settled / net : 0}
@@ -1950,7 +1958,7 @@ function MillingMillPage() {
                         : []),
                     ]}
                     totalLabel="تكاليف التشغيل"
-                    total={`${fmtNum(totalOperationCost)} ${currencySymbol}`}
+                    total={`${withCurrencySymbol(fmtNum(totalOperationCost), currencySymbol)}`}
                     autoExpandUpTo={99}
                   />
                 ) : null}

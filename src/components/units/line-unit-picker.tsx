@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Boxes, Check, ChevronDown } from "lucide-react";
 import { unitIcon } from "@/components/units/unit-icon";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
@@ -31,8 +31,7 @@ const AVATARS = [
  * المطحنة: زر مضغوط يفتح منبثقة على سطح المكتب ولوحة ثابتة على الجوال،
  * لكل وحدة أفاتار دائري ومعامل تحويلها وسعرها وعلامة ✓.
  *
- * Enter والأسهم تبقى للتنقل بين خلايا الجدول؛ تُفتح القائمة بالنقر أو
- * المسافة أو Alt+↓.
+ * تُفتح بالنقر أو المسافة أو Alt+↓، وتُختار الوحدة بالأسهم ثم Enter.
  */
 export function LineUnitPicker({
   options,
@@ -43,6 +42,7 @@ export function LineUnitPicker({
   title,
   ariaLabel,
   priceLabel,
+  currency,
   onTriggerKeyDown,
   triggerProps,
   subtitle,
@@ -57,6 +57,8 @@ export function LineUnitPicker({
   title: string;
   ariaLabel: string;
   priceLabel: string;
+  /** عملة سعر الوحدة المعروض داخل القائمة. */
+  currency?: string;
   onTriggerKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   triggerProps?: Record<string, string | number | boolean | undefined>;
   /** يستبدل سطر «الوحدة الأساسية» في رأس القائمة. */
@@ -65,6 +67,9 @@ export function LineUnitPicker({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const compact = useIsCompactViewport();
   const currentIndex = Math.max(
     0,
@@ -73,19 +78,55 @@ export function LineUnitPicker({
   const current = options[currentIndex];
   const CurrentIcon = unitIcon(current?.label ?? "");
 
+  useEffect(() => {
+    if (!open) {
+      setActiveIndex(currentIndex);
+      return;
+    }
+    const frame = requestAnimationFrame(() => optionRefs.current[activeIndex]?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open, activeIndex, currentIndex]);
+
+  function moveActiveOption(index: number) {
+    if (options.length === 0) return;
+    setActiveIndex(Math.max(0, Math.min(options.length - 1, index)));
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           aria-label={ariaLabel}
           aria-haspopup="listbox"
+          aria-expanded={open}
           disabled={disabled}
           {...triggerProps}
           onKeyDown={(event) => {
             if (event.altKey && event.key === "ArrowDown") {
               event.preventDefault();
+              event.stopPropagation();
+              setActiveIndex(currentIndex);
               setOpen(true);
+              return;
+            }
+            if (
+              (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+              !event.altKey &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.shiftKey
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              const direction = event.key === "ArrowDown" ? 1 : -1;
+              if (!open) {
+                setActiveIndex(Math.max(0, Math.min(options.length - 1, currentIndex + direction)));
+                setOpen(true);
+              } else {
+                moveActiveOption(activeIndex + direction);
+              }
               return;
             }
             onTriggerKeyDown?.(event);
@@ -139,15 +180,32 @@ export function LineUnitPicker({
             return (
               <button
                 key={o.id ?? "base"}
+                ref={(el) => {
+                  optionRefs.current[index] = el;
+                }}
                 type="button"
                 role="option"
+                tabIndex={activeIndex === index ? 0 : -1}
                 aria-selected={selected}
+                onKeyDown={(event) => {
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    moveActiveOption(index + (event.key === "ArrowDown" ? 1 : -1));
+                  } else if (event.key === "Home" || event.key === "End") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    moveActiveOption(event.key === "Home" ? 0 : options.length - 1);
+                  }
+                }}
                 onClick={() => {
                   onChange(o.id);
                   setOpen(false);
+                  requestAnimationFrame(() => triggerRef.current?.focus());
                 }}
                 className={cn(
-                  "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
+                  "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset",
                   selected
                     ? "border-primary/40 bg-primary/10"
                     : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06]",
@@ -172,7 +230,7 @@ export function LineUnitPicker({
                   <span className="shrink-0 text-end">
                     <span className="block text-[10px] text-muted-foreground">{priceLabel}</span>
                     <span className="block font-mono text-[11px] font-bold text-foreground">
-                      {toSystemDigits(money(o.price))}
+                      {toSystemDigits(money(o.price, currency))}
                     </span>
                   </span>
                 ) : null}

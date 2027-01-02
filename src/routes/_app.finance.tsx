@@ -41,6 +41,11 @@ import { fetchUnifiedExpenseStats } from "@/lib/expenses/financial-bridge";
 import { listExpensesFn } from "@/functions/reports/expense-reads";
 import type { ExpenseListRow } from "@/lib/expenses/types";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
+import {
+  computeTrialBalance,
+  type TrialBalanceAccountInput,
+  type TrialBalanceJournalLineInput,
+} from "@/lib/accounting/trial-balance";
 
 export const Route = createFileRoute("/_app/finance")({
   head: () => ({ meta: [{ title: "Finance — Vortex ERP" }] }),
@@ -52,10 +57,6 @@ export const Route = createFileRoute("/_app/finance")({
 });
 
 interface Stats {
-  salesTotal: number;
-  salesPaid: number;
-  purchasesTotal: number;
-  purchasesPaid: number;
   receivables: number;
   payables: number;
   expensesTotal: number;
@@ -83,21 +84,63 @@ function FinancePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [sales, purchases, expRes, expenseStats, custs, supps, ledgerStatus] =
-        await Promise.all([
-          supabase
-            .from("sales_invoices")
-            .select("total,paid")
-            // lowercase statuses — exclude drafts/cancelled from financial totals
-            .not("status", "in", "(draft,cancelled)")
-            .order("created_at", { ascending: false })
-            .limit(3000),
-          supabase
-            .from("purchase_invoices")
-            .select("total,paid")
-            .not("status", "in", "(draft,cancelled)")
-            .order("created_at", { ascending: false })
-            .limit(3000),
+      const PAGE = 1000;
+
+      const fetchAllAccounts = async (): Promise<TrialBalanceAccountInput[]> => {
+        const out: TrialBalanceAccountInput[] = [];
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await supabase
+            .from("accounts" as never)
+            .select("id,code,name_ar,account_type,parent_id,is_postable,is_active")
+            .eq("is_active", true)
+            .order("code", { ascending: true })
+            .range(from, from + PAGE - 1);
+          if (error) throw error;
+          const batch = (data ?? []) as unknown as TrialBalanceAccountInput[];
+          out.push(...batch);
+          if (batch.length < PAGE) break;
+        }
+        return out;
+      };
+
+      const fetchAllPostedLines = async (): Promise<TrialBalanceJournalLineInput[]> => {
+        const out: TrialBalanceJournalLineInput[] = [];
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await supabase
+            .from("journal_lines" as never)
+            .select(
+              "id,account_id,debit,credit,journal_entries!inner(entry_date,status,source_type)",
+            )
+            .in("journal_entries.status", ["POSTED", "REVERSED"])
+            .order("id", { ascending: true })
+            .range(from, from + PAGE - 1);
+          if (error) throw error;
+          const batch = (data ?? []) as unknown as Array<{
+            id: string;
+            account_id: string;
+            debit: number | null;
+            credit: number | null;
+            journal_entries: { entry_date: string; status: string; source_type: string | null };
+          }>;
+          for (const row of batch) {
+            out.push({
+              account_id: row.account_id,
+              debit: row.debit,
+              credit: row.credit,
+              entry_date: row.journal_entries.entry_date,
+              status: row.journal_entries.status,
+              source_type: row.journal_entries.source_type,
+            });
+          }
+          if (batch.length < PAGE) break;
+        }
+        return out;
+      };
+
+      const [accounts, lines, expRes, expenseStats, custs, supps, ledgerStatus] = await Promise.all(
+        [
+          fetchAllAccounts(),
+          fetchAllPostedLines(),
           listExpensesFn({
             data: {
               search: null,
@@ -124,29 +167,28 @@ function FinancePage() {
             .from("invoice_ledger_status" as never)
             .select("invoice_id")
             .eq("ledger_state", "NOT_POSTED"),
-        ]);
+        ],
+      );
 
-      const s = sales.data ?? [];
-      const p = purchases.data ?? [];
-      const salesTotal = s.reduce((a, r: any) => a + Number(r.total || 0), 0);
-      const salesPaid = s.reduce((a, r: any) => a + Number(r.paid || 0), 0);
-      const purchasesTotal = p.reduce((a, r: any) => a + Number(r.total || 0), 0);
-      const purchasesPaid = p.reduce((a, r: any) => a + Number(r.paid || 0), 0);
+      const tb = computeTrialBalance(accounts, lines);
+      const cashNodes = tb.nodes.filter(
+        (n) => !n.is_summary && n.account_type === "ASSET" && n.code >= "1101" && n.code <= "1139",
+      );
+      const cashIn = cashNodes.reduce((sum, n) => sum + n.direct_movement_debit, 0);
+      const cashOut = cashNodes.reduce((sum, n) => sum + n.direct_movement_credit, 0);
+      const receivables = tb.byCode.get("1211")?.natural_balance ?? 0;
+      const payables = tb.byCode.get("2111")?.natural_balance ?? 0;
 
       const expensesTotal = expenseStats.postedTotal;
       const expenseCashPaid = expenseStats.paidCashOut;
 
       setStats({
-        salesTotal,
-        salesPaid,
-        purchasesTotal,
-        purchasesPaid,
-        receivables: Math.max(0, salesTotal - salesPaid),
-        payables: Math.max(0, purchasesTotal - purchasesPaid + expenseStats.outstandingTotal),
+        receivables,
+        payables,
         expensesTotal,
         expensesPaid: expenseCashPaid,
-        cashIn: salesPaid,
-        cashOut: purchasesPaid + expenseCashPaid,
+        cashIn,
+        cashOut,
       });
 
       setExpenses((expRes ?? []) as unknown as ExpenseListRow[]);

@@ -49,3 +49,17 @@ test("discount larger than subtotal is clamped to subtotal (no negative taxable 
   assert.equal(results[0].taxableAmount, 0);
   assert.equal(totalTax, 0);
 });
+
+test("M-8: decimalPlaces=3 keeps three-decimal currency amounts unrounded (KWD/BHD/OMR)", () => {
+  // سطر بعملة 3 منازل: 10.555 وعليه ضريبة 10% = 1.0555 → يُقرّب إلى 1.056 بدقة 3
+  // (قبل M-8 كان يُقرّب لـ2 فيعطي 1.06 ويضيع 0.004).
+  const { results, totalTax } = computeDiscountedLineTaxes(
+    [{ lineSubtotal: 10.555, taxRate: 10 }],
+    0,
+    3,
+  );
+  assert.equal(results[0].taxableAmount, 10.555);
+  assert.equal(results[0].taxAmount, 1.056);
+  assert.equal(totalTax, 1.056);
+  assert.equal(results[0].total, 11.611);
+});

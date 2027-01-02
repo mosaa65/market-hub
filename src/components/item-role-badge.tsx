@@ -124,19 +124,26 @@ export function ItemRoleBadge({
   inventoryPolicy,
   isRtl = true,
   compact = false,
+  iconOnly = false,
 }: {
   itemClass?: string | null;
   itemNature?: string | null;
   inventoryPolicy?: string | null;
   isRtl?: boolean;
   compact?: boolean;
+  /** Render only the role mark while preserving its accessible name. */
+  iconOnly?: boolean;
 }): ReactNode {
   const style = itemRoleStyle(itemClass, itemNature, inventoryPolicy);
   const label = isRtl ? style.labelAr : style.labelEn;
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border text-[10px] font-semibold whitespace-nowrap ${
-        compact ? "size-6 justify-center p-0 sm:size-auto sm:px-2 sm:py-0.5" : "px-2 py-0.5"
+        iconOnly
+          ? "size-5 justify-center p-0"
+          : compact
+            ? "size-6 justify-center p-0 sm:size-auto sm:px-2 sm:py-0.5"
+            : "px-2 py-0.5"
       } ${style.chip}`}
       title={label}
       aria-label={label}
@@ -150,7 +157,9 @@ export function ItemRoleBadge({
         يترك رمزاً ملوّناً لا يُعرف معناه إلا بتمرير المؤشر. الرمز يبقى،
         والنص يظهر على الشاشات العرضية حيث تسمح المساحة بالقراءة.
       */}
-      <span className={compact ? "sr-only sm:not-sr-only" : undefined}>{label}</span>
+      <span className={iconOnly ? "sr-only" : compact ? "sr-only sm:not-sr-only" : undefined}>
+        {label}
+      </span>
     </span>
   );
 }

@@ -1,6 +1,7 @@
 param(
     [switch]$DryRun,
-    [switch]$ApplySystemSeeds,
+    [switch]$InitializeSystemSeedsOnFreshDatabase,
+    [switch]$ApplyLocalProductionSeedsOnFreshDatabase,
     # Non-interactive apply for automation/CI. Still runs every safety check
     # (Docker target, supabase_admin identity, duplicate/unknown version guard).
     [switch]$Yes
@@ -9,7 +10,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 trap {
-    [Console]::Error.WriteLine($_.ToString())
+    $previousColor = [Console]::ForegroundColor
+    try {
+        [Console]::ForegroundColor = [ConsoleColor]::Red
+        [Console]::Error.WriteLine("ERROR: $($_.Exception.Message)")
+    }
+    finally {
+        [Console]::ForegroundColor = $previousColor
+    }
     exit 1
 }
 
@@ -41,6 +49,10 @@ $EssentialSystemSeeds = @(
     "12_milling_reference.sql",
     "13_storage_buckets.sql",
     "14_currencies.sql"
+)
+$LocalProductionSeedNames = @(
+    "01_milling_catalog.sql",
+    "02_company_defaults.sql"
 )
 $StackProjectName = if ([string]::IsNullOrWhiteSpace($env:VORTEX_SUPABASE_PROJECT_NAME)) { "supabase" } else { $env:VORTEX_SUPABASE_PROJECT_NAME }
 $ApiPort = 8000
@@ -109,9 +121,45 @@ function Invoke-Docker([string[]]$Arguments) {
 function Invoke-AdminPsql([string[]]$PsqlArguments) {
     $arguments = $script:ComposeArgs + @(
         "exec", "-T", "-e", "PGCLIENTENCODING=UTF8", "db", "psql", "-U", "supabase_admin", "-d", "postgres",
-        "-v", "ON_ERROR_STOP=1"
+        "-q", "-v", "ON_ERROR_STOP=1"
     ) + $PsqlArguments
     return Invoke-Docker $arguments
+}
+
+function Confirm-Migration([string]$Message) {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+        throw "Interactive migration confirmation requires a terminal. Use -Yes only in an approved automation run."
+    }
+
+    $selected = 1
+    [Console]::WriteLine($Message)
+    [Console]::WriteLine("Use the arrow keys to choose Yes or No, then press Enter. Esc cancels.")
+    while ($true) {
+        [Console]::Write("`r  ")
+        if ($selected -eq 0) {
+            Write-Host "[ Yes ]" -ForegroundColor Green -NoNewline
+            [Console]::Write("    No       ")
+        }
+        else {
+            [Console]::Write("  Yes       ")
+            Write-Host "[ No ]" -ForegroundColor Yellow -NoNewline
+            [Console]::Write("   ")
+        }
+
+        $key = [Console]::ReadKey($true).Key
+        switch ($key) {
+            { $_ -in @([ConsoleKey]::LeftArrow, [ConsoleKey]::UpArrow) } { $selected = 0 }
+            { $_ -in @([ConsoleKey]::RightArrow, [ConsoleKey]::DownArrow) } { $selected = 1 }
+            ([ConsoleKey]::Enter) {
+                [Console]::WriteLine()
+                return $selected -eq 0
+            }
+            ([ConsoleKey]::Escape) {
+                [Console]::WriteLine()
+                return $false
+            }
+        }
+    }
 }
 
 function Read-Utf8Text([string]$Path) {
@@ -154,26 +202,48 @@ function Invoke-AdminPsqlFile([string]$Path) {
     }
 }
 
-function Apply-EssentialSystemSeeds {
-    if (-not $Yes) {
-        $confirmation = (Read-Host "Type APPLY ESSENTIAL SYSTEM SEEDS to continue").Trim()
-        if ($confirmation -cne "APPLY ESSENTIAL SYSTEM SEEDS") {
-            throw "Cancelled; no essential system seeds were applied."
-        }
-    }
-
+function Apply-EssentialSystemSeeds([string[]]$SkipNames = @()) {
     foreach ($name in $EssentialSystemSeeds) {
+        if ($SkipNames -contains $name) { continue }
         $path = Join-Path $SystemSeedDirectory $name
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "Required essential system seed is missing: $path"
         }
-        Write-Host "Applying essential system seed $name..." -ForegroundColor Cyan
-        Invoke-AdminPsqlFile $path | ForEach-Object { Write-Host $_ }
+        Invoke-AdminPsqlFile $path | Out-Null
     }
 }
 
-if ($DryRun -and $ApplySystemSeeds) {
-    throw "-ApplySystemSeeds cannot be combined with -DryRun."
+function Apply-LocalProductionSeeds {
+    foreach ($name in $LocalProductionSeedNames) {
+        $path = Join-Path $RepoRoot "supabase/seeds/05_local_production/$name"
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Required local production seed is missing: $path"
+        }
+        Invoke-AdminPsqlFile $path | Out-Null
+    }
+}
+
+function Complete-FreshDatabaseInitialization {
+    if (-not $script:shouldInitializeSystemSeeds) { return }
+
+    Write-Host "Installing initial system seeds." -ForegroundColor Cyan
+    $bucketExists = @(Invoke-AdminPsql @("-Atqc", "SELECT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'tenant-backups')"))
+    if ($bucketExists.Count -ne 1 -or $bucketExists[0].Trim() -notin @("t", "f")) {
+        throw "Could not verify the tenant-backups bucket during first-install seed setup."
+    }
+    $skipSeedNames = if ($bucketExists[0].Trim() -eq "t") { @("13_storage_buckets.sql") } else { @() }
+    Apply-EssentialSystemSeeds $skipSeedNames
+    if ($ApplyLocalProductionSeedsOnFreshDatabase) {
+        Apply-LocalProductionSeeds
+    }
+    Invoke-AdminPsql @(
+        "-c",
+        "UPDATE supabase_migrations.system_seed_bootstrap SET status = 'complete', updated_at = now() WHERE seed_key = 'system'"
+    ) | Out-Null
+}
+
+if ($DryRun -and ($InitializeSystemSeedsOnFreshDatabase -or $ApplyLocalProductionSeedsOnFreshDatabase)) {
+    throw "Fresh-database seed switches cannot be combined with -DryRun."
 }
 
 function Assert-LocalMigrationSecurity {
@@ -338,6 +408,29 @@ SELECT (
         throw "The migration ledger is missing or empty, but public contains $objectCount database objects. Refusing to apply the full migration history; reconcile or back up this database first."
     }
 }
+$isFreshDatabase = $ledgerVersions.Count -eq 0
+$seedBootstrapMarker = @(Invoke-AdminPsql @(
+    "-Atqc",
+    "SELECT to_regclass('supabase_migrations.system_seed_bootstrap') IS NOT NULL"
+))
+if ($seedBootstrapMarker.Count -ne 1 -or $seedBootstrapMarker[0].Trim() -notin @("t", "f")) {
+    throw "Could not inspect the first-install system seed marker."
+}
+$seedBootstrapStatus = "none"
+if ($seedBootstrapMarker[0].Trim() -eq "t") {
+    $seedBootstrapStatusRows = @(Invoke-AdminPsql @(
+        "-Atqc",
+        "SELECT status FROM supabase_migrations.system_seed_bootstrap WHERE seed_key = 'system'"
+    ))
+    if ($seedBootstrapStatusRows.Count -gt 0) {
+        $seedBootstrapStatus = $seedBootstrapStatusRows[0].Trim()
+    }
+}
+if ($isFreshDatabase -and $seedBootstrapStatus -eq "complete") {
+    throw "The database has a completed seed marker but no migration history. Reconcile its state before applying migrations."
+}
+$shouldInitializeSystemSeeds = $InitializeSystemSeedsOnFreshDatabase -and
+    ($isFreshDatabase -or $seedBootstrapStatus -eq "in_progress")
 
 function Get-ValidatedMigrationSql([object]$Migration) {
     $sql = Read-Utf8Text $Migration.File.FullName
@@ -401,31 +494,32 @@ foreach ($version in $ledgerVersions) { $appliedVersions[$version] = $true }
 $pending = @($migrations | Where-Object { -not $appliedVersions.ContainsKey($_.Version) })
 if ($pending.Count -eq 0) {
     Assert-LocalMigrationSecurity
-    if ($ApplySystemSeeds) { Apply-EssentialSystemSeeds }
-    Write-Host "Local Docker database is up to date (connected as supabase_admin)." -ForegroundColor Green
+    Complete-FreshDatabaseInitialization
+    Write-Output "Local Docker database is up to date (connected as supabase_admin)."
     return
 }
 
-Write-Host "Target: local Docker PostgreSQL at 127.0.0.1:$DatabasePort, effective role supabase_admin." -ForegroundColor Yellow
-Write-Host "Pending migrations:"
-$pending | ForEach-Object { Write-Host "  $($_.File.Name)" }
 $validatedMigrationSql = @{}
 foreach ($migration in $pending) {
     $validatedMigrationSql[$migration.Version] = Get-ValidatedMigrationSql $migration
 }
-Write-Host "Preflight passed: every pending migration has a supported transaction boundary." -ForegroundColor Green
 if ($DryRun) {
-    Write-Host "Dry run only; pending-file transaction checks passed and no SQL was applied." -ForegroundColor Cyan
+    Write-Output "Target: local Docker PostgreSQL at 127.0.0.1:$DatabasePort."
+    Write-Output "Pending migrations: $($pending.Count)"
+    $pending | ForEach-Object { Write-Output "  $($_.File.Name)" }
+    Write-Output "Dry run only; pending-file transaction checks passed and no SQL was applied."
     return
 }
 
-$confirmation = if ($Yes) {
-    "yes"
-} else {
-    (Read-Host "Type yes to continue").Trim()
-}
-if ($confirmation -notin @("y", "yes", "Y", "YES", "APPLY LOCAL ADMIN MIGRATIONS")) {
+if (-not $Yes -and -not (Confirm-Migration "Apply $($pending.Count) pending migration(s) to the local Docker database?")) {
     throw "Cancelled; no migrations were applied."
+}
+
+if ($isFreshDatabase -and $InitializeSystemSeedsOnFreshDatabase -and $seedBootstrapStatus -eq "none") {
+    Invoke-AdminPsql @(
+        "-c",
+        "CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.system_seed_bootstrap (seed_key text PRIMARY KEY, status text NOT NULL CHECK (status IN ('in_progress', 'complete')), updated_at timestamptz NOT NULL DEFAULT now()); INSERT INTO supabase_migrations.system_seed_bootstrap (seed_key, status) VALUES ('system', 'in_progress') ON CONFLICT (seed_key) DO NOTHING"
+    ) | Out-Null
 }
 
 if (@($pending | Where-Object Version -eq "20261216000001").Count -gt 0) {
@@ -433,8 +527,14 @@ if (@($pending | Where-Object Version -eq "20261216000001").Count -gt 0) {
     if (-not (Test-Path -LiteralPath $bucketSeedPath -PathType Leaf)) {
         throw "Required storage bucket seed is missing: $bucketSeedPath"
     }
-    Write-Host "Applying the required tenant-backups bucket seed before its dependent migration..." -ForegroundColor Cyan
-    Invoke-AdminPsqlFile $bucketSeedPath | ForEach-Object { Write-Host $_ }
+    $bucketExists = @(Invoke-AdminPsql @("-Atqc", "SELECT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'tenant-backups')"))
+    if ($bucketExists.Count -ne 1 -or $bucketExists[0].Trim() -notin @("t", "f")) {
+        throw "Could not verify the required tenant-backups bucket before migration."
+    }
+    if ($bucketExists[0].Trim() -eq "f") {
+        Write-Host "Installing the required tenant-backups bucket." -ForegroundColor Cyan
+        Invoke-AdminPsqlFile $bucketSeedPath | Out-Null
+    }
 }
 
 foreach ($migration in $pending) {
@@ -464,8 +564,8 @@ ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS name 
             throw "Could not identify the local Supabase database container."
         }
         Invoke-Docker @("cp", $tempPath, "$($containerId[0].Trim()):$containerPath") | Out-Null
-        Write-Host "Applying $($migration.File.Name) as supabase_admin..." -ForegroundColor Cyan
-        Invoke-AdminPsql @("-f", $containerPath) | ForEach-Object { Write-Host $_ }
+        Write-Host "Applying $($migration.File.Name)" -ForegroundColor Cyan
+        Invoke-AdminPsql @("-f", $containerPath) | Out-Null
     }
     finally {
         Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
@@ -474,5 +574,5 @@ ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS name 
 }
 
 Assert-LocalMigrationSecurity
-if ($ApplySystemSeeds) { Apply-EssentialSystemSeeds }
+Complete-FreshDatabaseInitialization
 Write-Host "Applied $($pending.Count) migration(s) as supabase_admin." -ForegroundColor Green

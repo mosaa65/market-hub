@@ -86,7 +86,11 @@ export const postExpenseSchema = z.object({
     .regex(/^[A-Za-z]{3}$/, { message: "عملة السداد يجب أن تكون 3 أحرف" })
     .nullable()
     .optional(),
-  exchangeRate: z.number().positive({ message: "سعر الصرف يجب أن يكون موجباً" }).nullable().optional(),
+  exchangeRate: z
+    .number()
+    .positive({ message: "سعر الصرف يجب أن يكون موجباً" })
+    .nullable()
+    .optional(),
 });
 
 export class PostExpenseDto extends createZodDto(postExpenseSchema) {}
@@ -118,7 +122,11 @@ export const recordExpensePaymentSchema = z.object({
     .regex(/^[A-Za-z]{3}$/, { message: "عملة السداد يجب أن تكون 3 أحرف" })
     .nullable()
     .optional(),
-  exchangeRate: z.number().positive({ message: "سعر الصرف يجب أن يكون موجباً" }).nullable().optional(),
+  exchangeRate: z
+    .number()
+    .positive({ message: "سعر الصرف يجب أن يكون موجباً" })
+    .nullable()
+    .optional(),
 });
 
 export class RecordExpensePaymentDto extends createZodDto(recordExpensePaymentSchema) {}

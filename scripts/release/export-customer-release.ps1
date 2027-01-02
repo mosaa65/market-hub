@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')]
+    [ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')]
     [string]$ReleaseTag,
     [string]$OutputDirectory = (Join-Path $env:LOCALAPPDATA "VortexERP\release-packages"),
     [switch]$IncludeSupabaseImages,
@@ -9,20 +9,6 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-
-if ($ReleaseTag -notmatch '^(?<date>\d{4}\.\d{2}\.\d{2})\.(?<sequence>[1-9]\d{0,2})$') {
-    throw "ReleaseTag must use YYYY.MM.DD.N format, for example 2026.12.15.1."
-}
-$parsedReleaseDate = [datetime]::MinValue
-if (-not [datetime]::TryParseExact(
-    $Matches.date,
-    'yyyy.MM.dd',
-    [Globalization.CultureInfo]::InvariantCulture,
-    [Globalization.DateTimeStyles]::None,
-    [ref]$parsedReleaseDate
-)) {
-    throw "ReleaseTag contains an invalid calendar date: $ReleaseTag"
-}
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $DeployDirectory = Join-Path $RepoRoot "deploy"
@@ -476,7 +462,7 @@ exit /b %EXIT_CODE%
 
     $manifest = [ordered]@{
         release_tag = $ReleaseTag
-        release_version_scheme = "YYYY.MM.DD.N"
+        release_version_scheme = "SemVer"
         source_commit = $sourceCommit.Substring(0, 12)
         source_commit_full = $sourceCommit
         source_branch = $sourceBranch
@@ -502,7 +488,7 @@ exit /b %EXIT_CODE%
     $releaseReadme = @"
 Vortex ERP customer release: $ReleaseTag
 
-- Release tags use YYYY.MM.DD.N and must come from a clean committed checkout.
+- Release tags use MAJOR.MINOR.PATCH SemVer and must come from a clean committed checkout.
 - Every image in this release targets linux/amd64 and uses the same Vortex release tag.
 - The images are exported one per .tar file so every file stays below FAT32's 4 GB limit. The install and update scripts load all verified archives.
 - Load the included images on the developer/build machine only if needed; the customer scripts do this automatically.

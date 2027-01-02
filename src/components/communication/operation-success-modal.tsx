@@ -1,3 +1,4 @@
+import { withCurrencySymbol } from "@/lib/format";
 import * as React from "react";
 import {
   Check,
@@ -490,7 +491,7 @@ export function OperationSuccessModal({
   const formatIn = (value: number, code: string) =>
     `${formatAmount(value)} ${code === documentCurrencyCode ? documentSymbol : code === baseCurrencyCode ? baseSymbol : resolveCurrencySymbol(code)}`;
   const rateText = (code: string, rate: number) =>
-    `1 ${code} = ${formatAmount(rate)} ${baseSymbol}`;
+    `1 ${code} = ${withCurrencySymbol(formatAmount(rate), baseSymbol)}`;
 
   const heroBaseEquivalent =
     displayAmount !== undefined &&

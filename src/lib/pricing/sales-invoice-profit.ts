@@ -225,8 +225,14 @@ async function fetchMillingServiceCost(invoiceId: string): Promise<MillingServic
 
 export interface InvoiceProfitAnalysis {
   lines: Record<string, InvoiceProfitLine>;
-  /** إجمالي الفاتورة بعد توزيع الخصم: صافي المبيعات − التكلفة. */
+  /** إجمالي الربح المؤكد فقط (يستبعد البنود التقديرية ومجهولة التكلفة — M4). */
   summary: ProfitFigures;
+  /** نسخة صريحة من ملخص البنود المؤكدة (actual / service / milling). */
+  confirmedSummary: ProfitFigures;
+  /** ملخص البنود ذات التكلفة التقديرية مفصولاً عن الإجمالي المؤكد (null إن لم توجد). */
+  estimatedSummary: ProfitFigures | null;
+  /** إيراد البنود مجهولة التكلفة بعد خصم الفاتورة النسبي (مستبعد من الربح المؤكد). */
+  unknownRevenue: number;
   discount: number;
   hasEstimates: boolean;
   hasUnknown: boolean;
@@ -365,9 +371,39 @@ export function buildInvoiceProfitAnalysis(
   }
 
   const discount = Math.max(0, Number(invoiceDiscount) || 0);
+  const effectiveTotalDiscount = Math.min(discount, revenue);
+
+  let confirmedRevenue = 0;
+  let confirmedCost = 0;
+  let estimatedRevenue = 0;
+  let estimatedCost = 0;
+  let unknownRawRevenue = 0;
+
+  for (const row of Object.values(result)) {
+    if (row.source === "estimate") {
+      estimatedRevenue += row.revenue;
+      estimatedCost += row.cost;
+    } else if (row.source === "unknown") {
+      unknownRawRevenue += row.revenue;
+    } else {
+      confirmedRevenue += row.revenue;
+      confirmedCost += row.cost;
+    }
+  }
+
+  const ratio = revenue > 0 ? Math.max(0, 1 - effectiveTotalDiscount / revenue) : 1;
+  const confirmedSummary = computeProfit(round2(confirmedRevenue * ratio), round2(confirmedCost));
+  const estimatedSummary = hasEstimates
+    ? computeProfit(round2(estimatedRevenue * ratio), round2(estimatedCost))
+    : null;
+  const unknownRevenue = hasUnknown ? round2(unknownRawRevenue * ratio) : 0;
+
   return {
     lines: result,
-    summary: computeProfit(revenue - Math.min(discount, revenue), cost),
+    summary: confirmedSummary,
+    confirmedSummary,
+    estimatedSummary,
+    unknownRevenue,
     discount,
     hasEstimates,
     hasUnknown,

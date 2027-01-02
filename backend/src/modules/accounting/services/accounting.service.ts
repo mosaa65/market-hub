@@ -21,6 +21,10 @@ import {
   ReverseJournalEntryDto,
   SetPeriodStatusDto,
 } from "../dto/journal-entry.dto";
+import { MONEY_STORAGE_SCALE } from "../../../common/money";
+
+/** M-8: عدد المنازل العشرية لتخزين مبالغ القيود (= 3 بعد توسيع الأعمدة). */
+const MONEY_SCALE = MONEY_STORAGE_SCALE;
 
 @Injectable()
 export class AccountingService {
@@ -95,8 +99,9 @@ export class AccountingService {
 
     for (const l of input.lines) {
       const accountCode = l.account_code?.trim();
-      const d = roundN(Number(l.debit ?? 0), 2);
-      const c = roundN(Number(l.credit ?? 0), 2);
+      // M-8: دقة أعمدة المال صارت 3 منازل (numeric(18,3)) — نقرّب بها لا بـ2.
+      const d = roundN(Number(l.debit ?? 0), MONEY_SCALE);
+      const c = roundN(Number(l.credit ?? 0), MONEY_SCALE);
       if (!Number.isFinite(d) || !Number.isFinite(c) || d < 0 || c < 0) {
         throw new ValidationError("Debit and credit amounts must be non-negative finite numbers");
       }
@@ -119,12 +124,16 @@ export class AccountingService {
       }
 
       // المبلغ الأصلي: من السطر إن أرسله المستخدم، وإلا يُشتق من الأساسي/السعر.
-      const derivedOriginalDebit = lineRate === 1 ? d : roundN(d / lineRate, 2);
-      const derivedOriginalCredit = lineRate === 1 ? c : roundN(c / lineRate, 2);
+      const derivedOriginalDebit = lineRate === 1 ? d : roundN(d / lineRate, MONEY_SCALE);
+      const derivedOriginalCredit = lineRate === 1 ? c : roundN(c / lineRate, MONEY_SCALE);
       const originalDebit =
-        l.original_debit != null ? roundN(Number(l.original_debit), 2) : derivedOriginalDebit;
+        l.original_debit != null
+          ? roundN(Number(l.original_debit), MONEY_SCALE)
+          : derivedOriginalDebit;
       const originalCredit =
-        l.original_credit != null ? roundN(Number(l.original_credit), 2) : derivedOriginalCredit;
+        l.original_credit != null
+          ? roundN(Number(l.original_credit), MONEY_SCALE)
+          : derivedOriginalCredit;
       if (
         originalDebit < 0 ||
         originalCredit < 0 ||
@@ -148,12 +157,13 @@ export class AccountingService {
             credit: c,
             originalDebit: l.original_debit != null ? originalDebit : null,
             originalCredit: l.original_credit != null ? originalCredit : null,
+            revaluationAdjustment: Boolean(l.reval_currency_code?.trim()),
           }),
         );
       }
 
-      totalDebit = roundN(totalDebit + d, 2);
-      totalCredit = roundN(totalCredit + c, 2);
+      totalDebit = roundN(totalDebit + d, MONEY_SCALE);
+      totalCredit = roundN(totalCredit + c, MONEY_SCALE);
       cleanLines.push({
         account_code: l.account_code,
         debit: d,
@@ -296,6 +306,8 @@ export class AccountingService {
         exchange_rate: l.exchange_rate ?? null,
         original_debit: l.original_credit ?? null,
         original_credit: l.original_debit ?? null,
+        // A5: بدون هذا الوسم يُستبعد سطر العكس من أرصدة إعادة التقييم بينما يبقى الأصلي محسوباً.
+        reval_currency_code: l.reval_currency_code ?? null,
       }));
 
       const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
@@ -353,6 +365,8 @@ export class AccountingService {
       exchange_rate: l.exchange_rate ?? null,
       original_debit: l.original_credit ?? null,
       original_credit: l.original_debit ?? null,
+      // A5: نقل وسم إعادة التقييم كي يُلغي العكس أثر التسوية في المعاينات اللاحقة.
+      reval_currency_code: l.reval_currency_code ?? null,
     }));
 
     const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
@@ -521,14 +535,16 @@ export type LineConsistencyMode = "warn" | "reject" | "off";
 
 /**
  * وضع فحص اتساق السطور من ACCOUNTING_LINE_CONSISTENCY_MODE:
- * - warn (الافتراضي): يُرحّل القيد ويُسجّل audit_logs بالمخالفات.
- * - reject: يرفض القيد كاملاً (يُفعَّل بعد فترة التحذير — مخاطرة Y3 في الخطة).
- * - off: تعطيل (للطوارئ فقط).
+ * - reject (الافتراضي): يرفض القيد كاملاً عند أي مخالفة عملة/سعر/أصلي.
+ *   حُوِّل الافتراضي من warn إلى reject بعد إغلاق الأخطاء الحرجة (Y3)
+ *   حتى لا تُرحَّل قيود مشوهة العملة صامتة.
+ * - warn: يُرحّل القيد ويُسجّل audit_logs بالمخالفات (خيار تراجع مؤقت).
+ * - off: تعطيل كامل (للطوارئ فقط).
  */
 export function lineConsistencyMode(): LineConsistencyMode {
   const raw = (process.env.ACCOUNTING_LINE_CONSISTENCY_MODE ?? "").trim().toLowerCase();
-  if (raw === "reject" || raw === "off") return raw;
-  return "warn";
+  if (raw === "warn" || raw === "off") return raw;
+  return "reject";
 }
 
 export interface LineCurrencyViolation {
@@ -562,6 +578,11 @@ export function checkLineCurrencyConsistency(l: {
   credit: number;
   originalDebit: number | null;
   originalCredit: number | null;
+  /**
+   * سطر تسوية إعادة تقييم (reval_currency_code مملوء): يعدّل القيمة الأساسية فقط
+   * بمبلغ أصلي صفر عمداً، فلا ينطبق عليه شرط «الأصلي × السعر = الأساسي».
+   */
+  revaluationAdjustment?: boolean;
 }): LineCurrencyViolation[] {
   const out: LineCurrencyViolation[] = [];
   const base = l.debit > 0 ? l.debit : l.credit;
@@ -601,13 +622,13 @@ export function checkLineCurrencyConsistency(l: {
       (l.debit > 0 && (l.originalCredit ?? 0) > 0) || (l.credit > 0 && (l.originalDebit ?? 0) > 0);
     if (wrongSide) {
       push("original_side_mismatch", "المبلغ الأصلي على جانب مختلف عن المبلغ الأساسي");
-    } else if (providedOriginal != null) {
+    } else if (providedOriginal != null && !(l.revaluationAdjustment && providedOriginal === 0)) {
       const expected = providedOriginal * l.lineRate;
       const tolerance = 0.005 * l.lineRate + 0.01;
       if (Math.abs(expected - base) > tolerance) {
         push(
           "original_amount_mismatch",
-          `الأصلي ${providedOriginal} × السعر ${l.lineRate} = ${roundN(expected, 2)} ≠ الأساسي ${base}`,
+          `الأصلي ${providedOriginal} × السعر ${l.lineRate} = ${roundN(expected, MONEY_SCALE)} ≠ الأساسي ${base}`,
         );
       }
     }

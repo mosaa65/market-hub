@@ -193,8 +193,20 @@ export const recordTreasuryTransferSchema = z
   .object({
     amount: z.number().min(0, { message: "مبلغ التحويل لا يمكن أن يكون سالباً" }),
     /** عملة الرصيد الذي يخرج/يدخل؛ مطلوبة صراحةً للصندوق متعدد العملات عند التحويل. */
-    fromCurrencyCode: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
-    toCurrencyCode: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+    fromCurrencyCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{3}$/)
+      .nullable()
+      .optional(),
+    toCurrencyCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{3}$/)
+      .nullable()
+      .optional(),
     /** حقول تحويل الصرافة (عند اختلاف عملة المصدر والوجهة). */
     fromAmount: z.number().positive().nullable().optional(),
     toAmount: z.number().positive().nullable().optional(),
@@ -211,9 +223,19 @@ export const recordTreasuryTransferSchema = z
     reference: z.string().max(120).nullable().optional(),
     notes: z.string().max(1000).nullable().optional(),
     /** Y9: عمولة التحويل بالمبلغ الأصلي لعملتها (اختيارية). */
-    feeAmount: z.number().min(0, { message: "عمولة التحويل لا يمكن أن تكون سالبة" }).nullable().optional(),
+    feeAmount: z
+      .number()
+      .min(0, { message: "عمولة التحويل لا يمكن أن تكون سالبة" })
+      .nullable()
+      .optional(),
     /** عملة العمولة؛ الافتراضي عملة طرف من يتحملها. */
-    feeCurrencyCode: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+    feeCurrencyCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{3}$/)
+      .nullable()
+      .optional(),
     /** من يتحمل العمولة: المرسل (من المصدر) / المستلم (من الوجهة) / طرف ثالث (بلا أثر محاسبي). */
     feeBorneBy: z.enum(["sender", "receiver", "third_party"]).nullable().optional(),
     /** حساب مصروف العمولة (افتراضي 5411)؛ يجب أن يكون حساب مصروف قابلاً للترحيل. */

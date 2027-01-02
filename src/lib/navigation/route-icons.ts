@@ -58,6 +58,7 @@ import {
   Crown,
   HardDriveDownload,
   PanelLeft,
+  Table2,
   MessageSquare,
   PackageCheck,
   Wheat,
@@ -118,8 +119,6 @@ const ICONS: Record<string, LucideIcon> = {
   "owner-drawing-new": FilePlus2,
   "personal-ledger": BookOpen,
   "personal-ledger-parties": Users,
-  "personal-ledger-receipt-new": Banknote,
-  "personal-ledger-payment-new": Receipt,
   "trial-balance": Scale,
   "income-statement": PieChart,
   "balance-sheet": Landmark,
@@ -169,6 +168,7 @@ const ICONS: Record<string, LucideIcon> = {
   "catalog-settings": PackageSearch,
   "backup-settings": HardDriveDownload,
   "sidebar-navigation-settings": PanelLeft,
+  "table-appearance-settings": Table2,
 };
 
 export function routeIcon(id: string): LucideIcon {

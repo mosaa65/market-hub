@@ -21,7 +21,7 @@ export type Fixed9 = bigint;
 
 function divRoundHalfAway(numerator: bigint, denominator: bigint): bigint {
   if (denominator === 0n) throw new RangeError("Division by zero");
-  const negative = (numerator < 0n) !== (denominator < 0n);
+  const negative = numerator < 0n !== denominator < 0n;
   const n = numerator < 0n ? -numerator : numerator;
   const d = denominator < 0n ? -denominator : denominator;
   let q = n / d;
@@ -574,9 +574,12 @@ export function buildStockReconciliationReport(
   const filters = input.filters ?? {};
   const needle = (filters.search ?? "").trim().toLowerCase();
   const reasonNeedle = (filters.reason ?? "").trim().toLowerCase();
-  const varianceFilter = filters.varianceType && filters.varianceType !== "all" ? filters.varianceType : null;
-  const healthFilter = filters.healthFilter && filters.healthFilter !== "all" ? filters.healthFilter : null;
-  const docStatusFilter = filters.docStatus && filters.docStatus !== "all" ? filters.docStatus : null;
+  const varianceFilter =
+    filters.varianceType && filters.varianceType !== "all" ? filters.varianceType : null;
+  const healthFilter =
+    filters.healthFilter && filters.healthFilter !== "all" ? filters.healthFilter : null;
+  const docStatusFilter =
+    filters.docStatus && filters.docStatus !== "all" ? filters.docStatus : null;
   const methodFilter = filters.costingMethod?.trim().toUpperCase() || null;
   const currencyFilter = filters.currencyCode?.trim().toUpperCase() || null;
 
@@ -721,7 +724,7 @@ export function buildStockReconciliationReport(
     const adjJournals = journalsByAdj.get(adj.id) ?? [];
 
     // تصفية البنود بالصنف / التصنيف عند تفعيل الفلاتر
-    let adjItems = adjItemsAll.filter((it) => {
+    const adjItems = adjItemsAll.filter((it) => {
       if (filters.productId && it.product_id !== filters.productId) return false;
       if (filters.categoryId && it.category_id !== filters.categoryId) return false;
       return true;
@@ -764,7 +767,9 @@ export function buildStockReconciliationReport(
     const reversedJournals = adjJournals.filter((j) => j.status === "REVERSED");
     const draftJournals = adjJournals.filter((j) => j.status === "DRAFT");
     const docStatus: ReconciliationDocStatus =
-      adjJournals.length > 0 && activeJournals.length === 0 && reversedJournals.length === adjJournals.length
+      adjJournals.length > 0 &&
+      activeJournals.length === 0 &&
+      reversedJournals.length === adjJournals.length
         ? "REVERSED"
         : "POSTED";
 
@@ -808,7 +813,11 @@ export function buildStockReconciliationReport(
     const docLines: ReconciliationLineRow[] = [];
 
     for (const it of adjItems) {
-      const hasSnapshot = it.counted_qty !== null && it.counted_qty !== undefined && it.system_qty !== null && it.system_qty !== undefined;
+      const hasSnapshot =
+        it.counted_qty !== null &&
+        it.counted_qty !== undefined &&
+        it.system_qty !== null &&
+        it.system_qty !== undefined;
       const sysFx = hasSnapshot ? rfx(it.system_qty) : null;
       const cntFx = hasSnapshot ? rfx(it.counted_qty) : null;
       // المعادلة الرسمية الدقيقة: الفرق الكمي = الكمية الفعلية - رصيد النظام المرجعي
@@ -887,8 +896,14 @@ export function buildStockReconciliationReport(
         base_uom_id: it.base_uom_id ?? null,
         base_uom_name: it.base_uom_name || "وحدة",
         count_uom_name: mv?.uom_name ?? null,
-        entered_quantity: mv?.entered_quantity !== null && mv?.entered_quantity !== undefined ? rfxToNumber(rfx(mv.entered_quantity)) : null,
-        uom_conversion_factor: mv?.uom_conversion_factor !== null && mv?.uom_conversion_factor !== undefined ? rfxToNumber(rfx(mv.uom_conversion_factor)) : null,
+        entered_quantity:
+          mv?.entered_quantity !== null && mv?.entered_quantity !== undefined
+            ? rfxToNumber(rfx(mv.entered_quantity))
+            : null,
+        uom_conversion_factor:
+          mv?.uom_conversion_factor !== null && mv?.uom_conversion_factor !== undefined
+            ? rfxToNumber(rfx(mv.uom_conversion_factor))
+            : null,
         system_qty: sysFx !== null ? rfxToNumber(sysFx) : null,
         counted_qty: cntFx !== null ? rfxToNumber(cntFx) : null,
         qty_variance: rfxToNumber(diffFx),
@@ -951,11 +966,10 @@ export function buildStockReconciliationReport(
 
     // مطابقة القيمة مع طبقات التكلفة والقيود (سماحية تقريب منزلتين × عدد البنود)
     const costGrossFx = adjCostTxs.reduce((acc, c) => acc + rfxAbs(rfx(c.value)), 0n);
-    const stockVsCostDiffFx = (filters.productId || filters.categoryId) ? 0n : docGrossValFx - costGrossFx;
+    const stockVsCostDiffFx =
+      filters.productId || filters.categoryId ? 0n : docGrossValFx - costGrossFx;
     const isPartialLineFilter = Boolean(filters.productId || filters.categoryId || varianceFilter);
-    const stockVsJournalDiffFx = isPartialLineFilter
-      ? 0n
-      : docExpectedJournalFx - docJeDebitFx;
+    const stockVsJournalDiffFx = isPartialLineFilter ? 0n : docExpectedJournalFx - docJeDebitFx;
 
     const roundingToleranceFx = rfx("0.01") * BigInt(Math.max(1, docLines.length));
     if (

@@ -83,24 +83,28 @@ function Get-ReleaseImageRecords([object]$Manifest) {
     $hasCurrentReleaseMetadata = $Manifest.PSObject.Properties.Name -contains "release_version_scheme"
     if ($hasCurrentReleaseMetadata) {
         $tagMatch = [string]$Manifest.release_tag
-        if ($Manifest.release_version_scheme -ne "YYYY.MM.DD.N" -or
+        $validVersion = $false
+        if ($Manifest.release_version_scheme -eq "SemVer") {
+            $validVersion = $tagMatch -match '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+        }
+        elseif ($Manifest.release_version_scheme -eq "YYYY.MM.DD.N" -and
+            $tagMatch -match '^(?<date>\d{4}\.\d{2}\.\d{2})\.[1-9]\d{0,2}$') {
+            $manifestReleaseDate = [datetime]::MinValue
+            $validVersion = [datetime]::TryParseExact(
+                $Matches.date,
+                'yyyy.MM.dd',
+                [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::None,
+                [ref]$manifestReleaseDate
+            )
+        }
+        if (-not $validVersion -or
             $Manifest.source_worktree_clean -ne $true -or
             $Manifest.source_commit_full -notmatch '^[A-Fa-f0-9]{40,64}$' -or
             $Manifest.source_commit -ne ([string]$Manifest.source_commit_full).Substring(0, 12) -or
             [string]::IsNullOrWhiteSpace([string]$Manifest.source_branch) -or
-            $Manifest.platform -ne "linux/amd64" -or
-            $tagMatch -notmatch '^(?<date>\d{4}\.\d{2}\.\d{2})\.[1-9]\d{0,2}$') {
+            $Manifest.platform -ne "linux/amd64") {
             throw "Release provenance is incomplete or the source tree was not clean."
-        }
-        $manifestReleaseDate = [datetime]::MinValue
-        if (-not [datetime]::TryParseExact(
-            $Matches.date,
-            'yyyy.MM.dd',
-            [Globalization.CultureInfo]::InvariantCulture,
-            [Globalization.DateTimeStyles]::None,
-            [ref]$manifestReleaseDate
-        )) {
-            throw "Release manifest contains an invalid release date."
         }
     }
     if ($Manifest.PSObject.Properties.Name -notcontains "image_records" -or $null -eq $Manifest.image_records) {

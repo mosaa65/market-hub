@@ -377,6 +377,7 @@ export const nestApi = {
           unclassified: boolean;
           partner_type: string | null;
           partner_id: string | null;
+          partner_name?: string | null;
           currency_code: string;
           foreign_balance: number;
           old_rate: number;
@@ -384,6 +385,7 @@ export const nestApi = {
           base_before: number;
           base_after: number;
           gain_loss: number;
+          residual_only?: boolean;
         }>;
         totalGain: number;
         totalLoss: number;
@@ -409,6 +411,8 @@ export const nestApi = {
         ok: true;
         revaluationId: string;
         journalEntryId: string;
+        autoReversalEntryId?: string;
+        autoReversalDate?: string;
         totalGain: number;
         totalLoss: number;
         unclassifiedAccounts: string[];
@@ -416,6 +420,44 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    listRevaluations: (limit = 50) =>
+      request<{
+        ok: true;
+        items: Array<{
+          id: string;
+          revaluation_date: string;
+          status: string;
+          total_gain: number;
+          total_loss: number;
+          notes: string | null;
+          auto_reversal_date: string | null;
+          entry_number: string | null;
+          auto_reversal_entry_number: string | null;
+          reversed_at: string | null;
+          created_at: string;
+          line_count: number;
+        }>;
+      }>(`currency/revaluation/history?limit=${limit}`),
+
+    getRevaluationLines: (revaluationId: string) =>
+      request<{
+        ok: true;
+        items: Array<{
+          account_code: string;
+          account_name: string | null;
+          partner_type: string | null;
+          partner_id: string | null;
+          partner_name?: string | null;
+          currency_code: string;
+          foreign_balance: number;
+          old_rate: number;
+          new_rate: number;
+          base_before: number;
+          base_after: number;
+          gain_loss: number;
+        }>;
+      }>(`currency/revaluation/${encodeURIComponent(revaluationId)}/lines`),
 
     reverseRevaluation: (dto: { revaluationId: string; reason: string; reversalDate?: string }) =>
       request<{ ok: true; revaluationId: string; reversalEntryId: string }>(
@@ -1391,34 +1433,51 @@ export const nestApi = {
         date: string;
       } | null;
     }) =>
-      request<{ ok: true; partyId: string; openingVoucherNumber: string | null; duplicate: boolean }>(
-        "personal-ledger/parties/create",
-        { method: "POST", body: JSON.stringify(dto) },
-      ),
+      request<{
+        ok: true;
+        partyId: string;
+        openingVoucherNumber: string | null;
+        duplicate: boolean;
+      }>("personal-ledger/parties/create", { method: "POST", body: JSON.stringify(dto) }),
     updateParty: (dto: {
       partyId: string;
       name: string;
       phone?: string | null;
       notes?: string | null;
       isActive: boolean;
+      openingBalance?: {
+        amount: number;
+        currencyCode: string;
+        side: "RECEIVABLE" | "PAYABLE";
+        date: string;
+      } | null;
+      openingRequestKey?: string | null;
     }) =>
-      request<{ ok: true; partyId: string }>("personal-ledger/parties/update", {
+      request<{
+        ok: true;
+        partyId: string;
+        openingVoucherNumber?: string | null;
+        openingUpdated?: boolean;
+        duplicate?: boolean;
+      }>("personal-ledger/parties/update", {
         method: "POST",
         body: JSON.stringify(dto),
       }),
-    listVouchers: (filters: import("@/lib/personal-ledger/types").PersonalVoucherListFilters = {}) =>
-      request<{ ok: true; vouchers: import("@/lib/personal-ledger/types").PersonalLedgerVoucher[] }>(
-        "personal-ledger/vouchers/list",
-        { method: "POST", body: JSON.stringify(filters) },
-      ),
+    listVouchers: (
+      filters: import("@/lib/personal-ledger/types").PersonalVoucherListFilters = {},
+    ) =>
+      request<{
+        ok: true;
+        vouchers: import("@/lib/personal-ledger/types").PersonalLedgerVoucher[];
+      }>("personal-ledger/vouchers/list", { method: "POST", body: JSON.stringify(filters) }),
     createVoucher: (dto: {
       partyId: string;
       voucherType: "RECEIPT" | "PAYMENT";
-      relationType: "LOAN_GIVEN" | "LOAN_RECEIVED" | "FUNDS_HELD" | "REPAYMENT_RECEIVED" | "REPAYMENT_PAID" | "FUNDS_RETURNED";
       voucherDate: string;
       amount: number;
       currencyCode: string;
-      paymentMethod: "CASH" | "BANK" | "WALLET" | "OTHER";
+      /** معرّف من كتالوج طرق الدفع الموحّد؛ لا يحدد صندوقًا أو حسابًا للمنشأة. */
+      paymentMethodId: string;
       referenceNo?: string | null;
       description?: string;
       notes?: string | null;
@@ -3195,7 +3254,12 @@ export const nestApi = {
       request<{ ok: true; run: HrPayrollRun; payslips: HrPayslip[] }>(
         `hr/payroll/runs/${runId}/payslips`,
       ),
-    createPayrollRun: (dto: { period_id: string; notes?: string | null }) =>
+    createPayrollRun: (dto: {
+      period_id: string;
+      notes?: string | null;
+      /** H-6: عملة التشغيلة (اختياري) — فارغة = العملة الأساسية. */
+      currency_code?: string | null;
+    }) =>
       request<{ ok: true; id: string; runNumber: string; workingDays: number }>("hr/payroll/runs", {
         method: "POST",
         body: JSON.stringify(dto),

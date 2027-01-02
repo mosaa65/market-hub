@@ -17,6 +17,13 @@ import {
   computeMostProfitableCustomers,
   computeTopCustomersBySales,
 } from "./customer-analytics";
+import {
+  computeLossMakingItemsReport,
+  computePurchasePriceAnalysisReport,
+  computeSalesByCashierReport,
+  computeSalesHourlyReport,
+  computeSalesReturnsAnalysisReport,
+} from "./analytics-reports";
 import { computeInventoryValuationReport, computeStockMovementSummary } from "./inventory-reports";
 import {
   computeDueInvoices,
@@ -95,6 +102,18 @@ export const SERVER_REPORT_HANDLERS: Record<string, ServerReportHandler> = {
     computeInventoryValuationReport(ctx.supabase, filters, sort),
   "rep-inventory-movement-summary": (ctx, filters, sort) =>
     computeStockMovementSummary(ctx.supabase, filters, sort),
+
+  // ── التحليلات الإضافية (الخادم) ──
+  "rep-sales-cashier": (ctx, filters, sort) =>
+    computeSalesByCashierReport(ctx.supabase, filters, sort),
+  "rep-sales-returns-analysis": (ctx, filters, sort) =>
+    computeSalesReturnsAnalysisReport(ctx.supabase, filters, sort),
+  "rep-sales-loss-items": (ctx, filters, sort) =>
+    computeLossMakingItemsReport(ctx.supabase, filters, sort),
+  "rep-sales-hourly": (ctx, filters, sort) =>
+    computeSalesHourlyReport(ctx.supabase, filters, sort),
+  "rep-purchases-price-analysis": (ctx, filters, sort) =>
+    computePurchasePriceAnalysisReport(ctx.supabase, filters, sort),
 
   // ── الرقابة (R7) ──
   "rep-operations-daily-audit": (ctx, filters, sort) =>

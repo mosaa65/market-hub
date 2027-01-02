@@ -233,7 +233,13 @@ export class ExpensesService {
       });
     }
 
-    return { entryId, entryNumber, totalAmount: baseTotalAmount, status: initialStatus, version: 1 };
+    return {
+      entryId,
+      entryNumber,
+      totalAmount: baseTotalAmount,
+      status: initialStatus,
+      version: 1,
+    };
   }
 
   /** يحوّل سطور الطلب إلى صفوف سطور ويجمع الإجمالي والضريبة (مصدر واحد للحقيقة). */
@@ -300,10 +306,10 @@ export class ExpensesService {
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       const { payment, approvalReason, ...expenseInput } = input;
-      const created = (await this.createExpenseInTx(tx, session, {
+      const created = await this.createExpenseInTx(tx, session, {
         ...expenseInput,
         submit: true,
-      }));
+      });
 
       // إعادة إرسال الطلب نفسه بعد نجاحه (انقطاع شبكة بعد الحفظ): لا تكرار.
       if (created.reused && created.status === "POSTED") {
@@ -469,6 +475,8 @@ export class ExpensesService {
       debit?: number;
       credit?: number;
       memo?: string | null;
+      partner_type?: string | null;
+      partner_id?: string | null;
       currency_code?: string | null;
       exchange_rate?: number | null;
       original_debit?: number | null;
@@ -510,8 +518,7 @@ export class ExpensesService {
         }
       }
     }
-    const expenseCurrency =
-      (expense.currency_code ?? "").trim().toUpperCase() || baseCurrency;
+    const expenseCurrency = (expense.currency_code ?? "").trim().toUpperCase() || baseCurrency;
     const expenseRateRaw = Number(expense.exchange_rate ?? 1);
     const expenseRate = expenseRateRaw > 0 ? expenseRateRaw : 1;
     const expenseOriginalTotal =
@@ -534,6 +541,9 @@ export class ExpensesService {
       account_code: creditAccount,
       credit: total,
       memo: `استحقاق مصروف ${expense.entry_number}`,
+      ...(!input.payNow && isSupplierExpense
+        ? { partner_type: "supplier", partner_id: expense.supplier_id }
+        : {}),
       currency_code: creditCurrency,
       exchange_rate: creditRate,
       original_credit: creditOriginal,
@@ -619,7 +629,12 @@ export class ExpensesService {
    */
   private async resolveExpenseCurrency(
     tx: any,
-    input: { currencyCode?: string | null; exchangeRate?: number | null; date: string; context: string },
+    input: {
+      currencyCode?: string | null;
+      exchangeRate?: number | null;
+      date: string;
+      context: string;
+    },
   ): Promise<{ currencyCode: string; exchangeRate: number; baseCurrencyCode: string }> {
     const baseCurrency = await this.getBaseCurrency(tx);
     const requested = requireExplicitCurrency(input.currencyCode, input.context);
@@ -771,8 +786,7 @@ export class ExpensesService {
         actorId: session.userId,
         fromStatus: expense.status,
         notes:
-          input.note?.trim() ||
-          `سداد بمبلغ ‎${originalAmount.toFixed(2)} ${currency.currencyCode}`,
+          input.note?.trim() || `سداد بمبلغ ‎${originalAmount.toFixed(2)} ${currency.currencyCode}`,
       });
 
       // قيد تسوية السداد: Dr ذمم موردين 2111 (للمورد) أو مصروفات مستحقة 2221 (لغير المورد) / Cr الوعاء المحلول
@@ -812,6 +826,8 @@ export class ExpensesService {
         debit?: number;
         credit?: number;
         memo: string;
+        partner_type?: string | null;
+        partner_id?: string | null;
         currency_code: string;
         exchange_rate: number;
         original_debit?: number;
@@ -821,6 +837,9 @@ export class ExpensesService {
           account_code: debitAccount,
           debit: settledBookBase,
           memo: `سداد ذمة مصروف ${expense.entry_number}`,
+          ...(isSupplierExpense
+            ? { partner_type: "supplier", partner_id: expense.supplier_id }
+            : {}),
           currency_code: sameForeignCurrency ? expenseCurrency : currency.baseCurrencyCode,
           exchange_rate: sameForeignCurrency ? expenseRate : 1,
           original_debit: sameForeignCurrency ? originalAmount : settledBookBase,
@@ -1047,7 +1066,7 @@ export class ExpensesService {
         await this.accountingService.reverseJournalEntryInner(tx, session, {
           entryId: postedJournal.id,
           reason: `عكس مصروف ${expense.entry_number}${input.reason ? ` — ${input.reason}` : ""}`,
-          reversalDate: businessTodayKey(),
+          reversalDate: postedJournal.entry_date,
         });
       } else {
         // احتياطي للمستندات القديمة التي لا تحمل قيدًا مرحّلًا مطابقًا.
@@ -1058,6 +1077,8 @@ export class ExpensesService {
           debit?: number;
           credit?: number;
           memo?: string;
+          partner_type?: string | null;
+          partner_id?: string | null;
         }> = [];
         const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
         if (debitBreakdown.length > 0) {
@@ -1100,6 +1121,9 @@ export class ExpensesService {
           account_code: isSupplierExpense ? "2111" : "2221",
           debit: total,
           memo: `عكس استحقاق مصروف ${expense.entry_number}`,
+          ...(isSupplierExpense
+            ? { partner_type: "supplier", partner_id: expense.supplier_id }
+            : {}),
         });
 
         await this.accountingService.createJournalEntryInner(tx, session, {

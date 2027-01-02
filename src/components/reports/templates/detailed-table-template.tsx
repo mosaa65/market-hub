@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { useReportQuery } from "../shared/use-report-query";
 import type { ReportDefinition, ReportViewTemplateType } from "@/lib/reports/types";
 import { getReportDataProvider } from "@/lib/reports/data-providers/registry";
@@ -12,6 +12,7 @@ import { ReportEmptyState, ReportErrorState } from "../shared/report-states";
 import { createReportColumnRegistry } from "@/lib/reports/registry/column-bridge";
 import { defaultVisibility } from "@/lib/records/column-registry";
 import type { ReportExportPayload } from "@/lib/reports/export/types";
+import { loadAllReportPages } from "@/lib/reports/load-all-pages";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 
@@ -113,14 +114,22 @@ export function DetailedTableTemplate({
           : "MIXED"
       : definition.costBasisNotice;
 
+  const loadFullExportPayload = useCallback(async (): Promise<ReportExportPayload> => {
+    const full = await loadAllReportPages((pagination) =>
+      dataProvider.execute({ ...request, pagination }),
+    );
+    return { ...exportPayload, rows: full.rows, metrics: full.metrics || metrics };
+  }, [dataProvider, request, exportPayload, metrics]);
+
   return (
     <ReportLayout
       definition={definition}
       companyName={companyName}
       costBasisNotice={costBasisNotice}
       uncostedLines={metrics.uncostedLines ?? undefined}
-      kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} />}
+      kpis={<ReportKpiSection definition={definition} currencySymbol={currencySymbol} serverMetrics={metrics} />}
       exportPayload={exportPayload}
+      loadFullExportPayload={loadFullExportPayload}
       toolbar={{
         filterSet: isPurchasesReport(definition) ? "purchases" : "sales",
         loading,

@@ -39,6 +39,7 @@ import {
   type MillingFeeBreakdownRow,
 } from "@/lib/milling/fee-units";
 import { fmtNum } from "@/components/milling/milling-ui";
+import { withCurrencySymbol } from "@/lib/format";
 import type { SettlementRow } from "@/components/commerce/invoice-settlement-card";
 import {
   MillingChargeLine,
@@ -362,7 +363,9 @@ export type MillingFeeCheckout = ReturnType<typeof useMillingFeeCheckout>;
  *   الأجور ← مواد التعبئة ← الخصم ← أكياس العميل (مقايضة) ← [المدفوع] ← الرصيد/المتبقي/الباقي.
  */
 export function millingSettlementRows(c: MillingFeeCheckout, currency: string) {
-  const money = (n: number) => `${fmtNum(n)} ${currency}`;
+  const money = (n: number) => withCurrencySymbol(fmtNum(n), currency);
+  const signed = (n: number, sign: "+" | "−") =>
+    withCurrencySymbol(fmtNum(Math.abs(n)), currency, sign);
   const rows: SettlementRow[] = [
     ...(c.billableQty > 0 || c.subtotal > 0 || c.milledQty > 0
       ? [
@@ -382,13 +385,13 @@ export function millingSettlementRows(c: MillingFeeCheckout, currency: string) {
         ]
       : []),
     ...(c.currentDiscount > 0
-      ? [{ label: "الخصم", value: `− ${money(c.currentDiscount)}`, tone: "rose" as const }]
+      ? [{ label: "الخصم", value: signed(c.currentDiscount, "−"), tone: "rose" as const }]
       : []),
     ...(c.inKindCredit > 0
       ? [
           {
             label: "أكياس العميل (مقايضة)",
-            value: `− ${money(c.inKindCredit)}`,
+            value: signed(c.inKindCredit, "−"),
             tone: "sky" as const,
           },
         ]

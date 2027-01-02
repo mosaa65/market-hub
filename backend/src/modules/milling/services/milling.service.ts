@@ -97,10 +97,14 @@ interface MillingFeeInvoiceInput {
 /** تصنيفات أصناف الأمانات القابلة للتسليم للعميل: الحبوب الخام ونواتج الطحن. */
 const CUSTODY_DELIVERY_ITEM_CLASSES = new Set(["RAW_MATERIAL", "FINISHED_GOOD", "BY_PRODUCT"]);
 /**
- * نواتج الطحن (دقيق، نخالة…) — وحدها يجوز تسليمها بالسالب عند تفعيل
- * company_settings.allow_negative_custody_delivery؛ الحبوب الخام تبقى مقيدة برصيدها الفعلي.
+ * نواتج الطحن والحبوب الخام يجوز تسليمها بالسالب عند تفعيل
+ * company_settings.allow_negative_custody_delivery؛ الواجهة تعرض الحبوب الخام في ظرف مستقل.
  */
-const CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES = new Set(["FINISHED_GOOD", "BY_PRODUCT"]);
+const CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES = new Set([
+  "RAW_MATERIAL",
+  "FINISHED_GOOD",
+  "BY_PRODUCT",
+]);
 
 @Injectable()
 export class MillingService {
@@ -573,7 +577,7 @@ export class MillingService {
         signedQty: qty,
         unitCost,
         exactUnitCost: unitCost,
-        movementKind: "ISSUE",
+        movementKind: "RECEIPT",
         sourceType: "milling_fuel_reversal",
         sourceId: op.operation_id,
         note: `إعادة وقود عملية الطحن ${op.operation_number}: ${reason}`,
@@ -584,7 +588,7 @@ export class MillingService {
     }
 
     const { rows: entries } = await tx.query(
-      `SELECT e.id::text AS id
+      `SELECT e.id::text AS id, e.entry_date::text AS entry_date
          FROM public.journal_entries e
         WHERE e.source_type IN ('milling_fuel_cost', 'milling_direct_labor')
           AND e.source_id = $1::uuid
@@ -597,10 +601,11 @@ export class MillingService {
       [op.operation_id],
     );
     const reversedEntryIds: string[] = [];
-    for (const e of entries as Array<{ id: string }>) {
+    for (const e of entries as Array<{ id: string; entry_date?: string | null }>) {
       await this.accountingService.reverseJournalEntryInner(tx, session, {
         entryId: e.id,
         reason: `عملية الطحن ${op.operation_number}: ${reason}`,
+        ...(e.entry_date ? { reversalDate: String(e.entry_date).slice(0, 10) } : {}),
       });
       reversedEntryIds.push(e.id);
     }
@@ -621,7 +626,7 @@ export class MillingService {
    * قواعد تسليم الأمانات لكل صنف من بيانات الكتالوج داخل المعاملة:
    * الصنف يجب أن يكون موجوداً ونشطاً ومؤهلاً للأمانات (is_custody_item) وبتصنيف أمانة معروف،
    * وإلا يُرفض الطلب حتى لو أُرسل مباشرة إلى الـ API دون المرور بالواجهة.
-   * allowsNegative صحيح فقط لنواتج الطحن عند تفعيل إعداد التسليم بالسالب.
+   * allowsNegative صحيح عند تفعيل إعداد التسليم بالسالب لأي صنف أمانة مؤهل.
    */
   private async resolveCustodyDeliveryRules(
     tx: any,
@@ -647,7 +652,7 @@ export class MillingService {
       rules.set(key, {
         name: item.name,
         itemClass,
-        // السالب لنواتج الطحن المؤهلة فقط؛ المواد الخام لا تتجاوز رصيدها حتى مع تفعيل الإعداد.
+        // السماح مركزي من إعداد المنشأة، مع بقاء اختيار الحبوب الخام مسؤولية الواجهة.
         allowsNegative:
           companyAllowsNegative && CUSTODY_NEGATIVE_DELIVERY_OUTPUT_CLASSES.has(itemClass),
       });
@@ -809,6 +814,9 @@ export class MillingService {
 
         const op = await this.lockOperationRow(tx, input.operationNumber);
         this.assertOperationDirectlyEditable(op, "عكس");
+        if (op.created_at && typeof this.accountingService.assertPeriodOpen === "function") {
+          await this.accountingService.assertPeriodOpen(tx, String(op.created_at).slice(0, 10));
+        }
         const customerId = op.customer_id as string;
         const lines = await this.loadOperationLines(tx, op.operation_number, true);
         const reversalRef = `${op.operation_number}-R`;
@@ -929,6 +937,9 @@ export class MillingService {
 
       const op = await this.lockOperationRow(tx, operationNumber);
       this.assertOperationDirectlyEditable(op, "تعديل");
+      if (op.created_at && typeof this.accountingService.assertPeriodOpen === "function") {
+        await this.accountingService.assertPeriodOpen(tx, String(op.created_at).slice(0, 10));
+      }
       const currentRevision = Number(op.revision_count ?? 1);
       if (input.expectedRevision && input.expectedRevision !== currentRevision) {
         throw new BusinessRuleError(
@@ -1888,7 +1899,7 @@ export class MillingService {
           AND NOT EXISTS (
             SELECT 1 FROM public.journal_entries r
              WHERE r.reverses_id = e.id::uuid
-               OR (r.source_type = 'journal_entry' AND r.source_id = e.id::text)
+               OR (r.source_type = 'journal_entry' AND r.source_id = e.id::uuid)
           )`,
       [invoiceId],
     );
@@ -2250,7 +2261,7 @@ export class MillingService {
         );
       }
       const { rows: entries } = await tx.query(
-        `SELECT e.id::text AS id
+        `SELECT e.id::text AS id, e.entry_date::text AS entry_date
            FROM public.journal_entries e
           WHERE e.source_type = 'sales_invoice'
             AND e.source_id = $1::uuid
@@ -2262,10 +2273,11 @@ export class MillingService {
             )`,
         [row.sales_invoice_id],
       );
-      for (const e of entries as Array<{ id: string }>) {
+      for (const e of entries as Array<{ id: string; entry_date?: string | null }>) {
         await this.accountingService.reverseJournalEntryInner(tx, session, {
           entryId: e.id,
           reason: `عكس فاتورة أجور الطحنة ${op.operation_number}: ${reason}`,
+          ...(e.entry_date ? { reversalDate: String(e.entry_date).slice(0, 10) } : {}),
         });
         reversedEntryIds.push(e.id);
       }
@@ -2434,7 +2446,12 @@ export class MillingService {
         const { milledQty, prepaidApplied } = await this.consumePrepaidForMilling(tx, session, {
           customerId: input.customerId,
           warehouseId: input.warehouseId,
-          grains: input.grains,
+          // يثبت التحويل نوع أسطر DTO الاختيارية قبل تمريرها إلى خدمة الاستهلاك.
+          grains: input.grains.map((grain) => ({
+            itemId: grain.itemId!,
+            bags: Number(grain.bags ?? 0),
+            kg: Number(grain.kg ?? 0),
+          })),
           basis,
           operationId,
           reference: referenceNumber,
@@ -3460,7 +3477,25 @@ export class MillingService {
         if (!input.serviceItemId) {
           throw new BusinessRuleError("معرف صنف خدمة الطحن مطلوب");
         }
-        const feeInput: MillingFeeInvoiceInput = { ...input, serviceItemId: input.serviceItemId };
+        // يثبت الحقول المطلوبة للفوترة بعد تحقق مسار الخدمة، لأن DTO يسمح بها
+        // اختيارياً في مرحلة الاستلام العيني.
+        const feeInput: MillingFeeInvoiceInput = {
+          customerId: input.customerId!,
+          warehouseId: input.warehouseId!,
+          serviceItemId: input.serviceItemId,
+          serviceTotal: Number(input.serviceTotal ?? 0),
+          discount: Number(input.discount ?? 0),
+          paymentMethod: input.paymentMethod!,
+          cashboxId: input.cashboxId ?? null,
+          bankAccountId: input.bankAccountId ?? null,
+          paymentMethodId: input.paymentMethodId ?? null,
+          paymentReference: input.paymentReference ?? null,
+          paid: Number(input.paid ?? 0),
+          paymentSplits: input.paymentSplits ?? null,
+          notes: input.notes ?? null,
+          feeQuantity: Number(input.feeQuantity ?? 0),
+          documentDate: input.documentDate ?? null,
+        };
 
         const settlement = await this.prepareFeeSettlement(tx, feeInput);
         const { gross, total, advanceApplied, effectivePaid, finalRemaining } = settlement;
@@ -3927,7 +3962,37 @@ export class MillingService {
           input.feeQuantity > 0
             ? input.feeQuantity
             : input.billingBasis === "PER_BAG"
-              ? input.grains.reduce((s, g) => s + Number(g.bags || 0), 0)
+              ? // الأجر بالكيس = أجر كيس 50 كجم: لا تُجمع الأكياس الخام (كيس 10 كجم = خُمس كيس).
+                await (async () => {
+                  const ids = input.grains.map((g) => g.itemId).filter(Boolean);
+                  const packKg = new Map<string, number | null>();
+                  if (ids.length > 0) {
+                    const { rows: prods } = await tx.query(
+                      `SELECT id::text, package_weight_kg::text AS package_weight_kg, name_ar, name
+                         FROM public.products WHERE id = ANY($1::uuid[])`,
+                      [ids],
+                    );
+                    for (const p of prods as Array<{
+                      id: string;
+                      package_weight_kg: string | null;
+                      name_ar: string | null;
+                      name: string | null;
+                    }>) {
+                      packKg.set(p.id.toLowerCase(), packKgOfProduct(p));
+                    }
+                  }
+                  return round3(
+                    input.grains.reduce(
+                      (s, g) =>
+                        s +
+                        equivalentFeeBags(
+                          Number(g.bags || 0),
+                          packKg.get(String(g.itemId).toLowerCase()) ?? null,
+                        ),
+                      0,
+                    ),
+                  );
+                })()
               : input.grains.reduce((s, g) => s + Number(g.kg || 0), 0);
         const feePerUnit =
           billedQuantity > 0 ? Math.round((gross / billedQuantity) * 10000) / 10000 : round2(gross);

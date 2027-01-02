@@ -34,6 +34,11 @@ export interface RunRow {
   period_code: string | null;
   status: string;
   currency: string;
+  /** عملة التشغيلة المجمّدة (M-8/H-6) — فارغة أو تساوي العملة الأساسية = عملة أساسية. */
+  currency_code?: string | null;
+  /** سعر الصرف المجمّد لعملة التشغيلة إلى العملة الأساسية (1 للأساسية). */
+  exchange_rate?: number | null;
+  base_currency_code?: string | null;
   employee_count: number;
   total_earnings: number;
   total_deductions: number;
@@ -288,13 +293,17 @@ export class PayrollRepository {
       proration_basis: string;
       working_days: number;
       notes: string | null;
+      /** H-6: عملة التشغيلة وسعرها المجمّد إن كانت مختلفة عن الأساسية. */
+      currency_code?: string | null;
+      exchange_rate?: number | null;
+      base_currency_code?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.hr_payroll_runs
          (run_number, period_id, currency, currency_symbol, proration_basis,
-          working_days, notes, created_by)
-       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::uuid)
+          working_days, notes, created_by, currency_code, exchange_rate, base_currency_code)
+       VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8::uuid, $9::char(3), $10::numeric, $11::char(3))
        RETURNING id`,
       [
         input.run_number,
@@ -305,6 +314,9 @@ export class PayrollRepository {
         input.working_days,
         input.notes,
         userId,
+        input.currency_code ?? null,
+        input.exchange_rate ?? 1,
+        input.base_currency_code ?? null,
       ],
     );
     return rows[0].id;

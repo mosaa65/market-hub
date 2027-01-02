@@ -20,7 +20,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Boxes,
+  CalendarClock,
+  CircleCheck,
   CircleOff,
+  CirclePause,
   FileText,
   Hash,
   Layers3,
@@ -31,6 +34,8 @@ import {
   RotateCcw,
   ScanBarcode,
   ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
   Sparkles,
   Tag,
   Wand2,
@@ -59,6 +64,7 @@ import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
+import { ProductChoiceMenu, type ProductChoice } from "./product-choice-menu";
 import { FormCombobox } from "@/components/products/product-form-combobox";
 import { ITEM_ROLE_STYLES, type ItemClass } from "@/components/item-role-badge";
 import {
@@ -98,6 +104,7 @@ import {
   SaveButtons,
   type CompletenessItem,
   type PriceLadderRow,
+  type GuideStep,
 } from "./product-create-summary";
 import { invalidateProductCaches } from "@/lib/products/invalidate-product-caches";
 
@@ -202,6 +209,13 @@ function natureOf(policy: UserItemPolicyPreferences): NatureKey {
   return "stock";
 }
 
+function fmtPlain(value: number | null) {
+  if (value == null) return "—";
+  return toSystemDigits(
+    value.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 }),
+  );
+}
+
 function generateSku() {
   const d = new Date();
   const ymd = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
@@ -210,20 +224,46 @@ function generateSku() {
 }
 
 const SECTIONS = [
-  { id: "identity", ar: "الهوية والتصنيف", en: "Identity", icon: <Tag className="size-3.5" /> },
+  {
+    id: "identity",
+    ar: "الهوية والتصنيف",
+    en: "Identity",
+    icon: <Tag className="size-3.5" />,
+    tone: "bg-sky-500/12 text-sky-600 dark:text-sky-300",
+    ring: "ring-sky-500/20",
+    solid: "bg-sky-500",
+    accent: "from-sky-500/[0.07]",
+  },
   {
     id: "units",
     ar: "الوحدات والأسعار",
     en: "Units & prices",
     icon: <Layers3 className="size-3.5" />,
+    tone: "bg-violet-500/12 text-violet-600 dark:text-violet-300",
+    ring: "ring-violet-500/20",
+    solid: "bg-violet-500",
+    accent: "from-violet-500/[0.07]",
   },
   {
     id: "stock",
     ar: "المخزون والتخزين",
     en: "Stock & storage",
     icon: <Warehouse className="size-3.5" />,
+    tone: "bg-amber-500/12 text-amber-600 dark:text-amber-300",
+    ring: "ring-amber-500/20",
+    solid: "bg-amber-500",
+    accent: "from-amber-500/[0.07]",
   },
-  { id: "extra", ar: "بيانات إضافية", en: "More details", icon: <FileText className="size-3.5" /> },
+  {
+    id: "extra",
+    ar: "بيانات إضافية",
+    en: "More details",
+    icon: <FileText className="size-3.5" />,
+    tone: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300",
+    ring: "ring-emerald-500/20",
+    solid: "bg-emerald-500",
+    accent: "from-emerald-500/[0.07]",
+  },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -236,7 +276,6 @@ function Section({
   index,
   title,
   hint,
-  icon,
   action,
   children,
   muted = false,
@@ -245,38 +284,59 @@ function Section({
   index: number;
   title: string;
   hint?: string;
-  icon: ReactNode;
+  /** محفوظ للتوافق؛ الأيقونة واللون يأتيان من تعريف القسم. */
+  icon?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   muted?: boolean;
 }) {
+  const meta = SECTIONS.find((s) => s.id === id)!;
   return (
     <section
       id={`product-create-${id}`}
       data-section={id}
       className={cn(
-        "scroll-mt-14 rounded-2xl border border-border/70 bg-card/60 p-3 transition sm:p-3.5",
+        "relative scroll-mt-3 overflow-hidden rounded-2xl border border-border/70 bg-card p-3 shadow-xs transition sm:p-3.5",
+        "animate-in fade-in slide-in-from-bottom-1 duration-300",
         muted && "opacity-60",
       )}
     >
-      <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
-            {icon}
+      <div
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b to-transparent",
+          meta.accent,
+        )}
+      />
+      <header className="relative mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="relative shrink-0">
+            <span
+              className={cn(
+                "grid size-9 place-items-center rounded-full ring-4 [&_svg]:size-4",
+                meta.tone,
+                meta.ring,
+              )}
+            >
+              {meta.icon}
+            </span>
+            <span
+              className={cn(
+                "absolute -bottom-0.5 -end-0.5 grid size-4 place-items-center rounded-full font-mono text-[9px] font-black text-white ring-2 ring-card",
+                meta.solid,
+              )}
+            >
+              {toSystemDigits(index)}
+            </span>
           </span>
           <div className="min-w-0">
-            <h3 className="flex items-center gap-1.5 text-[13px] font-black text-foreground">
-              <span className="font-mono text-[10px] text-primary/70">
-                {toSystemDigits(String(index).padStart(2, "0"))}
-              </span>
-              {title}
-            </h3>
-            {hint && <p className="truncate text-[10px] text-muted-foreground">{hint}</p>}
+            <h3 className="text-[13px] font-black leading-tight text-foreground">{title}</h3>
+            {hint && <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{hint}</p>}
           </div>
         </div>
         {action}
       </header>
-      {children}
+      <div className="relative">{children}</div>
     </section>
   );
 }
@@ -287,12 +347,19 @@ function SwitchPill({
   label,
   hint,
   disabled,
+  icon,
+  tone = "bg-primary/12 text-primary",
+  activeBorder = "border-primary/35 bg-primary/[0.06]",
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
   hint?: string;
   disabled?: boolean;
+  icon?: ReactNode;
+  /** لون دائرة الأيقونة عند التفعيل. */
+  tone?: string;
+  activeBorder?: string;
 }) {
   return (
     <button
@@ -303,18 +370,30 @@ function SwitchPill({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        "flex h-9 w-full items-center justify-between gap-2 rounded-xl border px-2.5 text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50",
-        checked ? "border-primary/35 bg-primary/[0.06]" : "border-border/80 bg-background",
+        "flex w-full items-center justify-between gap-2 rounded-xl border text-start transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50",
+        hint ? "min-h-11 py-1.5" : "h-9",
+        icon ? "ps-1.5 pe-2.5" : "px-2.5",
+        checked ? activeBorder : "border-border/80 bg-background",
       )}
     >
-      <span className="min-w-0">
+      {icon && (
+        <span
+          className={cn(
+            "grid size-7 shrink-0 place-items-center rounded-full transition [&_svg]:size-3.5",
+            checked ? tone : "bg-muted/60 text-muted-foreground",
+          )}
+        >
+          {icon}
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
         <span className="block truncate text-xs font-semibold text-foreground">{label}</span>
         {hint && <span className="block truncate text-[9px] text-muted-foreground">{hint}</span>}
       </span>
       <span
         className={cn(
           "relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors",
-          checked ? "bg-primary" : "bg-muted",
+          checked ? "bg-primary" : "bg-muted-foreground/25",
         )}
       >
         <span
@@ -1193,29 +1272,140 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
 
   const roleKey = (form.item_class || "") as ItemClass | "";
   const roleHint = roleKey ? ROLE_HINTS[roleKey] : null;
-  const natureChoices: { key: NatureKey; title: string; hint: string; icon: ReactNode }[] = [
+  const natureChoices: ProductChoice<NatureKey>[] = [
     {
       key: "stock",
       title: ar ? "سلعة مخزنية" : "Stocked good",
-      hint: ar ? "رصيد وتكلفة" : "Stock & cost",
+      hint: ar ? "يُتتبع رصيدها وتكلفتها في المستودعات" : "Stock balance and cost are tracked",
       icon: <Package className="size-4" />,
+      tone: "bg-sky-500/12 text-sky-600 dark:text-sky-300",
     },
     {
       key: "service",
       title: ar ? "خدمة" : "Service",
-      hint: ar ? "بلا مخزون" : "No stock",
+      hint: ar ? "عمل أو أجرة تُباع بلا مخزون" : "Work or fee, no stock",
       icon: <Sparkles className="size-4" />,
+      tone: "bg-violet-500/12 text-violet-600 dark:text-violet-300",
     },
     {
       key: "nonstock",
       title: ar ? "غير مخزني" : "Non-stocked",
-      hint: ar ? "بلا رصيد" : "Untracked",
+      hint: ar ? "يُشترى ويُباع دون تتبع رصيد" : "Bought and sold without stock",
       icon: <Boxes className="size-4" />,
+      tone: "bg-slate-500/12 text-slate-600 dark:text-slate-300",
+    },
+  ];
+  const statusChoices: ProductChoice<"active" | "inactive">[] = [
+    {
+      key: "active",
+      title: ar ? "نشط" : "Active",
+      hint: ar ? "يظهر في البيع والشراء والبحث" : "Available everywhere",
+      icon: <CircleCheck className="size-4" />,
+      tone: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300",
+    },
+    {
+      key: "inactive",
+      title: ar ? "موقوف" : "Inactive",
+      hint: ar ? "يُحفظ ويُخفى من المستندات الجديدة" : "Hidden from new documents",
+      icon: <CirclePause className="size-4" />,
+      tone: "bg-rose-500/12 text-rose-600 dark:text-rose-300",
     },
   ];
   const currentNature = natureChoices.find((n) => n.key === nature)!;
 
   const visibleSections = SECTIONS.filter((s) => s.id !== "stock" || tracked);
+
+  /* مسار البطاقة في العمود الجانبي: حالة كل قسم وما ينقصه باختصار. */
+  const extraUnits = rows.filter((r) => r.unit_id).length;
+  const guideSteps: GuideStep[] = visibleSections.map((s, i) => {
+    const base = {
+      id: s.id,
+      index: i + 1,
+      title: ar ? s.ar : s.en,
+      icon: s.icon,
+      tone: s.tone,
+      solid: s.solid,
+      shortcut: `Alt+${SECTIONS.indexOf(s) + 1}`,
+    };
+    if (s.id === "identity") {
+      const named = !!form.name_ar.trim();
+      return {
+        ...base,
+        state: named ? "done" : "required",
+        note: named
+          ? [categoryOptions.find((c) => c.id === form.category_id)?.label, form.sku.trim()]
+              .filter(Boolean)
+              .join(" · ") || (ar ? "الاسم جاهز" : "Name ready")
+          : ar
+            ? "اكتب اسم الصنف بالعربية"
+            : "Enter the Arabic name",
+      };
+    }
+    if (s.id === "units") {
+      const hasUnit = !config.enableUnits || !!form.unit_id;
+      const priced = !policy.is_sellable || (form.sale_price ?? 0) > 0;
+      return {
+        ...base,
+        state: hasUnit && priced && !pendingRow ? "done" : hasUnit ? "todo" : "required",
+        note: !hasUnit
+          ? ar
+            ? "اختر وحدة الأساس"
+            : "Pick the base unit"
+          : pendingRow
+            ? ar
+              ? "حدد محتوى الوحدة الإضافية"
+              : "Set the extra unit factor"
+            : !priced
+              ? ar
+                ? "أدخل سعر البيع"
+                : "Enter the sale price"
+              : ar
+                ? `${toSystemDigits(extraUnits + 1)} ${extraUnits ? "وحدات" : "وحدة"} · ${fmtPlain(form.sale_price)} ${currencySymbol}`
+                : `${extraUnits + 1} unit(s) · ${fmtPlain(form.sale_price)} ${currencySymbol}`,
+      };
+    }
+    if (s.id === "stock") {
+      const defaultMin = getStockSettings().defaultMinStock ?? 0;
+      const customMin = (form.min_stock ?? 0) > 0 && form.min_stock !== defaultMin;
+      const filled = [
+        customMin,
+        !!form.shelf_location.trim(),
+        !!form.package_type_id,
+        (form.package_weight_kg ?? 0) > 0,
+      ].filter(Boolean).length;
+      return {
+        ...base,
+        state: filled ? "done" : "optional",
+        note: filled
+          ? [
+              customMin ? `${ar ? "الحد" : "Min"} ${toSystemDigits(form.min_stock ?? 0)}` : null,
+              form.shelf_location.trim() || null,
+              policy.tracking === "BATCH" ? (ar ? "دفعات" : "Batches") : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : ar
+            ? "اختياري — الحد الأدنى والرف والتعبئة"
+            : "Optional — min level, shelf, packing",
+      };
+    }
+    const filled = [(form.tax_rate ?? 0) > 0, !!form.origin_id, !!form.quality_grade_id].filter(
+      Boolean,
+    ).length;
+    return {
+      ...base,
+      state: filled ? "done" : "optional",
+      note: filled
+        ? (form.tax_rate ?? 0) > 0
+          ? `${ar ? "ضريبة" : "Tax"} ${toSystemDigits(form.tax_rate ?? 0)}%`
+          : ar
+            ? "تمت الإضافة"
+            : "Added"
+        : ar
+          ? "اختياري — الضريبة والمنشأ والجودة"
+          : "Optional — tax, origin, quality",
+    };
+  });
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -1225,7 +1415,7 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
             ref={rootRef}
             data-form-nav-scope
             dir={ar ? "rtl" : "ltr"}
-            className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-3 lg:overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_350px] lg:gap-3 lg:overflow-hidden"
           >
             {/* ───────────── العمود الرئيسي */}
             <div className="flex min-w-0 flex-col overflow-visible px-1 lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
@@ -1233,7 +1423,7 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                 {/* الترويسة: العنوان + طبيعة الصنف + الحالة */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
                   <div className="flex items-center gap-2">
-                    <span className="grid size-8 place-items-center rounded-xl border border-primary/25 bg-primary/10 text-primary">
+                    <span className="grid size-9 place-items-center rounded-full bg-gradient-to-br from-primary/20 to-primary/5 text-primary ring-4 ring-primary/10">
                       <PackageCheck className="size-4" />
                     </span>
                     <div>
@@ -1255,59 +1445,26 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <div
-                      role="radiogroup"
-                      aria-label={ar ? "طبيعة الصنف" : "Item nature"}
-                      className="flex gap-0.5 rounded-xl border border-border/75 bg-surface-2/60 p-0.5"
-                    >
-                      {natureChoices.map((choice) => {
-                        const active = nature === choice.key;
-                        return (
-                          <button
-                            key={choice.key}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            onClick={() => applyNature(choice.key)}
-                            title={choice.hint}
-                            className={cn(
-                              "inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-bold transition [&_svg]:size-3.5",
-                              active
-                                ? "border border-border/70 bg-card text-primary shadow-xs"
-                                : "text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            {choice.icon}
-                            <span className="hidden sm:inline">{choice.title}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => set("is_active", !form.is_active)}
-                      aria-pressed={form.is_active}
-                      className={cn(
-                        "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-bold transition",
-                        form.is_active
-                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                          : "border-border/80 text-muted-foreground",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          form.is_active ? "bg-emerald-500" : "bg-muted-foreground/50",
-                        )}
-                      />
-                      {form.is_active ? (ar ? "نشط" : "Active") : ar ? "موقوف" : "Inactive"}
-                    </button>
+                    <ProductChoiceMenu
+                      label={ar ? "نوع الصنف" : "Item type"}
+                      value={nature}
+                      choices={natureChoices}
+                      onChange={applyNature}
+                      isRtl={ar}
+                    />
+                    <ProductChoiceMenu
+                      label={ar ? "الحالة" : "Status"}
+                      value={form.is_active ? "active" : "inactive"}
+                      choices={statusChoices}
+                      onChange={(k) => set("is_active", k === "active")}
+                      isRtl={ar}
+                    />
                     {!editing && (
                       <button
                         type="button"
                         onClick={reset}
                         title={ar ? "تفريغ البطاقة" : "Clear the card"}
-                        className="grid size-9 cursor-pointer place-items-center rounded-xl border border-border/70 text-muted-foreground transition hover:border-rose-500/40 hover:text-rose-500"
+                        className="grid size-9 cursor-pointer place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:border-rose-500/40 hover:bg-rose-500/5 hover:text-rose-500"
                       >
                         <RotateCcw className="size-3.5" />
                       </button>
@@ -1318,7 +1475,7 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                 {/* شريط الأقسام */}
                 <nav
                   aria-label={ar ? "أقسام البطاقة" : "Card sections"}
-                  className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 bg-card px-2 py-1.5 [scrollbar-width:none]"
+                  className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 bg-card px-2 py-1.5 [scrollbar-width:none] lg:hidden"
                 >
                   {visibleSections.map((s, i) => (
                     <button
@@ -1327,17 +1484,21 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                       tabIndex={-1}
                       onClick={() => jumpTo(s.id)}
                       className={cn(
-                        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-bold transition",
+                        "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full ps-1 pe-3 text-[11px] font-bold transition",
                         activeSection === s.id
                           ? "bg-primary/10 text-primary"
                           : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                       )}
                     >
-                      {s.icon}
+                      <span
+                        className={cn(
+                          "grid size-5 place-items-center rounded-full font-mono text-[9px] font-black",
+                          activeSection === s.id ? cn(s.solid, "text-white") : s.tone,
+                        )}
+                      >
+                        {toSystemDigits(i + 1)}
+                      </span>
                       {ar ? s.ar : s.en}
-                      <kbd className="hidden rounded border border-current/20 px-1 font-mono text-[9px] font-medium opacity-60 md:inline">
-                        Alt+{SECTIONS.indexOf(s) + 1}
-                      </kbd>
                       {i < visibleSections.length - 1 && <span className="sr-only">,</span>}
                     </button>
                   ))}
@@ -1545,11 +1706,17 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                             checked={policy.is_sellable}
                             onChange={(v) => setPolicy((p) => ({ ...p, is_sellable: v }))}
                             label={ar ? "للبيع" : "For sale"}
+                            icon={<ShoppingCart />}
+                            tone="bg-emerald-500/12 text-emerald-600 dark:text-emerald-300"
+                            activeBorder="border-emerald-500/35 bg-emerald-500/[0.05]"
                           />
                           <SwitchPill
                             checked={policy.is_purchasable}
                             onChange={(v) => setPolicy((p) => ({ ...p, is_purchasable: v }))}
                             label={ar ? "للشراء" : "For purchase"}
+                            icon={<ShoppingBag />}
+                            tone="bg-sky-500/12 text-sky-600 dark:text-sky-300"
+                            activeBorder="border-sky-500/35 bg-sky-500/[0.05]"
                           />
                         </div>
                       </PosLabeledField>
@@ -1749,6 +1916,9 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                               setPolicy((p) => ({ ...p, tracking: v ? "BATCH" : "NONE" }))
                             }
                             label={ar ? "تتبع الدفعات والصلاحية" : "Batch & expiry tracking"}
+                            icon={<CalendarClock />}
+                            tone="bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                            activeBorder="border-amber-500/35 bg-amber-500/[0.05]"
                             hint={
                               ar
                                 ? "يُطلب رقم الدفعة وتاريخ الانتهاء عند الاستلام"
@@ -1910,6 +2080,9 @@ export function ProductCreateWorkspace({ initialBarcode, productId }: ProductCre
                 onSalesUnitChange={setSalesUomId}
                 onPurchaseUnitChange={setPurchaseUomId}
                 completeness={completeness}
+                steps={guideSteps}
+                activeStep={activeSection}
+                onStepClick={(id) => jumpTo(id as SectionId)}
                 saving={saving}
                 canSubmit={canSubmit}
                 blockedHint={blockedHint}

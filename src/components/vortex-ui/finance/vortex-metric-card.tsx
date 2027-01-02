@@ -8,6 +8,7 @@ import { splitAmountAndCurrency, formatCount } from "@/lib/format";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { AutoFitText } from "@/components/ui/auto-fit-text";
 import { useAnimatedNumericText } from "@/hooks/use-count-up";
+import { useI18n } from "@/lib/i18n";
 
 export interface VortexMetricCardProps {
   title?: string;
@@ -167,6 +168,7 @@ export function VortexMetricCard({
   onClick,
 }: VortexMetricCardProps) {
   const { currencySymbol } = useCompanyCurrency();
+  const { dir } = useI18n();
   const isClickable = Boolean(onClick);
   const displayTitle = title ?? label ?? "";
   const displaySubtitle = subtitle ?? description;
@@ -299,12 +301,13 @@ export function VortexMetricCard({
               </span>
             )}
           </div>
-          <div className="flex min-w-0 items-baseline gap-1 pt-0.5">
+          <div dir={dir} className="flex min-w-0 items-baseline gap-1 pt-0.5">
             {showShimmer ? (
               <span className="shimmer h-6 w-16 rounded-md bg-surface-3/70 sm:h-8 sm:w-24" />
             ) : (
               // المبلغ يظهر كاملًا دائمًا: يتصغّر الخط تلقائيًا بدل قصّ الأرقام والكسور.
               <AutoFitText
+                dir="ltr"
                 className={cn(
                   "text-base sm:text-2xl font-black tracking-tight text-foreground font-mono tabular-nums",
                   animating && "transition-opacity duration-300",

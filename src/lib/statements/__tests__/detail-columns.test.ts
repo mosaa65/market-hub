@@ -67,7 +67,7 @@ const row: StatementTransaction = {
 console.log("\n▸ نص الأعمدة التفصيلية");
 check(
   "المتبقي",
-  detailCellText(row, "remainingAmount", "ar") === "600.00",
+  detailCellText(row, "remainingAmount", "ar") === "600",
   detailCellText(row, "remainingAmount", "ar"),
 );
 check("حالة السداد", detailCellText(row, "settlementStatus", "ar") === "مسددة جزئياً");
@@ -77,7 +77,7 @@ check("عمر المستحق", detailCellText(row, "ageDays", "ar") === "45");
 check("الضريبة الصفرية تظهر شرطة", detailCellText(row, "tax", "ar") === "—");
 check(
   "احتياط من الحركة عند غياب التفاصيل",
-  detailCellText({ ...row, details: undefined }, "paidAmount", "ar") === "400.00",
+  detailCellText({ ...row, details: undefined }, "paidAmount", "ar") === "400",
 );
 check(
   "cellValue يمرّر الأعمدة الجديدة للتصدير",

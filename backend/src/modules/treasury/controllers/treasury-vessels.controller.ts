@@ -31,7 +31,11 @@ export class TreasuryVesselsController {
   async listCashboxes(@CurrentUser() session: ServerSession, @Body() dto: ListVesselsDto) {
     return {
       ok: true,
-      cashboxes: await this.vessels.listCashboxes(session, dto.includeInactive, dto.branchId ?? null),
+      cashboxes: await this.vessels.listCashboxes(
+        session,
+        dto.includeInactive,
+        dto.branchId ?? null,
+      ),
     };
   }
 
@@ -66,14 +70,20 @@ export class TreasuryVesselsController {
   @Post("bank-accounts")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "إنشاء حساب بنكي/محفظة بعملة ثابتة وحساب أستاذ مستقل" })
-  async createBankAccount(@CurrentUser() session: ServerSession, @Body() dto: CreateBankAccountDto) {
+  async createBankAccount(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CreateBankAccountDto,
+  ) {
     return { ok: true, ...(await this.vessels.createBankAccount(session, dto)) };
   }
 
   @Post("bank-accounts/update")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "تعديل حساب بنكي/محفظة (العملة والحساب لا يتغيران بعد وجود حركات)" })
-  async updateBankAccount(@CurrentUser() session: ServerSession, @Body() dto: UpdateBankAccountDto) {
+  async updateBankAccount(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: UpdateBankAccountDto,
+  ) {
     return { ok: true, ...(await this.vessels.updateBankAccount(session, dto)) };
   }
 

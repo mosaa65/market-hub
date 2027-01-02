@@ -24,6 +24,7 @@ import { defaultVisibility } from "@/lib/records/column-registry";
 import { isCostColumn } from "@/lib/reports/cost-visibility";
 import { useCanViewReportCost, shouldHideCostColumn } from "@/hooks/use-can-view-report-cost";
 import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
+import { withCurrencySymbol } from "@/lib/format";
 import { formatAmountNumber, toSystemDigits } from "@/lib/format-preferences";
 import { formatBusinessDateTime } from "@/lib/time/business-date";
 import {
@@ -220,17 +221,35 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
     () => (request ? query.metrics : {}) as LedgerMetrics,
     [request, query.metrics],
   );
-  const meta = useMemo(() => (request ? ((query.data as any)?.meta ?? {}) : {}), [request, query.data]);
+  const meta = useMemo(
+    () => (request ? ((query.data as any)?.meta ?? {}) : {}),
+    [request, query.data],
+  );
   const totalRowCount = request ? query.totalRowCount : 0;
 
   useEffect(
     () => setPage(1),
-    [productId, warehouseId, filters, movementType, documentType, createdBy, documentStatus, searchScope, includeCancelled],
+    [
+      productId,
+      warehouseId,
+      filters,
+      movementType,
+      documentType,
+      createdBy,
+      documentStatus,
+      searchScope,
+      includeCancelled,
+    ],
   );
 
   const totalPages = Math.ceil(totalRowCount / pageSize) || 1;
   const productInfo = meta.product as
-    | { nameAr?: string | null; name?: string | null; sku?: string | null; baseUomNameAr?: string | null }
+    | {
+        nameAr?: string | null;
+        name?: string | null;
+        sku?: string | null;
+        baseUomNameAr?: string | null;
+      }
     | undefined;
   const unit = productInfo?.baseUomNameAr || (rows[0]?.base_uom_name_ar as string | undefined);
   const warehouseName = (meta.warehouseName as string | null) || "كل المستودعات";
@@ -242,7 +261,10 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
 
   const formatMoney = (value: number | null | undefined) => {
     if (value === null || value === undefined || !Number.isFinite(value)) return "غير متوفر";
-    return `${toSystemDigits(formatAmountNumber(value, { maxDecimals: 4 }))} ${currencySymbol}`.trim();
+    return withCurrencySymbol(
+      toSystemDigits(formatAmountNumber(value, { maxDecimals: 4 })),
+      currencySymbol,
+    );
   };
 
   const formatSignedNet = (value: number | null | undefined) => {
@@ -308,9 +330,27 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
   const financialKpis =
     productId && showFinancials && canViewCost
       ? [
-          makeKpi("totalInboundValue", "إجمالي قيمة الوارد", metrics.totalInboundValue, "emerald", "money"),
-          makeKpi("totalOutboundValue", "إجمالي قيمة الصادر", metrics.totalOutboundValue, "rose", "money"),
-          makeKpi("closingInventoryValue", "قيمة المخزون المتبقي", metrics.closingInventoryValue, "primary", "money"),
+          makeKpi(
+            "totalInboundValue",
+            "إجمالي قيمة الوارد",
+            metrics.totalInboundValue,
+            "emerald",
+            "money",
+          ),
+          makeKpi(
+            "totalOutboundValue",
+            "إجمالي قيمة الصادر",
+            metrics.totalOutboundValue,
+            "rose",
+            "money",
+          ),
+          makeKpi(
+            "closingInventoryValue",
+            "قيمة المخزون المتبقي",
+            metrics.closingInventoryValue,
+            "primary",
+            "money",
+          ),
         ]
       : [];
 
@@ -343,7 +383,18 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
       currencySymbol,
       visibleColumnKeys: visibleColumns.map((c) => c.key),
     }),
-    [definition, rows, metrics, filters, productInfo, warehouseName, unit, dateRangeLabel, currencySymbol, visibleColumns],
+    [
+      definition,
+      rows,
+      metrics,
+      filters,
+      productInfo,
+      warehouseName,
+      unit,
+      dateRangeLabel,
+      currencySymbol,
+      visibleColumns,
+    ],
   );
 
   // تصدير وطباعة جميع السجلات المطابقة للفلاتر وليس الصفحة الحالية فقط.
@@ -369,10 +420,25 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
       currencySymbol,
       visibleColumnKeys: visibleColumns.map((c) => c.key),
     };
-  }, [definition, buildRequestFilters, filters, productInfo, warehouseName, unit, dateRangeLabel, currencySymbol, visibleColumns]);
+  }, [
+    definition,
+    buildRequestFilters,
+    filters,
+    productInfo,
+    warehouseName,
+    unit,
+    dateRangeLabel,
+    currencySymbol,
+    visibleColumns,
+  ]);
 
   const hasExtraFilters = Boolean(
-    movementType || documentType || createdBy || documentStatus || searchScope !== "all" || includeCancelled,
+    movementType ||
+    documentType ||
+    createdBy ||
+    documentStatus ||
+    searchScope !== "all" ||
+    includeCancelled,
   );
 
   const resetExtraFilters = () => {
@@ -384,7 +450,9 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
     setIncludeCancelled(false);
   };
 
-  const openDocument = (link: { to: string; search?: Record<string, string> } | null | undefined) => {
+  const openDocument = (
+    link: { to: string; search?: Record<string, string> } | null | undefined,
+  ) => {
     if (!link) return;
     void navigate({ to: link.to as never, search: link.search as never });
   };
@@ -453,7 +521,10 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
     }
     if (col.key === "journal_entry_number") {
       const jeNum = row.journal_entry_number as string | null;
-      const jeLink = row.journal_entry_link as { to: string; search?: Record<string, string> } | null;
+      const jeLink = row.journal_entry_link as {
+        to: string;
+        search?: Record<string, string>;
+      } | null;
       if (!jeNum) return <span className="text-[11px] text-muted-foreground/50">غير مرتبط</span>;
       return (
         <button
@@ -497,7 +568,8 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
     }
     if (col.key === "movement_unit_factor") {
       const val = row.movement_unit_factor;
-      if (val === null || val === undefined) return <span className="text-muted-foreground/50">—</span>;
+      if (val === null || val === undefined)
+        return <span className="text-muted-foreground/50">—</span>;
       return (
         <Ltr className="font-mono text-xs">
           {toSystemDigits(formatAmountNumber(Number(val), { maxDecimals: 12 }))}
@@ -506,7 +578,8 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
     }
     if (col.key === "movement_unit_quantity") {
       const val = row.movement_unit_quantity;
-      if (val === null || val === undefined) return <span className="text-muted-foreground/50">—</span>;
+      if (val === null || val === undefined)
+        return <span className="text-muted-foreground/50">—</span>;
       return (
         <Ltr className="font-mono text-xs">
           {toSystemDigits(formatAmountNumber(Number(val), { maxDecimals: 6 }))}
@@ -540,7 +613,11 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
                 className="h-8 gap-1.5 text-xs"
                 onClick={() => setShowFinancials((v) => !v)}
               >
-                {showFinancials ? <EyeOff className="h-3.5 w-3.5" /> : <Coins className="h-3.5 w-3.5" />}
+                {showFinancials ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Coins className="h-3.5 w-3.5" />
+                )}
                 <span>{showFinancials ? "إخفاء التحليل المالي" : "عرض التحليل المالي"}</span>
               </Button>
             )}
@@ -596,7 +673,9 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
                 {showFinancials && canViewCost && (metrics.uncostedMovementsCount ?? 0) > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                     <AlertTriangle className="h-3 w-3" />
-                    <span>حركات بدون تكلفة: {toSystemDigits(String(metrics.uncostedMovementsCount))}</span>
+                    <span>
+                      حركات بدون تكلفة: {toSystemDigits(String(metrics.uncostedMovementsCount))}
+                    </span>
                   </span>
                 )}
                 {(metrics.excludedCancelledCount ?? 0) > 0 && (
@@ -761,7 +840,9 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
         showCompare: false,
         loading,
         columns: definition.columns.filter(
-          (c) => (!FINANCIAL_COLUMN_KEYS.has(c.key) || canViewCost) && !shouldHideCostColumn(definition, c.key, canViewCost),
+          (c) =>
+            (!FINANCIAL_COLUMN_KEYS.has(c.key) || canViewCost) &&
+            !shouldHideCostColumn(definition, c.key, canViewCost),
         ),
         columnVisibility: effectiveVisibility,
         onChangeVisibility: (next) => {
@@ -912,7 +993,11 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
                   <span className="text-muted-foreground">معامل التحويل</span>
                   <p className="mt-0.5 font-mono font-semibold text-foreground">
                     {selectedRow.movement_unit_factor != null
-                      ? toSystemDigits(formatAmountNumber(Number(selectedRow.movement_unit_factor), { maxDecimals: 12 }))
+                      ? toSystemDigits(
+                          formatAmountNumber(Number(selectedRow.movement_unit_factor), {
+                            maxDecimals: 12,
+                          }),
+                        )
                       : "—"}
                   </p>
                 </div>
@@ -920,7 +1005,11 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
                   <span className="text-muted-foreground">الكمية بوحدة الحركة</span>
                   <p className="mt-0.5 font-mono font-semibold text-foreground">
                     {selectedRow.movement_unit_quantity != null
-                      ? toSystemDigits(formatAmountNumber(Number(selectedRow.movement_unit_quantity), { maxDecimals: 6 }))
+                      ? toSystemDigits(
+                          formatAmountNumber(Number(selectedRow.movement_unit_quantity), {
+                            maxDecimals: 6,
+                          }),
+                        )
                       : "—"}
                   </p>
                 </div>
@@ -975,7 +1064,9 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
                 </div>
               )}
 
-              {(selectedRow.journal_entry_number || selectedRow.note || selectedRow.adjustment_reason) && (
+              {(selectedRow.journal_entry_number ||
+                selectedRow.note ||
+                selectedRow.adjustment_reason) && (
                 <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                   {selectedRow.journal_entry_number && (
                     <div className="flex items-center justify-between gap-2">
@@ -1033,7 +1124,9 @@ export function MovementStatementTemplate({ definition }: { definition: ReportDe
                     <span>فتح المستند الأصلي</span>
                   </Button>
                 ) : (
-                  <span className="text-[11px] text-muted-foreground">لا يوجد رابط مباشر لهذا المستند</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    لا يوجد رابط مباشر لهذا المستند
+                  </span>
                 )}
                 <Button
                   type="button"

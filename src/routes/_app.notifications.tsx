@@ -1,94 +1,99 @@
+/**
+ * مركز الإشعارات — Notification Command Center.
+ *
+ * التخطيط (مستوحى من شاشات الإعدادات مثل ترقيم المستندات):
+ *  - «نبض المنشأة» + بلاطات مؤشرات قابلة للنقر.
+ *  - شبكة رئيسية: ملاح قنوات مجمّع | خط الإشعارات | لوحة التفاصيل.
+ *    على الجوال/الآيباد يتحول الملاح إلى تبويبات أفقية، والتفاصيل إلى نافذة سفلية.
+ *  - أدوات السجلات الموحدة: RecordsToolbar (البحث الموحد + الفلترة + الترتيب)،
+ *    QuickFilterBar للحالة، RecordsFilterPanel وRecordsSortPanel.
+ *
+ * الأداء: مصادر مستقلة (use-notification-feed) والمخزون محسوب على الخادم،
+ * عدّادات القنوات في مرور واحد، صفوف memo مع content-visibility، وعرض تدريجي.
+ */
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, useMemo, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { PageHeader } from "@/components/page-header";
-import { useI18n } from "@/lib/i18n";
-import { supabase } from "@/integrations/supabase/client";
-import { Badge } from "@/components/ui/badge";
-import { money, num } from "@/lib/format";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
-  PackageX,
-  Users,
-  Truck,
-  Bell,
-  CheckCircle2,
-  Search,
-  ArrowUpRight,
-  Filter,
-  RefreshCw,
-  ShieldAlert,
-  HardDriveDownload,
-  Download,
-  Database,
-  Loader2,
+  BellRing,
   CalendarClock,
-  TrendingDown,
-  Check,
   CheckCheck,
   Clock,
-  BellOff,
-  RotateCcw,
+  Download,
+  FileSpreadsheet,
+  Hourglass,
+  PackageX,
+  Printer,
+  RefreshCw,
+  ShieldAlert,
   ShoppingCart,
+  Sparkles,
+  Users,
+  X,
+  Loader2,
   CheckSquare,
   Square,
-  X,
-  Hourglass,
-  Archive,
-  Wallet,
-  FileWarning,
+  AlertCircle,
 } from "lucide-react";
-import { PeriodControl } from "@/components/ui/period-control";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { PageHeader } from "@/components/page-header";
+import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { money, num } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
+import { cn } from "@/lib/utils";
+import { toast } from "@/components/ui/sonner";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useAuth } from "@/lib/auth";
+import { RecordsToolbar } from "@/components/ui/records-toolbar";
+import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import type { FilterDefinition, FilterValues } from "@/components/ui/table-toolbar";
+import { VortexDrawerDialog } from "@/components/vortex-ui/form/vortex-drawer-dialog";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { dateKey } from "@/components/dashboard/dashboard-period";
-import { toSystemDigits } from "@/lib/format-preferences";
-import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { useBackupHealth } from "@/lib/backup/use-backup-center";
 import { formatRelative, type ProtectionState } from "@/lib/backup/control-plane";
-import { toast } from "@/components/ui/sonner";
+import { useBatchSettings } from "@/hooks/use-batch-settings";
+import { exportToCSV, exportToHTMLTable } from "@/lib/excel-export";
+import { openWhatsAppDirect } from "@/lib/communication/phone";
 import {
   DueRemindersPanel,
   useDueReminderStats,
 } from "@/components/payment-reminders/due-reminders-panel";
+import { AlertPreferencesSheet } from "@/components/notifications/alert-preferences-sheet";
 import {
   type AlertKind,
   type AlertLimitFilter,
-  type NotificationsTab,
-  computeAlertCounts,
+  type AlertSeverity,
   matchesAlertLimit,
   matchesAlertPeriod,
   matchesAlertSearch,
-  matchesAlertTab,
   normalizeAlertDay,
 } from "@/lib/notifications/alert-filters";
-import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { buildWhatsAppLink, openWhatsAppDirect } from "@/lib/communication/phone";
 import {
   buildCustomerReminderMessage,
   isSelectableStockAlert,
   serializeProductIdsParam,
 } from "@/lib/notifications/alert-actions";
-import { useBatchSettings } from "@/hooks/use-batch-settings";
-import { chartOfAccountsFn } from "@/functions/reports/accounting-reads";
 import {
-  buildBatchExpiryAlerts,
-  buildCashAlerts,
-  buildSensitiveInvoiceAuditAlerts,
-  buildStagnantProductAlerts,
-} from "@/lib/notifications/smart-alerts";
+  ALERT_SORT_KEYS,
+  type AlertSortKey,
+  buildAlertExportPayload,
+  formatLastCheckedLabel,
+  severityRank,
+  sortAlerts,
+} from "@/lib/notifications/alert-sort-export";
+import {
+  type AlertPreferences,
+  defaultPreferencesForRoles,
+  loadAlertPreferences,
+  matchesAlertPreferences,
+  saveAlertPreferences,
+} from "@/lib/notifications/alert-preferences";
 import {
   type AlertVisibilityView,
   type SnoozePreset,
@@ -104,27 +109,36 @@ import {
   snoozeAlert,
   unsnoozeAlert,
 } from "@/lib/notifications/alert-state";
-
-const NOTIFICATION_TABS: readonly NotificationsTab[] = [
-  "all",
-  "danger",
-  "stock",
-  "finance",
-  "audit",
-  "backup",
-  "due",
-];
+import {
+  type AlertItem,
+  type NotificationChannel,
+  type TimelineBucket,
+  computeChannelCounts,
+  computeHealthScore,
+  isNotificationChannel,
+  matchesChannel,
+  timelineBucket,
+} from "@/lib/notifications/notification-model";
+import { STOCK_SIGNAL_LIMIT, useNotificationFeed } from "@/lib/notifications/use-notification-feed";
+import { AlertRow } from "@/components/notifications/center/alert-row";
+import { AlertInspector, Detail } from "@/components/notifications/center/alert-inspector";
+import { ChannelNavigator, ChannelTabs } from "@/components/notifications/center/channel-navigator";
+import { HealthPulse, PulseTile } from "@/components/notifications/center/health-pulse";
+import {
+  CHANNEL_META,
+  KIND_META,
+  SEVERITY_META,
+} from "@/components/notifications/center/notification-meta";
 
 export const Route = createFileRoute("/_app/notifications")({
   head: () => ({ meta: [{ title: "Notifications — Vortex ERP" }] }),
-  validateSearch: (search: Record<string, unknown>): { tab?: NotificationsTab } =>
-    typeof search.tab === "string" && (NOTIFICATION_TABS as readonly string[]).includes(search.tab)
-      ? { tab: search.tab as NotificationsTab }
-      : {},
+  validateSearch: (search: Record<string, unknown>): { tab?: NotificationChannel } =>
+    isNotificationChannel(search.tab) ? { tab: search.tab } : {},
   component: NotificationsPage,
 });
 
-/** فلتر الحدود: يحصر التنبيهات بحسب الحد الذي تجاوزته. */
+const PAGE_SIZE = 40;
+
 const LIMIT_FILTERS: readonly AlertLimitFilter[] = [
   "all",
   "credit_over",
@@ -149,39 +163,22 @@ const LIMIT_FILTER_LABELS: Record<AlertLimitFilter, [string, string]> = {
   invoice_audit: ["تعديلات وإلغاء الفواتير", "Invoice audit"],
 };
 
-/** يوم آخر تحديث بالتوقيت المحلي (YYYY-MM-DD) لمقارنته بالفترة المختارة. */
-const dayOf = (value: string | null | undefined): string | undefined =>
-  normalizeAlertDay(value, dateKey);
+const SORT_LABELS: Record<AlertSortKey, [string, string]> = {
+  severity_desc: ["الأكثر خطورة", "Most critical"],
+  date_desc: ["الأحدث أولاً", "Newest first"],
+  date_asc: ["الأقدم أولاً", "Oldest first"],
+  amount_desc: ["الأعلى قيمة", "Highest value"],
+  title_asc: ["أبجدياً (أ - ي)", "Alphabetical"],
+};
 
-interface AlertItem {
-  id: string;
-  kind: AlertKind;
-  title: string;
-  sub: string;
-  meta?: string;
-  severity: "danger" | "warn" | "info";
-  actionUrl: string;
-  /** معاملات الرابط، مثل الصنف المطلوب شراؤه في فاتورة المشتريات. */
-  actionSearch?: Record<string, string>;
-  actionLabel: string;
-  isBackupReminder?: boolean;
-  /** يوم آخر حركة أو تحديث مرتبط بالتنبيه (YYYY-MM-DD). */
-  date?: string;
-  /** العميل تجاوز حده الائتماني. */
-  overLimit?: boolean;
-  /** معرّف الصنف لتحديد عدة نواقص وإنشاء مسودة فاتورة شراء مجمّعة. */
-  productId?: string;
-  /** بيانات العميل لإرسال تذكير واتساب مباشر. */
-  customerPhone?: string | null;
-  balanceAmount?: number;
-  creditLimitAmount?: number;
-}
-
-const SNOOZE_OPTIONS: Array<{ preset: SnoozePreset; ar: string; en: string }> = [
-  { preset: "24h", ar: "24 ساعة", en: "24 hours" },
-  { preset: "3d", ar: "3 أيام", en: "3 days" },
-  { preset: "7d", ar: "أسبوع (7 أيام)", en: "1 week (7 days)" },
-];
+const BUCKET_LABELS: Record<TimelineBucket, [string, string]> = {
+  today: ["اليوم", "Today"],
+  yesterday: ["أمس", "Yesterday"],
+  week: ["هذا الأسبوع", "This week"],
+  month: ["هذا الشهر", "This month"],
+  older: ["أقدم", "Older"],
+  undated: ["بدون تاريخ", "Undated"],
+};
 
 function formatSnoozeUntil(iso: string, isAr: boolean): string {
   const d = new Date(iso);
@@ -201,305 +198,113 @@ function formatSnoozeUntil(iso: string, isAr: boolean): string {
 function NotificationsPage() {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
   const { tab: initialTab } = Route.useSearch();
-  const [activeTab, setActiveTab] = useState<NotificationsTab>(initialTab ?? "all");
-  // الانتقال من تلميح الجرس أثناء فتح الصفحة يغيّر التبويب مباشرة.
+  const [channel, setChannel] = useState<NotificationChannel>(initialTab ?? "all");
   useEffect(() => {
-    if (initialTab) setActiveTab(initialTab);
+    if (initialTab) setChannel(initialTab);
   }, [initialTab]);
-  const dueStats = useDueReminderStats();
+
+  const isWide = useMediaQuery("(min-width: 1280px)");
+  const isLg = useMediaQuery("(min-width: 1024px)");
+
+  /* ---------------------------- حالة المستخدم ---------------------------- */
   const [searchQuery, setSearchQuery] = useState("");
-  const [period, setPeriod] = useState<{ from: string; to: string }>({ from: "", to: "" });
-  const [limitFilter, setLimitFilter] = useState<AlertLimitFilter>("all");
+  const deferredSearch = useDeferredValue(searchQuery);
+  const [filters, setFilters] = useState<FilterValues>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<AlertSortKey>("severity_desc");
   const [visibilityView, setVisibilityView] = useState<AlertVisibilityView>("active");
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [alertState, setAlertState] = useState(() =>
-    typeof window !== "undefined" ? loadAlertState(window.localStorage, user?.id) : loadAlertState(null),
-  );
+  const [prefsOpen, setPrefsOpen] = useState(false);
 
-  // تحميل حالة القراءة والتأجيل الخاصة بالمستخدم الحالي عند تغيّر الحساب.
+  const [alertState, setAlertState] = useState(() =>
+    typeof window !== "undefined"
+      ? loadAlertState(window.localStorage, user?.id)
+      : loadAlertState(null),
+  );
   useEffect(() => {
     if (typeof window === "undefined") return;
     setAlertState(loadAlertState(window.localStorage, user?.id));
   }, [user?.id]);
-
-  // حفظ أي تغيير مباشرة في التخزين المحلي المرتبط بالمستخدم.
   useEffect(() => {
     if (typeof window === "undefined") return;
     saveAlertState(window.localStorage, user?.id, alertState);
   }, [alertState, user?.id]);
-
-  // إعادة التقييم دوريًا لإعادة إظهار التنبيهات التي انتهت فترة تأجيلها.
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const backupHealth = useBackupHealth();
   const { settings: batchSettings } = useBatchSettings();
-  const batchWarningDays = batchSettings.warning_days || 30;
+  const defaultBatchDays = batchSettings.warning_days || 30;
+  const rolesKey = roles.join(",");
+  const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>(() =>
+    typeof window !== "undefined"
+      ? loadAlertPreferences(window.localStorage, user?.id, roles, defaultBatchDays)
+      : defaultPreferencesForRoles(roles, defaultBatchDays),
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setAlertPrefs(loadAlertPreferences(window.localStorage, user?.id, roles, defaultBatchDays));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, rolesKey, defaultBatchDays]);
 
-  // Ultra-fast cached React Query with 60s stale time
-  const { data: queryAlerts = [], isLoading } = useQuery({
-    queryKey: ["vortex-system-notifications", lang, batchWarningDays],
-    staleTime: 60_000,
-    gcTime: 300_000,
-    queryFn: async (): Promise<AlertItem[]> => {
-      const db = supabase as any;
-      const [
-        prodsRes,
-        invRes,
-        custsRes,
-        suppsRes,
-        batchesRes,
-        movementsRes,
-        sessionsRes,
-        cashboxesRes,
-        accountsRes,
-        auditRes,
-      ] = await Promise.all([
-        supabase
-          .from("products")
-          .select("id,name,name_ar,min_stock,updated_at,created_at")
-          .eq("is_active", true)
-          .limit(300),
-        supabase.from("inventory").select("product_id,quantity,updated_at"),
-        supabase
-          .from("customers")
-          .select("id,name,phone,balance,credit_limit,updated_at,created_at")
-          .gt("balance", 0)
-          .order("balance", { ascending: false })
-          .limit(50),
-        supabase
-          .from("suppliers")
-          .select("id,name,balance,updated_at,created_at")
-          .gt("balance", 0)
-          .order("balance", { ascending: false })
-          .limit(50),
-        supabase
-          .from("product_batches")
-          .select("id,product_id,batch_number,expiry_date,quantity,updated_at")
-          .gt("quantity", 0)
-          .not("expiry_date", "is", null)
-          .order("expiry_date", { ascending: true })
-          .limit(100),
-        supabase
-          .from("stock_movements")
-          .select("product_id,created_at,movement_type")
-          .order("created_at", { ascending: false })
-          .limit(500),
-        db
-          .from("cashier_sessions")
-          .select(
-            "id,session_number,opened_at,closed_at,cashbox:cashboxes(id,name_ar,code),variances:cashier_session_variances(currency_code,expected,counted,variance)",
-          )
-          .order("opened_at", { ascending: false })
-          .limit(30),
-        db
-          .from("cashboxes")
-          .select("id,name_ar,name_en,account_id,is_active")
-          .eq("is_active", true),
-        chartOfAccountsFn().catch(() => []),
-        supabase
-          .from("audit_logs")
-          .select("id,action,entity_type,entity_id,created_at,payload")
-          .order("created_at", { ascending: false })
-          .limit(120),
-      ]);
+  const handleUpdatePrefs = (next: AlertPreferences) => {
+    setAlertPrefs(next);
+    if (typeof window !== "undefined") saveAlertPreferences(window.localStorage, user?.id, next);
+  };
+  const handleResetPrefs = () => {
+    handleUpdatePrefs(defaultPreferencesForRoles(roles, defaultBatchDays));
+    toast.success(
+      isAr ? "تمت استعادة الإعدادات الافتراضية لدورك" : "Restored default settings for your role",
+    );
+  };
 
-      const stock = new Map<string, number>();
-      const lastMove = new Map<string, string>();
-      (invRes.data ?? []).forEach((i: any) => {
-        stock.set(i.product_id, (stock.get(i.product_id) ?? 0) + Number(i.quantity));
-        const prev = lastMove.get(i.product_id);
-        if (i.updated_at && (!prev || i.updated_at > prev))
-          lastMove.set(i.product_id, i.updated_at);
-      });
+  /* -------------------------------- البيانات ------------------------------- */
+  const feed = useNotificationFeed(alertPrefs, isAr);
+  const dueStats = useDueReminderStats();
+  const backupHealth = useBackupHealth();
 
-      const items: AlertItem[] = [];
-
-      // 1) Stock alerts
-      (prodsRes.data ?? []).forEach((p: any) => {
-        const q = stock.get(p.id) ?? 0;
-        const min = Number(p.min_stock ?? 0);
-        const name = isAr ? (p.name_ar ?? p.name) : p.name;
-        const date = dayOf(lastMove.get(p.id) ?? p.updated_at ?? p.created_at);
-        if (q < 0) {
-          // بيع تمّ والرصيد غير كافٍ: الكمية المباعة تجاوزت المتوفر في المخزون.
-          items.push({
-            id: `neg-${p.id}`,
-            productId: p.id,
-            date,
-            kind: "negative",
-            title: name,
-            sub: isAr
-              ? `تم البيع برصيد سالب — الرصيد الحالي (${num(q)})، يلزم شراء ${num(Math.abs(q))} على الأقل لتسويته`
-              : `Sold below zero — current balance (${q}); buy at least ${Math.abs(q)} to settle it`,
-            severity: "danger",
-            actionUrl: "/purchase-invoice",
-            actionSearch: { productId: p.id },
-            actionLabel: isAr ? "شراء" : "Purchase",
-          });
-        } else if (q === 0) {
-          items.push({
-            id: `out-${p.id}`,
-            productId: p.id,
-            date,
-            kind: "out",
-            title: name,
-            sub: isAr ? "نفد رصيد المخزون تماماً (0 متوفر)" : "Completely out of stock (0 on hand)",
-            severity: "danger",
-            actionUrl: "/purchase-invoice",
-            actionSearch: { productId: p.id },
-            actionLabel: isAr ? "شراء" : "Purchase",
-          });
-        } else if (q <= min && min > 0) {
-          items.push({
-            id: `low-${p.id}`,
-            productId: p.id,
-            date,
-            kind: "low",
-            title: name,
-            sub: isAr
-              ? `الكمية الحالية (${num(q)}) أقل من أو تساوي حد الأمان (${num(min)})`
-              : `Quantity (${q}) ≤ safety limit (${min})`,
-            severity: "warn",
-            actionUrl: "/inventory",
-            actionLabel: isAr ? "معاينة المخزون" : "Check stock",
-          });
-        }
-      });
-
-      // 2) Customer debts
-      (custsRes.data ?? []).forEach((c: any) => {
-        const over = Number(c.credit_limit) > 0 && Number(c.balance) > Number(c.credit_limit);
-        items.push({
-          id: `cust-${c.id}`,
-          date: dayOf(c.updated_at ?? c.created_at),
-          overLimit: over,
-          customerPhone: c.phone ?? null,
-          balanceAmount: Number(c.balance),
-          creditLimitAmount: Number(c.credit_limit ?? 0),
-          kind: "debt_c",
-          title: c.name,
-          sub: over
-            ? isAr
-              ? `تجاوز الحد الائتماني المسموح (${money(Number(c.credit_limit))})`
-              : `Exceeded credit limit (${money(Number(c.credit_limit))})`
-            : isAr
-              ? "مستحقات ذمم مدينة غير مسددة"
-              : "Outstanding customer debt",
-          meta: money(Number(c.balance)),
-          severity: over ? "danger" : "info",
-          actionUrl: "/debts",
-          actionLabel: isAr ? "تحصيل الآن" : "Collect",
-        });
-      });
-
-      // 3) Supplier payables
-      (suppsRes.data ?? []).forEach((s: any) => {
-        items.push({
-          id: `supp-${s.id}`,
-          date: dayOf(s.updated_at ?? s.created_at),
-          kind: "debt_s",
-          title: s.name,
-          sub: isAr ? "مستحقات للمورد واجبة السداد" : "Payable balance due to supplier",
-          meta: money(Number(s.balance)),
-          severity: "warn",
-          actionUrl: "/settlements",
-          actionLabel: isAr ? "سداد المورد" : "Settle",
-        });
-      });
-
-      // 4) Smart alerts: batch expiry, stagnant items, cashbox variances/low balance, sensitive invoice audit
-      const todayDay = dateKey(new Date());
-      const productsList = (prodsRes.data ?? []) as any[];
-      const productsById = new Map(productsList.map((p) => [String(p.id), p]));
-
-      if (!batchesRes.error && batchesRes.data) {
-        items.push(
-          ...buildBatchExpiryAlerts(batchesRes.data as any[], productsById, {
-            today: todayDay,
-            warningDays: batchWarningDays,
-            isAr,
-            formatNum: num,
-          }),
-        );
-      }
-
-      const latestMovementDay = new Map<string, string>();
-      if (!movementsRes.error && movementsRes.data) {
-        for (const m of movementsRes.data as any[]) {
-          if (!m.product_id || !m.created_at) continue;
-          const prev = latestMovementDay.get(m.product_id);
-          if (!prev || m.created_at > prev) latestMovementDay.set(m.product_id, m.created_at);
-        }
-      }
-      // دمج آخر حركة من جدول inventory عند توفرها
-      for (const [pid, dt] of lastMove.entries()) {
-        const prev = latestMovementDay.get(pid);
-        if (!prev || dt > prev) latestMovementDay.set(pid, dt);
-      }
-      items.push(
-        ...buildStagnantProductAlerts(productsList, stock, latestMovementDay, {
-          today: todayDay,
-          stagnantDays: 60,
-          isAr,
-          formatNum: num,
-        }),
-      );
-
-      const accountBalances = new Map<string, number>();
-      for (const raw of (accountsRes ?? []) as any[]) {
-        if (raw && raw.id) {
-          accountBalances.set(String(raw.id), Number(raw.current_balance) || 0);
-        }
-      }
-      items.push(
-        ...buildCashAlerts(
-          !sessionsRes.error && sessionsRes.data ? (sessionsRes.data as any[]) : [],
-          !cashboxesRes.error && cashboxesRes.data ? (cashboxesRes.data as any[]) : [],
-          accountBalances,
-          {
-            lowBalanceThreshold: 500,
-            isAr,
-            formatMoney: money,
-            today: todayDay,
-            toLocalDay: dateKey,
-          },
-        ),
-      );
-
-      if (!auditRes.error && auditRes.data) {
-        items.push(
-          ...buildSensitiveInvoiceAuditAlerts(auditRes.data as any[], {
-            isAr,
-            toLocalDay: dateKey,
-          }),
-        );
-      }
-
-      return items;
-    },
-  });
-
-  // Backup health comes from the server worker heartbeat, not the browser.
   const alerts = useMemo(() => {
     const backupAlert = buildBackupAlert(backupHealth, isAr);
-    return backupAlert ? [backupAlert, ...queryAlerts] : queryAlerts;
-  }, [backupHealth, queryAlerts, isAr]);
+    return backupAlert ? [backupAlert, ...feed.alerts] : feed.alerts;
+  }, [backupHealth, feed.alerts, isAr]);
 
-  // تطبيق الفترة والحدود والبحث أولًا لحساب عدّادات القراءة والتأجيل.
-  const baseScopedAlerts = useMemo(() => {
-    return alerts.filter(
-      (alert) =>
-        matchesAlertPeriod(alert, period) &&
-        matchesAlertLimit(alert, limitFilter) &&
-        matchesAlertSearch(alert, searchQuery),
-    );
-  }, [alerts, period, limitFilter, searchQuery]);
+  /* -------------------------------- الفلترة -------------------------------- */
+  const period = useMemo(() => {
+    const p = filters.period;
+    return typeof p === "object" && p
+      ? { from: p.from ?? "", to: p.to ?? "" }
+      : { from: "", to: "" };
+  }, [filters.period]);
+  const limitFilter = (
+    typeof filters.limit === "string" && filters.limit ? filters.limit : "all"
+  ) as AlertLimitFilter;
+  const severityFilter = (typeof filters.severity === "string" ? filters.severity : "") as
+    AlertSeverity | "";
+
+  const baseScopedAlerts = useMemo(
+    () =>
+      alerts.filter(
+        (a) =>
+          matchesAlertPreferences(a, alertPrefs) &&
+          matchesAlertPeriod(a, period) &&
+          matchesAlertLimit(a, limitFilter) &&
+          (!severityFilter || a.severity === severityFilter) &&
+          (matchesAlertSearch(a, deferredSearch) ||
+            Boolean(
+              a.sku &&
+              deferredSearch &&
+              a.sku.toLowerCase().includes(deferredSearch.trim().toLowerCase()),
+            )),
+      ),
+    [alerts, alertPrefs, period, limitFilter, severityFilter, deferredSearch],
+  );
 
   const stateCounts = useMemo(
     () =>
@@ -511,18 +316,89 @@ function NotificationsPage() {
     [baseScopedAlerts, alertState, nowMs],
   );
 
-  // ثم تطبيق وضع العرض (نشطة / غير مقروءة / مؤجّلة / الكل) لتنعكس الأرقام في البطاقات والتبويبات.
-  const scopedAlerts = useMemo(() => {
-    return baseScopedAlerts.filter((alert) =>
-      matchesAlertVisibilityView(alert.id, alertState, visibilityView, nowMs),
-    );
-  }, [baseScopedAlerts, alertState, visibilityView, nowMs]);
+  const scopedAlerts = useMemo(
+    () =>
+      baseScopedAlerts.filter((a) =>
+        matchesAlertVisibilityView(a.id, alertState, visibilityView, nowMs),
+      ),
+    [baseScopedAlerts, alertState, visibilityView, nowMs],
+  );
 
-  const counts = useMemo(() => computeAlertCounts(scopedAlerts), [scopedAlerts]);
+  const isReadFn = useCallback((id: string) => isAlertRead(alertState, id), [alertState]);
+  const channelCounts = useMemo(
+    () => computeChannelCounts(scopedAlerts, isReadFn),
+    [scopedAlerts, isReadFn],
+  );
 
-  const filteredAlerts = useMemo(() => {
-    return scopedAlerts.filter((alert) => matchesAlertTab(alert, activeTab));
-  }, [scopedAlerts, activeTab]);
+  const filteredAlerts = useMemo(
+    () =>
+      sortAlerts(
+        scopedAlerts.filter((a) => matchesChannel(a, channel)),
+        sortKey,
+      ),
+    [scopedAlerts, channel, sortKey],
+  );
+
+  // إعادة ضبط العرض التدريجي عند تغيير نطاق القائمة.
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [channel, sortKey, deferredSearch, filters, visibilityView]);
+
+  const pageAlerts = useMemo(
+    () => filteredAlerts.slice(0, visibleCount),
+    [filteredAlerts, visibleCount],
+  );
+
+  /** تجميع بصري: حسب الخطورة أو حسب الزمن بحسب الترتيب المختار. */
+  const sections = useMemo(() => {
+    const today = dateKey(new Date());
+    const groups: Array<{ key: string; label: string; dot?: string; items: AlertItem[] }> = [];
+    const byKey = new Map<string, (typeof groups)[number]>();
+    for (const a of pageAlerts) {
+      let key: string;
+      let label: string;
+      let dot: string | undefined;
+      if (sortKey === "severity_desc") {
+        key = a.severity;
+        label = isAr ? SEVERITY_META[a.severity].ar : SEVERITY_META[a.severity].en;
+        dot =
+          a.severity === "danger"
+            ? "bg-rose-500"
+            : a.severity === "warn"
+              ? "bg-amber-500"
+              : "bg-sky-500";
+      } else if (sortKey === "date_desc" || sortKey === "date_asc") {
+        key = timelineBucket(a.date, today);
+        label = isAr
+          ? BUCKET_LABELS[key as TimelineBucket][0]
+          : BUCKET_LABELS[key as TimelineBucket][1];
+      } else {
+        key = "all";
+        label = "";
+      }
+      let g = byKey.get(key);
+      if (!g) {
+        g = { key, label, dot, items: [] };
+        byKey.set(key, g);
+        groups.push(g);
+      }
+      g.items.push(a);
+    }
+    return groups;
+  }, [pageAlerts, sortKey, isAr]);
+
+  const selectedAlert = useMemo(
+    () => (selectedId ? (alerts.find((a) => a.id === selectedId) ?? null) : null),
+    [alerts, selectedId],
+  );
+
+  const topAlerts = useMemo(
+    () =>
+      [...filteredAlerts]
+        .sort((a, b) => severityRank(b.severity) - severityRank(a.severity))
+        .slice(0, 6),
+    [filteredAlerts],
+  );
 
   const unreadFilteredIds = useMemo(
     () => filteredAlerts.filter((a) => !isAlertRead(alertState, a.id)).map((a) => a.id),
@@ -532,25 +408,43 @@ function NotificationsPage() {
   const visibleSelectableProductIds = useMemo(
     () =>
       Array.from(
-        new Set(
-          filteredAlerts
-            .filter((a) => isSelectableStockAlert(a))
-            .map((a) => a.productId as string),
-        ),
+        new Set(filteredAlerts.filter(isSelectableStockAlert).map((a) => a.productId as string)),
       ),
     [filteredAlerts],
   );
-
+  const selectedSet = useMemo(() => new Set(selectedProductIds), [selectedProductIds]);
   const allVisibleSelected =
     visibleSelectableProductIds.length > 0 &&
-    visibleSelectableProductIds.every((id) => selectedProductIds.includes(id));
+    visibleSelectableProductIds.every((id) => selectedSet.has(id));
 
-  const toggleProductSelection = (productId: string) => {
+  const severityTotals = useMemo(() => {
+    let danger = 0;
+    let warn = 0;
+    let info = 0;
+    for (const a of scopedAlerts) {
+      if (a.severity === "danger") danger += 1;
+      else if (a.severity === "warn") warn += 1;
+      else info += 1;
+    }
+    return { danger, warn, info };
+  }, [scopedAlerts]);
+
+  const healthScore = useMemo(
+    () => computeHealthScore({ ...severityTotals, dueUrgent: dueStats.urgent }),
+    [severityTotals, dueStats.urgent],
+  );
+
+  const receivablesTotal = useMemo(
+    () => scopedAlerts.reduce((s, a) => (a.kind === "debt_c" ? s + (a.balanceAmount ?? 0) : s), 0),
+    [scopedAlerts],
+  );
+
+  /* -------------------------------- الأفعال -------------------------------- */
+  const toggleProductSelection = useCallback((productId: string) => {
     setSelectedProductIds((prev) =>
       prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
     );
-  };
-
+  }, []);
   const toggleSelectAllVisible = () => {
     if (allVisibleSelected) {
       setSelectedProductIds((prev) =>
@@ -563,31 +457,40 @@ function NotificationsPage() {
     }
   };
 
-  const handleWhatsAppReminder = (alert: AlertItem) => {
-    const message = buildCustomerReminderMessage({
-      customerName: alert.title,
-      balanceText: alert.meta ?? money(alert.balanceAmount ?? 0),
-      creditLimitText:
-        alert.creditLimitAmount && alert.creditLimitAmount > 0
-          ? money(alert.creditLimitAmount)
-          : undefined,
-      overLimit: alert.overLimit,
-      isAr,
-    });
-    const opened = openWhatsAppDirect(alert.customerPhone, message);
-    if (!opened) {
-      toast.warning(
-        isAr
-          ? "لا يوجد رقم واتساب صالح مسجل لهذا العميل"
-          : "No valid WhatsApp number is registered for this customer",
-      );
-    }
-  };
+  const handleWhatsAppReminder = useCallback(
+    (alert: AlertItem) => {
+      const message = buildCustomerReminderMessage({
+        customerName: alert.title,
+        balanceText: alert.meta ?? money(alert.balanceAmount ?? 0),
+        creditLimitText:
+          alert.creditLimitAmount && alert.creditLimitAmount > 0
+            ? money(alert.creditLimitAmount)
+            : undefined,
+        overLimit: alert.overLimit,
+        isAr,
+      });
+      if (!openWhatsAppDirect(alert.customerPhone, message)) {
+        toast.warning(
+          isAr
+            ? "لا يوجد رقم واتساب صالح مسجل لهذا العميل"
+            : "No valid WhatsApp number is registered for this customer",
+        );
+      }
+    },
+    [isAr],
+  );
 
-  const handleToggleRead = (id: string) => {
-    const read = isAlertRead(alertState, id);
-    setAlertState((prev) => (read ? markAlertUnread(prev, id) : markAlertRead(prev, id)));
-  };
+  const handleToggleRead = useCallback((id: string) => {
+    setAlertState((prev) =>
+      isAlertRead(prev, id) ? markAlertUnread(prev, id) : markAlertRead(prev, id),
+    );
+  }, []);
+
+  const handleSelect = useCallback((id: string) => {
+    setSelectedId((cur) => (cur === id ? null : id));
+    // فتح التنبيه يعني قراءته.
+    setAlertState((prev) => (isAlertRead(prev, id) ? prev : markAlertRead(prev, id)));
+  }, []);
 
   const handleMarkAllRead = () => {
     if (unreadFilteredIds.length === 0) return;
@@ -599,763 +502,656 @@ function NotificationsPage() {
     );
   };
 
-  const handleSnooze = (id: string, preset: SnoozePreset, label: string) => {
-    const now = Date.now();
-    setNowMs(now);
-    setAlertState((prev) => snoozeAlert(prev, id, preset, now));
-    toast.success(isAr ? `تم تأجيل التنبيه لمدة ${label}` : `Alert snoozed for ${label}`);
-  };
-
-  const handleUnsnooze = (id: string) => {
-    setAlertState((prev) => unsnoozeAlert(prev, id));
-    toast.success(isAr ? "تم إلغاء تأجيل التنبيه" : "Alert unsnoozed");
-  };
-
-  const hasPeriodFilter = Boolean(period.from || period.to);
-  const hasExtraFilters = Boolean(
-    hasPeriodFilter || limitFilter !== "all" || searchQuery.trim() || visibilityView !== "active",
+  const handleSnooze = useCallback(
+    (id: string, preset: SnoozePreset, label: string) => {
+      const now = Date.now();
+      setNowMs(now);
+      setAlertState((prev) => snoozeAlert(prev, id, preset, now));
+      setSelectedId((cur) => (cur === id ? null : cur));
+      toast.success(isAr ? `تم تأجيل التنبيه لمدة ${label}` : `Alert snoozed for ${label}`);
+    },
+    [isAr],
   );
-  const resetFilters = () => {
-    setPeriod({ from: "", to: "" });
-    setLimitFilter("all");
-    setSearchQuery("");
-    setVisibilityView("active");
+
+  const handleUnsnooze = useCallback(
+    (id: string) => {
+      setAlertState((prev) => unsnoozeAlert(prev, id));
+      toast.success(isAr ? "تم إلغاء تأجيل التنبيه" : "Alert unsnoozed");
+    },
+    [isAr],
+  );
+
+  const handleRefresh = async () => {
+    await feed.refetch();
+    toast.success(isAr ? "تم تحديث قائمة التنبيهات" : "Alerts refreshed");
   };
+
+  const getKindLabel = (kind: AlertKind) => (isAr ? KIND_META[kind].ar : KIND_META[kind].en);
+  const getSeverityLabel = (s: AlertSeverity) => (isAr ? SEVERITY_META[s].ar : SEVERITY_META[s].en);
+
+  const handleExport = (format: "csv" | "html") => {
+    if (filteredAlerts.length === 0) {
+      toast.warning(isAr ? "لا توجد تنبيهات لتصديرها" : "No alerts to export");
+      return;
+    }
+    const payload = buildAlertExportPayload(filteredAlerts, {
+      isAr,
+      getKindLabel,
+      getSeverityLabel,
+      getStatusLabel: (id) => {
+        if (getAlertSnoozeUntil(alertState, id, nowMs)) return isAr ? "مؤجّل" : "Snoozed";
+        return isAlertRead(alertState, id) ? (isAr ? "مقروء" : "Read") : isAr ? "جديد" : "Unread";
+      },
+    });
+    const options = {
+      filename: `vortex-alerts-${dateKey(new Date())}`,
+      title: isAr ? "تقرير التنبيهات والإشعارات" : "Vortex Alerts Report",
+      sheetName: isAr ? "التنبيهات" : "Alerts",
+      columns: payload.columns,
+      rows: payload.rows,
+      rtl: isAr,
+    };
+    if (format === "csv") exportToCSV(options);
+    else exportToHTMLTable(options);
+    toast.success(
+      isAr
+        ? `تم تصدير ${num(filteredAlerts.length)} تنبيه`
+        : `Exported ${num(filteredAlerts.length)} alert(s)`,
+    );
+  };
+
+  const changeChannel = useCallback((c: NotificationChannel) => {
+    setChannel(c);
+    setSelectedId(null);
+  }, []);
+
+  /* --------------------------- تعريفات أدوات السجل -------------------------- */
+  const filterDefinitions = useMemo<FilterDefinition[]>(
+    () => [
+      {
+        key: "severity",
+        label: isAr ? "الخطورة" : "Severity",
+        type: "select",
+        options: (["danger", "warn", "info"] as const).map((s) => ({
+          value: s,
+          label: isAr ? SEVERITY_META[s].ar : SEVERITY_META[s].en,
+        })),
+      },
+      {
+        key: "limit",
+        label: isAr ? "الحد المتجاوز" : "Exceeded limit",
+        type: "select",
+        options: LIMIT_FILTERS.filter((l) => l !== "all").map((l) => ({
+          value: l,
+          label: isAr ? LIMIT_FILTER_LABELS[l][0] : LIMIT_FILTER_LABELS[l][1],
+        })),
+      },
+      { key: "period", label: isAr ? "فترة آخر نشاط" : "Last activity period", type: "date-range" },
+    ],
+    [isAr],
+  );
+  const activeFilterCount = Object.values(filters).filter((v) =>
+    typeof v === "string" ? v !== "" : Boolean(v && (v.from || v.to)),
+  ).length;
+
+  const hiddenChannels = useMemo(() => {
+    const cats = alertPrefs.enabledCategories;
+    const set = new Set<NotificationChannel>(["finance"]);
+    if (!cats.stock) set.add("stock");
+    if (!cats.stagnant) set.add("stagnant");
+    if (!cats.expiry) set.add("expiry");
+    if (!cats.debts) {
+      set.add("receivables");
+      set.add("payables");
+    }
+    if (!cats.cash) set.add("cash");
+    if (!cats.audit) set.add("audit");
+    return set;
+  }, [alertPrefs.enabledCategories]);
+
+  const lastCheckedLabel = formatLastCheckedLabel(feed.updatedAt, isAr);
+  const stockCounts = feed.stockCounts;
+  const stockShortTotal = stockCounts
+    ? stockCounts.negative + stockCounts.out + stockCounts.low
+    : channelCounts.stock.total;
+  const erroredSources = Object.values(feed.sources).filter((s) => s.status === "error");
+
+  const inspectorProps = {
+    isAr,
+    read: selectedAlert ? isAlertRead(alertState, selectedAlert.id) : false,
+    snoozedUntilLabel: (() => {
+      if (!selectedAlert) return null;
+      const until = getAlertSnoozeUntil(alertState, selectedAlert.id, nowMs);
+      return until ? formatSnoozeUntil(until, isAr) : null;
+    })(),
+    onToggleRead: handleToggleRead,
+    onSnooze: handleSnooze,
+    onUnsnooze: handleUnsnooze,
+    onWhatsApp: handleWhatsAppReminder,
+    channel,
+    topAlerts,
+    onPick: handleSelect,
+    stockCounts,
+    stockLimit: STOCK_SIGNAL_LIMIT,
+  };
+
+  const isDue = channel === "due";
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-4 pb-12">
       <PageHeader
         title={t("notifications.title")}
         subtitle={
           isAr
-            ? "مركز التنبيهات الذكي لرصد المخزون والصلاحية والركود، الذمم والصناديق، تدقيق الفواتير، والنسخ الاحتياطي"
-            : "Smart alert hub for stock, expiry, stagnant items, debts, cashboxes, invoice audits, and backups"
+            ? "مركز قيادة التنبيهات: المخزون والصلاحية، الذمم ومواعيد السداد، الصناديق، التدقيق والنسخ الاحتياطي"
+            : "Alert command center: stock & expiry, debts & due dates, cashboxes, audit and backups"
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {lastCheckedLabel && (
+              <span className="hidden items-center gap-1 rounded-full bg-muted/60 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+                <Clock className="size-3" />
+                {toSystemDigits(lastCheckedLabel)}
+              </span>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void handleRefresh()}
+              disabled={feed.isFetching}
+              className="h-9 rounded-full px-3 text-xs"
+            >
+              <RefreshCw className={cn("size-3.5", feed.isFetching && "animate-spin")} />
+              <span className="hidden sm:inline">{isAr ? "تحديث" : "Refresh"}</span>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" className="h-9 rounded-full px-3 text-xs">
+                  <Download className="size-3.5" />
+                  <span className="hidden sm:inline">{isAr ? "تصدير" : "Export"}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => handleExport("csv")} className="gap-2 text-xs">
+                  <FileSpreadsheet className="size-3.5" /> Excel (CSV)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => handleExport("html")} className="gap-2 text-xs">
+                  <Printer className="size-3.5" /> {isAr ? "طباعة / PDF" : "Print / PDF"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <AlertPreferencesSheet
+              open={prefsOpen}
+              onOpenChange={setPrefsOpen}
+              preferences={alertPrefs}
+              roles={roles}
+              isAr={isAr}
+              onChange={handleUpdatePrefs}
+              onResetDefaults={handleResetPrefs}
+            />
+          </div>
         }
       />
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-5">
-        <div
-          onClick={() => setActiveTab("due")}
-          className="col-span-2 cursor-pointer lg:col-span-1"
-        >
-          <VortexMetricCard
-            title={isAr ? "مواعيد السداد" : "Payment Due Dates"}
-            value={num(dueStats.open)}
-            currency=""
-            subtitle={
+      {/* ------------------------------ النبض ------------------------------ */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <HealthPulse
+          isAr={isAr}
+          score={healthScore}
+          {...severityTotals}
+          sources={feed.sources}
+          loading={feed.isInitialLoading}
+        />
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <PulseTile
+            icon={<ShieldAlert />}
+            tone="rose"
+            label={isAr ? "تنبيهات حرجة" : "Critical alerts"}
+            value={toSystemDigits(num(severityTotals.danger))}
+            hint={isAr ? "تتطلب تدخلًا فوريًا" : "Need action now"}
+            active={channel === "danger"}
+            onClick={() => changeChannel("danger")}
+          />
+          <PulseTile
+            icon={<CalendarClock />}
+            tone="sky"
+            label={isAr ? "مواعيد السداد" : "Due dates"}
+            value={dueStats.isLoading ? "…" : toSystemDigits(num(dueStats.open))}
+            hint={
               dueStats.urgent > 0
                 ? isAr
-                  ? `${num(dueStats.urgent)} مستحقة اليوم أو متأخرة`
-                  : `${num(dueStats.urgent)} due today or overdue`
+                  ? `${num(dueStats.urgent)} اليوم أو متأخر`
+                  : `${num(dueStats.urgent)} today or overdue`
                 : isAr
-                  ? "وعود سداد العملاء"
-                  : "Customer payment promises"
+                  ? "لا شيء متأخر"
+                  : "Nothing overdue"
             }
-            badge={dueStats.urgent > 0 ? (isAr ? "مستحق" : "Due") : undefined}
-            icon={<CalendarClock className="size-5" />}
-            iconClassName="bg-sky-500/10 text-sky-600 dark:text-sky-400"
-            highlight={activeTab === "due"}
+            active={channel === "due"}
+            onClick={() => changeChannel("due")}
           />
-        </div>
-
-        <div onClick={() => setActiveTab("danger")} className="cursor-pointer">
-          <VortexMetricCard
-            title={isAr ? "تنبيهات حرجة" : "Critical Alerts"}
-            value={num(counts.danger)}
-            currency=""
-            subtitle={isAr ? "تحتاج تدخل فوري" : "Requires urgent action"}
-            badge={isAr ? "عاجل" : "Urgent"}
-            icon={<ShieldAlert className="size-5" />}
-            iconClassName="bg-rose-500/10 text-rose-600 dark:text-rose-400"
-            highlight={activeTab === "danger"}
+          <PulseTile
+            icon={<PackageX />}
+            tone="orange"
+            label={isAr ? "نواقص المخزون" : "Stock shortages"}
+            value={toSystemDigits(num(stockShortTotal))}
+            hint={
+              stockCounts
+                ? isAr
+                  ? `سالب ${num(stockCounts.negative)} · نفاد ${num(stockCounts.out)}`
+                  : `Neg ${stockCounts.negative} · Out ${stockCounts.out}`
+                : undefined
+            }
+            active={channel === "stock"}
+            onClick={() => changeChannel("stock")}
           />
-        </div>
-
-        <div onClick={() => setActiveTab("stock")} className="cursor-pointer">
-          <VortexMetricCard
-            title={isAr ? "نواقص المخزون" : "Stock Warnings"}
-            value={num(counts.stock)}
-            currency=""
-            subtitle={isAr ? "أصناف نفدت أو قاربت أو بيعت بالسالب" : "Low, out or negative stock"}
-            icon={<PackageX className="size-5" />}
-            iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
-            highlight={activeTab === "stock"}
+          <PulseTile
+            icon={<Hourglass />}
+            tone="violet"
+            label={isAr ? "صلاحية قريبة" : "Expiring soon"}
+            value={toSystemDigits(num(channelCounts.expiry.total))}
+            active={channel === "expiry"}
+            onClick={() => changeChannel("expiry")}
           />
-        </div>
-
-        <div onClick={() => setActiveTab("finance")} className="cursor-pointer">
-          <VortexMetricCard
-            title={isAr ? "الذمم والديون" : "Financial Debts"}
-            value={num(counts.finance)}
-            currency=""
-            subtitle={isAr ? "مستحقات عملاء وموردين" : "Receivables & payables"}
-            icon={<Users className="size-5" />}
-            iconClassName="bg-primary/10 text-primary"
-            highlight={activeTab === "finance"}
+          <PulseTile
+            icon={<Users />}
+            tone="indigo"
+            label={isAr ? "ذمم العملاء" : "Receivables"}
+            value={toSystemDigits(money(receivablesTotal))}
+            hint={
+              feed.partyTotals
+                ? isAr
+                  ? `${num(feed.partyTotals.customers)} عميل مدين`
+                  : `${num(feed.partyTotals.customers)} debtors`
+                : undefined
+            }
+            active={channel === "receivables"}
+            onClick={() => changeChannel("receivables")}
           />
-        </div>
-
-        <div onClick={() => setActiveTab("backup")} className="cursor-pointer">
-          <VortexMetricCard
-            title={isAr ? "النسخ الاحتياطي" : "Backups"}
-            value={num(counts.backup)}
-            currency=""
-            subtitle={isAr ? "مواعيد التحميل للجهاز" : "Device download schedule"}
-            icon={<HardDriveDownload className="size-5" />}
-            iconClassName="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-            highlight={activeTab === "backup"}
+          <PulseTile
+            icon={<BellRing />}
+            tone="primary"
+            label={isAr ? "غير مقروءة" : "Unread"}
+            value={toSystemDigits(num(stateCounts.unread))}
+            hint={
+              stateCounts.snoozed > 0
+                ? isAr
+                  ? `${num(stateCounts.snoozed)} مؤجّل`
+                  : `${num(stateCounts.snoozed)} snoozed`
+                : undefined
+            }
+            active={channel === "all" && visibilityView === "unread"}
+            onClick={() => {
+              changeChannel("all");
+              setVisibilityView("unread");
+            }}
           />
         </div>
       </div>
 
-      {activeTab === "due" ? (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-bold">
-              <CalendarClock className="size-4 text-sky-600" />
-              {isAr ? "تذكيرات مواعيد السداد" : "Payment due reminders"}
-            </h2>
-            <button
-              type="button"
-              onClick={() => setActiveTab("all")}
-              className="rounded-xl px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-            >
-              {isAr ? "عودة لكل التنبيهات" : "Back to all alerts"}
-            </button>
+      {erroredSources.length > 0 && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.06] px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+          <AlertCircle className="size-4 shrink-0" />
+          <span className="flex-1">
+            {isAr
+              ? "تعذّر تحميل بعض المصادر؛ بقية الإشعارات معروضة بشكل طبيعي."
+              : "Some sources failed to load; the remaining alerts are shown normally."}
+          </span>
+          <button
+            type="button"
+            onClick={() => void feed.refetch()}
+            className="font-semibold underline-offset-2 hover:underline"
+          >
+            {isAr ? "إعادة المحاولة" : "Retry"}
+          </button>
+        </div>
+      )}
+
+      {/* ---------------------- تبويبات القنوات للجوال --------------------- */}
+      {!isLg && (
+        <ChannelTabs
+          isAr={isAr}
+          value={channel}
+          onChange={changeChannel}
+          counts={channelCounts}
+          dueOpen={dueStats.open}
+          dueUrgent={dueStats.urgent}
+          hidden={hiddenChannels}
+        />
+      )}
+
+      {/* ----------------------------- الشبكة ----------------------------- */}
+      <div
+        className={cn(
+          "grid items-start gap-3",
+          "lg:grid-cols-[260px_minmax(0,1fr)]",
+          !isDue && "xl:grid-cols-[264px_minmax(0,1fr)_340px]",
+        )}
+      >
+        {isLg && (
+          <ChannelNavigator
+            isAr={isAr}
+            value={channel}
+            onChange={changeChannel}
+            counts={channelCounts}
+            dueOpen={dueStats.open}
+            dueUrgent={dueStats.urgent}
+            hidden={hiddenChannels}
+          />
+        )}
+
+        {isDue ? (
+          <div className="min-w-0">
+            <DueRemindersPanel isAr={isAr} />
           </div>
-          <DueRemindersPanel isAr={isAr} />
-        </>
-      ) : (
-        <>
-          {/* Filter and Search Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-3 shadow-xs">
-            {/* Tabs */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                onClick={() => setActiveTab("all")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                  activeTab === "all"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                }`}
+        ) : (
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
+            <div className="space-y-2 border-b border-border/50 p-3">
+              <RecordsToolbar
+                sticky={false}
+                searchValue={searchQuery}
+                onSearchChange={setSearchQuery}
+                searchPlaceholder={
+                  isAr
+                    ? "ابحث باسم الصنف، العميل، الرمز أو التفاصيل…"
+                    : "Search item, customer, SKU or details…"
+                }
+                resultCount={filteredAlerts.length}
+                searchLoading={feed.isFetching && !feed.isInitialLoading}
+                filterLabel={isAr ? "فلترة" : "Filter"}
+                activeFilterCount={activeFilterCount}
+                onFilterOpen={() => setFiltersOpen(true)}
+                onClearFilters={() => {
+                  setFilters({});
+                  setSearchQuery("");
+                  setVisibilityView("active");
+                }}
+                sortActive={sortKey !== "severity_desc"}
+                sortLabel={isAr ? "ترتيب" : "Sort"}
+                onSortOpen={() => setSortOpen(true)}
+                action={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleMarkAllRead}
+                    disabled={unreadFilteredIds.length === 0}
+                    className="h-9 rounded-full px-3 text-xs"
+                  >
+                    <CheckCheck className="size-3.5" />
+                    <span className="hidden md:inline">
+                      {isAr ? "تحديد الكل كمقروء" : "Mark all read"}
+                    </span>
+                  </Button>
+                }
               >
-                <span>{isAr ? "الكل" : "All"}</span>
-                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
-                  {num(counts.total)}
-                </span>
-              </button>
+                <QuickFilterBar
+                  ariaLabel={isAr ? "حالة التنبيه" : "Alert state"}
+                  value={visibilityView}
+                  onChange={(id) => setVisibilityView(id as AlertVisibilityView)}
+                  items={[
+                    {
+                      id: "active",
+                      label: isAr ? "النشطة" : "Active",
+                      tone: "primary",
+                      count: stateCounts.active,
+                    },
+                    {
+                      id: "unread",
+                      label: isAr ? "غير مقروءة" : "Unread",
+                      tone: "danger",
+                      count: stateCounts.unread,
+                    },
+                    {
+                      id: "snoozed",
+                      label: isAr ? "مؤجّلة" : "Snoozed",
+                      tone: "warning",
+                      count: stateCounts.snoozed,
+                    },
+                    {
+                      id: "all",
+                      label: isAr ? "الكل" : "All",
+                      tone: "info",
+                      count: stateCounts.active + stateCounts.snoozed,
+                    },
+                  ]}
+                />
+              </RecordsToolbar>
 
-              <button
-                onClick={() => setActiveTab("due")}
-                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-muted-foreground transition-all hover:bg-surface-2 hover:text-foreground"
-              >
-                <span>{isAr ? "مواعيد السداد" : "Due dates"}</span>
-                {dueStats.urgent > 0 && (
-                  <span className="rounded-full bg-sky-500/15 px-1.5 py-0.2 font-mono text-[10px] text-sky-600 dark:text-sky-300">
-                    {num(dueStats.urgent)}
-                  </span>
-                )}
-              </button>
-
-              <button
-                onClick={() => setActiveTab("danger")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                  activeTab === "danger"
-                    ? "bg-rose-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                }`}
-              >
-                <span>{isAr ? "حرجة وعاجلة" : "Critical"}</span>
-                {counts.danger > 0 && (
-                  <span className="rounded-full bg-rose-500/20 text-rose-500 dark:text-rose-300 px-1.5 py-0.2 text-[10px] font-mono">
-                    {num(counts.danger)}
-                  </span>
-                )}
-              </button>
-
-              <button
-                onClick={() => setActiveTab("backup")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                  activeTab === "backup"
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                }`}
-              >
-                <span>{isAr ? "النسخ الاحتياطي" : "Backup"}</span>
-                {counts.backup > 0 && (
-                  <span className="rounded-full bg-white/20 text-white px-1.5 py-0.2 text-[10px] font-mono">
-                    {num(counts.backup)}
-                  </span>
-                )}
-              </button>
-
-              <button
-                onClick={() => setActiveTab("stock")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                  activeTab === "stock"
-                    ? "bg-amber-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                }`}
-              >
-                <span>{isAr ? "المخزون" : "Stock"}</span>
-                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
-                  {num(counts.stock)}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("finance")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                  activeTab === "finance"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                }`}
-              >
-                <span>{isAr ? "المالية والديون" : "Finance"}</span>
-                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
-                  {num(counts.finance)}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("audit")}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                  activeTab === "audit"
-                    ? "bg-violet-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                }`}
-              >
-                <span>{isAr ? "التدقيق والفواتير" : "Invoice audit"}</span>
-                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
-                  {num(counts.audit)}
-                </span>
-              </button>
-            </div>
-
-            {/* Quick Search */}
-            <div className="relative min-w-[200px] sm:min-w-[260px]">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? "بحث في التنبيهات..." : "Search alerts..."}
-                className="w-full rounded-xl border border-border/80 bg-surface-2/60 ps-8 pe-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 transition"
-              />
-            </div>
-          </div>
-
-          {/* الفترة والحدود */}
-          <div className="flex flex-wrap items-center gap-2">
-            <PeriodControl
-              from={period.from}
-              to={period.to}
-              lang={lang}
-              onChange={(next) => setPeriod({ from: next.from, to: next.to })}
-            />
-            {hasPeriodFilter && (
-              <span className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/5 px-2.5 text-[11px] font-bold text-primary">
-                <span className="font-mono">
-                  {toSystemDigits(period.from || "...")} — {toSystemDigits(period.to || "...")}
-                </span>
-                <span className="text-muted-foreground">·</span>
-                <span className="font-mono">
-                  {isAr
-                    ? `${num(scopedAlerts.length)} من ${num(alerts.length)}`
-                    : `${num(scopedAlerts.length)} of ${num(alerts.length)}`}
-                </span>
-              </span>
-            )}
-            <Select
-              value={limitFilter}
-              onValueChange={(v) => setLimitFilter(v as AlertLimitFilter)}
-            >
-              <SelectTrigger className="h-9 w-auto min-w-[160px] rounded-xl text-xs font-semibold">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {LIMIT_FILTERS.map((key) => (
-                  <SelectItem key={key} value={key} className="text-xs">
-                    {isAr ? LIMIT_FILTER_LABELS[key][0] : LIMIT_FILTER_LABELS[key][1]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border/70 bg-surface-2/50 p-1">
-              {(
-                [
-                  { key: "active", ar: "النشطة", en: "Active", count: stateCounts.active },
-                  { key: "unread", ar: "غير مقروءة", en: "Unread", count: stateCounts.unread },
-                  { key: "snoozed", ar: "المؤجّلة", en: "Snoozed", count: stateCounts.snoozed },
-                  { key: "all", ar: "الكل", en: "All", count: baseScopedAlerts.length },
-                ] as Array<{ key: AlertVisibilityView; ar: string; en: string; count: number }>
-              ).map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setVisibilityView(item.key)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                    visibilityView === item.key
-                      ? "bg-card text-foreground shadow-xs border border-border/60"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <span>{isAr ? item.ar : item.en}</span>
-                  <span className="font-mono text-[10px] opacity-80">{num(item.count)}</span>
-                </button>
-              ))}
-            </div>
-            {unreadFilteredIds.length > 0 && visibilityView !== "snoozed" && (
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-surface-2 transition"
-              >
-                <CheckCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>{isAr ? "تحديد الكل كمقروء" : "Mark all read"}</span>
-              </button>
-            )}
-            {hasExtraFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="rounded-xl px-2.5 py-1.5 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-              >
-                {isAr ? "مسح الفلاتر" : "Clear filters"}
-              </button>
-            )}
-          </div>
-
-          {/* شريط الإجراءات المجمّعة للأصناف الناقصة */}
-          {(visibleSelectableProductIds.length > 0 || selectedProductIds.length > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card px-3.5 py-2.5 shadow-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                {visibleSelectableProductIds.length > 0 && (
+              {visibleSelectableProductIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/40 px-2.5 py-2">
                   <button
                     type="button"
                     onClick={toggleSelectAllVisible}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-2 transition"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-foreground transition hover:bg-card"
                   >
                     {allVisibleSelected ? (
-                      <CheckSquare className="size-3.5 text-primary" />
+                      <CheckSquare className="size-4 text-primary" />
                     ) : (
-                      <Square className="size-3.5 text-muted-foreground" />
+                      <Square className="size-4" />
                     )}
-                    <span>
-                      {allVisibleSelected
-                        ? isAr
-                          ? "إلغاء تحديد المعروض"
-                          : "Unselect visible"
-                        : isAr
-                          ? `تحديد نواقص المخزون (${num(visibleSelectableProductIds.length)})`
-                          : `Select low-stock items (${num(visibleSelectableProductIds.length)})`}
-                    </span>
-                  </button>
-                )}
-                {selectedProductIds.length > 0 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">
                     {isAr
-                      ? `محدد: ${num(selectedProductIds.length)} صنف`
-                      : `Selected: ${num(selectedProductIds.length)} item(s)`}
-                  </span>
-                )}
-              </div>
-
-              {selectedProductIds.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProductIds([])}
-                    className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
-                  >
-                    <X className="size-3.5" />
-                    <span>{isAr ? "إلغاء" : "Clear"}</span>
+                      ? `تحديد نواقص العرض (${num(visibleSelectableProductIds.length)})`
+                      : `Select visible shortages (${num(visibleSelectableProductIds.length)})`}
                   </button>
-                  <Link
-                    to="/purchase-invoice"
-                    search={{ productIds: serializeProductIdsParam(selectedProductIds) }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:bg-primary/90 transition"
-                  >
-                    <ShoppingCart className="size-3.5" />
-                    <span>
-                      {isAr
-                        ? `إنشاء فاتورة شراء مجمّعة (${num(selectedProductIds.length)})`
-                        : `Create batch purchase (${num(selectedProductIds.length)})`}
-                    </span>
-                  </Link>
+                  {selectedProductIds.length > 0 && (
+                    <div className="ms-auto flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProductIds([])}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted-foreground transition hover:bg-card hover:text-foreground"
+                      >
+                        <X className="size-3.5" />
+                        {isAr ? "إلغاء" : "Clear"}
+                      </button>
+                      <Link
+                        to="/purchase-invoice"
+                        search={{ productIds: serializeProductIdsParam(selectedProductIds) }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90"
+                      >
+                        <ShoppingCart className="size-3.5" />
+                        {isAr
+                          ? `فاتورة شراء مجمّعة (${num(selectedProductIds.length)})`
+                          : `Batch purchase (${num(selectedProductIds.length)})`}
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
 
-          {/* Notifications List Container */}
-          <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
-            {isLoading ? (
-              <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3">
-                <RefreshCw className="size-6 animate-spin text-primary" />
-                <span className="text-xs font-medium">
-                  {isAr ? "جاري فحص مؤشرات النظام والتنبيهات..." : "Checking system alerts..."}
-                </span>
-              </div>
+            {feed.isInitialLoading ? (
+              <FeedSkeleton />
             ) : filteredAlerts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
-                <div
-                  className={`grid size-14 place-items-center rounded-2xl mb-3 shadow-inner ${
-                    hasExtraFilters
-                      ? "bg-muted/60 text-muted-foreground"
-                      : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  }`}
-                >
-                  {hasExtraFilters ? (
-                    <Filter className="size-6" />
-                  ) : (
-                    <CheckCircle2 className="size-7" />
+              <EmptyFeed
+                isAr={isAr}
+                channel={channel}
+                filtered={
+                  activeFilterCount > 0 ||
+                  Boolean(searchQuery.trim()) ||
+                  visibilityView !== "active"
+                }
+                onReset={() => {
+                  setFilters({});
+                  setSearchQuery("");
+                  setVisibilityView("active");
+                }}
+              />
+            ) : (
+              <div>
+                {sections.map((section) => (
+                  <div key={section.key}>
+                    {section.label ? (
+                      <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border/40 bg-muted/70 px-4 py-1.5 text-[11.5px] font-bold text-foreground backdrop-blur">
+                        {section.dot ? (
+                          <span className={cn("size-2 rounded-full", section.dot)} />
+                        ) : null}
+                        <span className="flex-1">{section.label}</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {toSystemDigits(num(section.items.length))}
+                        </span>
+                      </div>
+                    ) : null}
+                    <ul className="divide-y divide-border/40">
+                      {section.items.map((alert) => {
+                        const until = getAlertSnoozeUntil(alertState, alert.id, nowMs);
+                        const selectable = isSelectableStockAlert(alert);
+                        return (
+                          <AlertRow
+                            key={alert.id}
+                            alert={alert}
+                            isAr={isAr}
+                            read={isAlertRead(alertState, alert.id)}
+                            snoozedUntilLabel={until ? formatSnoozeUntil(until, isAr) : null}
+                            selected={selectedId === alert.id}
+                            selectable={selectable}
+                            checked={selectable && selectedSet.has(alert.productId as string)}
+                            onSelect={handleSelect}
+                            onToggleCheck={toggleProductSelection}
+                            onToggleRead={handleToggleRead}
+                            onSnooze={handleSnooze}
+                            onUnsnooze={handleUnsnooze}
+                            onWhatsApp={handleWhatsAppReminder}
+                          />
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+                <div className="flex flex-col items-center gap-1.5 border-t border-border/50 px-4 py-3 text-[11.5px] text-muted-foreground">
+                  <span className="tabular-nums">
+                    {isAr
+                      ? `عرض ${num(pageAlerts.length)} من ${num(filteredAlerts.length)}`
+                      : `Showing ${num(pageAlerts.length)} of ${num(filteredAlerts.length)}`}
+                  </span>
+                  {pageAlerts.length < filteredAlerts.length && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 rounded-full px-4 text-xs"
+                      onClick={() => setVisibleCount((n) => n + PAGE_SIZE * 2)}
+                    >
+                      {isAr ? "عرض المزيد" : "Show more"}
+                    </Button>
                   )}
                 </div>
-                <h3 className="text-base font-bold text-foreground">
-                  {hasExtraFilters
-                    ? isAr
-                      ? "لا توجد تنبيهات مطابقة للفترة أو الفلتر"
-                      : "No alerts match the selected period or filter"
-                    : isAr
-                      ? "لا توجد تنبيهات في هذا القسم"
-                      : "All clear in this section"}
-                </h3>
-                <p className="mt-1 text-xs text-muted-foreground max-w-sm">
-                  {hasExtraFilters
-                    ? hasPeriodFilter
-                      ? isAr
-                        ? `لا توجد تنبيهات بآخر حركة ضمن الفترة (${toSystemDigits(period.from || "...")} — ${toSystemDigits(period.to || "...")}).`
-                        : `No alerts have activity within (${period.from || "..."} — ${period.to || "..."}).`
-                      : visibilityView === "snoozed"
-                        ? isAr
-                          ? "لا توجد تنبيهات مؤجّلة حاليًا."
-                          : "No alerts are currently snoozed."
-                        : visibilityView === "unread"
-                          ? isAr
-                            ? "رائع! تمت مراجعة جميع التنبيهات الحالية."
-                            : "All current alerts have been reviewed."
-                          : isAr
-                            ? "جرّب تعديل عوامل التصفية أو مسح البحث لعرض جميع التنبيهات."
-                            : "Try adjusting the filters or clearing search to view all alerts."
-                    : isAr
-                      ? "كافة مؤشرات المخزون والذمم والنسخ الاحتياطي ضمن الحدود المستقرة."
-                      : "All indicators are operating within normal limits."}
-                </p>
-                {hasExtraFilters && (
-                  <button
-                    type="button"
-                    onClick={resetFilters}
-                    className="mt-3 rounded-xl border border-border/80 bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-2 transition"
-                  >
-                    {isAr ? "مسح الفلاتر" : "Clear filters"}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="divide-y divide-border/60">
-                {filteredAlerts.map((alert) => {
-                  const isDanger = alert.severity === "danger";
-                  const isWarn = alert.severity === "warn";
-                  const isBackup = alert.kind === "backup_due";
-                  const isRead = isAlertRead(alertState, alert.id);
-                  const snoozeUntil = getAlertSnoozeUntil(alertState, alert.id, nowMs);
-                  const isSnoozed = snoozeUntil !== null;
-
-                  return (
-                    <div
-                      key={alert.id}
-                      className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 transition-all duration-150 ${
-                        isBackup
-                          ? "bg-amber-500/5 hover:bg-amber-500/10 border-s-4 border-s-amber-500"
-                          : isRead
-                            ? "bg-muted/20 hover:bg-surface-2/50 opacity-80"
-                            : "hover:bg-surface-2/50"
-                      }`}
-                    >
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        {/* Batch checkbox for stock alerts */}
-                        {isSelectableStockAlert(alert) && alert.productId && (
-                          <button
-                            type="button"
-                            onClick={() => toggleProductSelection(alert.productId!)}
-                            aria-label={isAr ? "تحديد الصنف للشراء المجمّع" : "Select for batch purchase"}
-                            className="mt-2.5 shrink-0 text-muted-foreground hover:text-primary transition"
-                          >
-                            {selectedProductIds.includes(alert.productId) ? (
-                              <CheckSquare className="size-4 text-primary" />
-                            ) : (
-                              <Square className="size-4" />
-                            )}
-                          </button>
-                        )}
-                        {/* Severity Icon */}
-                        <div
-                          className={`grid size-10 shrink-0 place-items-center rounded-2xl shadow-xs transition-transform duration-200 group-hover:scale-105 ${
-                            isBackup
-                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30"
-                              : isDanger
-                                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                                : isWarn
-                                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                                  : "bg-primary/10 text-primary border border-primary/20"
-                          }`}
-                        >
-                          {isBackup ? (
-                            <HardDriveDownload className="size-5" />
-                          ) : alert.kind === "negative" ? (
-                            <TrendingDown className="size-5" />
-                          ) : alert.kind === "out" ? (
-                            <PackageX className="size-5" />
-                          ) : alert.kind === "low" ? (
-                            <AlertTriangle className="size-5" />
-                          ) : alert.kind === "expiry" ? (
-                            <Hourglass className="size-5" />
-                          ) : alert.kind === "stagnant" ? (
-                            <Archive className="size-5" />
-                          ) : alert.kind === "cash_variance" || alert.kind === "cash_low" ? (
-                            <Wallet className="size-5" />
-                          ) : alert.kind === "invoice_audit" ? (
-                            <FileWarning className="size-5" />
-                          ) : alert.kind === "debt_c" ? (
-                            <Users className="size-5" />
-                          ) : (
-                            <Truck className="size-5" />
-                          )}
-                        </div>
-
-                        {/* Alert Text Details */}
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs sm:text-sm font-bold text-foreground truncate">
-                              {alert.title}
-                            </span>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[9px] sm:text-[10px] font-bold ${
-                                isBackup
-                                  ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
-                                  : isDanger
-                                    ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                                    : isWarn
-                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                      : "bg-primary/15 text-primary"
-                              }`}
-                            >
-                              {isBackup
-                                ? isAr
-                                  ? "النسخ الاحتياطي"
-                                  : "Backups"
-                                : alert.kind === "negative"
-                                  ? isAr
-                                    ? "رصيد سالب"
-                                    : "Negative stock"
-                                  : alert.kind === "out"
-                                    ? isAr
-                                      ? "نفاد مخزون"
-                                      : "Out of stock"
-                                    : alert.kind === "low"
-                                      ? isAr
-                                        ? "حد أمان"
-                                        : "Low stock"
-                                      : alert.kind === "expiry"
-                                        ? isAr
-                                          ? "صلاحية دفعة"
-                                          : "Batch expiry"
-                                        : alert.kind === "stagnant"
-                                          ? isAr
-                                            ? "صنف راكد"
-                                            : "Stagnant"
-                                          : alert.kind === "cash_variance"
-                                            ? isAr
-                                              ? "فرق صندوق"
-                                              : "Cash variance"
-                                            : alert.kind === "cash_low"
-                                              ? isAr
-                                                ? "رصيد صندوق"
-                                                : "Cashbox balance"
-                                              : alert.kind === "invoice_audit"
-                                                ? isAr
-                                                  ? "تدقيق فواتير"
-                                                  : "Invoice audit"
-                                                : alert.kind === "debt_c"
-                                                  ? isAr
-                                                    ? "ذمم عملاء"
-                                                    : "Customer Debt"
-                                                  : isAr
-                                                    ? "ذمم موردين"
-                                                    : "Supplier Payable"}
-                            </span>
-                          </div>
-                          <p className="text-xs text-muted-foreground leading-relaxed">
-                            {alert.sub}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {alert.date && (
-                              <span className="text-[10px] text-muted-foreground/80">
-                                {isAr ? "آخر حركة: " : "Last activity: "}
-                                {toSystemDigits(alert.date)}
-                              </span>
-                            )}
-                            {isRead && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                <Check className="size-2.5" />
-                                {isAr ? "تمت المراجعة" : "Reviewed"}
-                              </span>
-                            )}
-                            {isSnoozed && snoozeUntil && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-                                <Clock className="size-2.5" />
-                                {isAr
-                                  ? `مؤجّل حتى ${toSystemDigits(formatSnoozeUntil(snoozeUntil, true))}`
-                                  : `Snoozed until ${formatSnoozeUntil(snoozeUntil, false)}`}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Right side: Amount Meta, State Controls & Action Button */}
-                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
-                        {alert.meta && (
-                          <span className="font-mono font-bold text-xs sm:text-sm text-foreground bg-surface-2 px-2.5 py-1 rounded-xl border border-border/70">
-                            {alert.meta}
-                          </span>
-                        )}
-
-                        {alert.kind === "debt_c" && (
-                          <button
-                            type="button"
-                            onClick={() => handleWhatsAppReminder(alert)}
-                            disabled={!buildWhatsAppLink(alert.customerPhone, "hi")}
-                            title={
-                              buildWhatsAppLink(alert.customerPhone, "hi")
-                                ? isAr
-                                  ? "إرسال تذكير واتساب مباشر"
-                                  : "Send direct WhatsApp reminder"
-                                : isAr
-                                  ? "لا يوجد رقم واتساب صالح"
-                                  : "No valid WhatsApp number"
-                            }
-                            aria-label={isAr ? "إرسال تذكير واتساب" : "Send WhatsApp reminder"}
-                            className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition ${
-                              buildWhatsAppLink(alert.customerPhone, "hi")
-                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
-                                : "border-border/50 bg-muted/40 text-muted-foreground/60 cursor-not-allowed"
-                            }`}
-                          >
-                            <WhatsAppIcon className="size-3.5" />
-                            <span className="hidden md:inline">
-                              {isAr ? "واتساب" : "WhatsApp"}
-                            </span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => handleToggleRead(alert.id)}
-                          title={
-                            isRead
-                              ? isAr
-                                ? "إلغاء التحديد كمقروء"
-                                : "Mark as unread"
-                              : isAr
-                                ? "تحديد كمقروء"
-                                : "Mark as read"
-                          }
-                          aria-label={
-                            isRead
-                              ? isAr
-                                ? "إلغاء التحديد كمقروء"
-                                : "Mark as unread"
-                              : isAr
-                                ? "تحديد كمقروء"
-                                : "Mark as read"
-                          }
-                          className={`inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold transition ${
-                            isRead
-                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20"
-                              : "border-border/80 bg-surface text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                          }`}
-                        >
-                          <Check className="size-3.5" />
-                          <span className="hidden md:inline">
-                            {isRead ? (isAr ? "مقروء" : "Read") : isAr ? "مراجعة" : "Review"}
-                          </span>
-                        </button>
-
-                        {isSnoozed ? (
-                          <button
-                            type="button"
-                            onClick={() => handleUnsnooze(alert.id)}
-                            title={isAr ? "إلغاء التأجيل" : "Unsnooze"}
-                            aria-label={isAr ? "إلغاء التأجيل" : "Unsnooze"}
-                            className="inline-flex h-8 items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition"
-                          >
-                            <RotateCcw className="size-3.5" />
-                            <span className="hidden md:inline">
-                              {isAr ? "إظهار" : "Unsnooze"}
-                            </span>
-                          </button>
-                        ) : (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                title={isAr ? "تأجيل التنبيه" : "Snooze alert"}
-                                aria-label={isAr ? "تأجيل التنبيه" : "Snooze alert"}
-                                className="inline-flex h-8 items-center gap-1 rounded-xl border border-border/80 bg-surface px-2.5 text-[11px] font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
-                              >
-                                <BellOff className="size-3.5" />
-                                <span className="hidden md:inline">
-                                  {isAr ? "تأجيل" : "Snooze"}
-                                </span>
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="min-w-[150px]">
-                              {SNOOZE_OPTIONS.map((opt) => (
-                                <DropdownMenuItem
-                                  key={opt.preset}
-                                  onSelect={() =>
-                                    handleSnooze(alert.id, opt.preset, isAr ? opt.ar : opt.en)
-                                  }
-                                  className="text-xs gap-2"
-                                >
-                                  <Clock className="size-3.5 text-muted-foreground" />
-                                  <span>{isAr ? opt.ar : opt.en}</span>
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-
-                        {isBackup ? (
-                          <Link
-                            to="/settings"
-                            search={{ section: "backup" }}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 text-xs font-bold transition-all shadow-md active:scale-95"
-                          >
-                            <span>{alert.actionLabel}</span>
-                            <ArrowUpRight className="size-3.5" />
-                          </Link>
-                        ) : (
-                          <Link
-                            to={alert.actionUrl}
-                            search={alert.actionSearch}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all active:scale-95 shadow-xs"
-                          >
-                            <span>{alert.actionLabel}</span>
-                            <ArrowUpRight className="size-3.5" />
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             )}
-          </div>
-        </>
+          </section>
+        )}
+
+        {!isDue && isWide && (
+          <AlertInspector
+            {...inspectorProps}
+            alert={selectedAlert}
+            className="xl:sticky xl:top-3"
+          />
+        )}
+      </div>
+
+      {!isDue && !isWide && (
+        <VortexDrawerDialog
+          open={Boolean(selectedAlert)}
+          onOpenChange={(open) => !open && setSelectedId(null)}
+          title={isAr ? "تفاصيل التنبيه" : "Alert details"}
+          size="md"
+          bodyClassName="p-0"
+        >
+          {selectedAlert ? <Detail {...inspectorProps} alert={selectedAlert} /> : null}
+        </VortexDrawerDialog>
+      )}
+
+      <RecordsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        definitions={filterDefinitions}
+        values={filters}
+        onSubmit={(next) => {
+          setFilters(next);
+          setFiltersOpen(false);
+        }}
+      />
+      <RecordsSortPanel
+        open={sortOpen}
+        onClose={() => setSortOpen(false)}
+        options={ALERT_SORT_KEYS.filter((k) => k !== "severity_desc").map((k) => ({
+          value: k,
+          label: isAr ? SORT_LABELS[k][0] : SORT_LABELS[k][1],
+        }))}
+        value={sortKey === "severity_desc" ? "" : sortKey}
+        onSubmit={(v) => {
+          setSortKey((v || "severity_desc") as AlertSortKey);
+          setSortOpen(false);
+        }}
+      />
+    </div>
+  );
+}
+
+function FeedSkeleton() {
+  return (
+    <ul className="divide-y divide-border/40" aria-busy>
+      {Array.from({ length: 7 }).map((_, i) => (
+        <li key={i} className="flex items-start gap-3 px-4 py-3.5">
+          <span className="size-10 shrink-0 animate-pulse rounded-2xl bg-muted" />
+          <span className="flex-1 space-y-2">
+            <span className="block h-3.5 w-2/5 animate-pulse rounded bg-muted" />
+            <span className="block h-3 w-4/5 animate-pulse rounded bg-muted/70" />
+            <span className="block h-3 w-1/4 animate-pulse rounded bg-muted/60" />
+          </span>
+          <span className="h-5 w-14 animate-pulse rounded-lg bg-muted" />
+        </li>
+      ))}
+      <li className="flex items-center justify-center gap-2 py-3 text-[11px] text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" />
+      </li>
+    </ul>
+  );
+}
+
+function EmptyFeed({
+  isAr,
+  channel,
+  filtered,
+  onReset,
+}: {
+  isAr: boolean;
+  channel: NotificationChannel;
+  filtered: boolean;
+  onReset: () => void;
+}) {
+  const meta = CHANNEL_META[channel];
+  return (
+    <div className="flex flex-col items-center px-6 py-14 text-center">
+      <span className="relative grid size-16 place-items-center rounded-3xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+        <Sparkles className="size-7" />
+        <span className="absolute inset-0 animate-ping rounded-3xl bg-emerald-500/10 [animation-duration:2.5s]" />
+      </span>
+      <h3 className="mt-4 text-sm font-bold text-foreground">
+        {filtered
+          ? isAr
+            ? "لا توجد نتائج مطابقة"
+            : "No matching alerts"
+          : isAr
+            ? `لا توجد تنبيهات في «${meta.ar}»`
+            : `Nothing in “${meta.en}”`}
+      </h3>
+      <p className="mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
+        {filtered
+          ? isAr
+            ? "جرّب تعديل البحث أو الفلاتر."
+            : "Try adjusting the search or filters."
+          : isAr
+            ? "كل شيء تحت السيطرة في هذه القناة."
+            : "Everything in this channel is under control."}
+      </p>
+      {filtered && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="mt-3 h-8 rounded-full text-xs"
+          onClick={onReset}
+        >
+          {isAr ? "مسح الفلاتر" : "Clear filters"}
+        </Button>
       )}
     </div>
   );

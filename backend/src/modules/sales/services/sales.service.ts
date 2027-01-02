@@ -15,7 +15,12 @@ import { inventoryAccountCodeForClass } from "../../stock/domain/inventory-accou
 import { AccountingService } from "../../accounting/services/accounting.service";
 import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { CacheService } from "../../../core/cache/cache.service";
-import { SalesRepository, round2 } from "../infrastructure/sales.repository";
+import {
+  SalesRepository,
+  revenueAccountCodeFromClassification,
+  round2,
+} from "../infrastructure/sales.repository";
+import { CurrencyPrecision, roundMoney } from "../../../common/money";
 import {
   assertReturnDateNotBeforeInvoice,
   computeReturnSettlement,
@@ -59,6 +64,34 @@ export function assertSalePricesPositive(
       throw new ValidationError(`لا يمكن البيع بسعر صفر — أدخل سعر بيع أكبر من صفر للبند ${label}`);
     }
   });
+}
+
+function ensureLineOriginalAmounts<
+  T extends {
+    debit?: number;
+    credit?: number;
+    currency_code?: string | null;
+    exchange_rate?: number | null;
+    original_debit?: number | null;
+    original_credit?: number | null;
+  },
+>(line: T, baseCode: string): T {
+  const ccy = (line.currency_code ?? baseCode).trim().toUpperCase();
+  const rawRate = Number(line.exchange_rate ?? 1);
+  if (ccy === baseCode) {
+    return { ...line, currency_code: baseCode, exchange_rate: 1 };
+  }
+  const out: T = { ...line, currency_code: ccy, exchange_rate: rawRate };
+  if (!(rawRate > 0) || Math.abs(rawRate - 1) <= 1e-9) {
+    return out;
+  }
+  if ((out.debit ?? 0) > 0 && out.original_debit == null) {
+    out.original_debit = round2(Number(out.debit) / rawRate);
+  }
+  if ((out.credit ?? 0) > 0 && out.original_credit == null) {
+    out.original_credit = round2(Number(out.credit) / rawRate);
+  }
+  return out;
 }
 
 @Injectable()
@@ -206,6 +239,13 @@ export class SalesService {
         : { currencyCode: baseCurrency, exchangeRate: 1, baseCurrencyCode: baseCurrency };
       const fxRate = effective.exchangeRate;
 
+      // M-8: تقريب حسب منازل عملة المستند والأساسية (عملة 3 منازل مثل KWD تُحفظ بدقة).
+      const precision = new CurrencyPrecision(tx as any);
+      const baseDecimals = await precision.decimals(baseCurrency);
+      const docDecimals = await precision.decimals(effective.currencyCode);
+      const rBase = (v: number) => roundMoney(v, baseDecimals);
+      const rDoc = (v: number) => roundMoney(v, docDecimals);
+
       // حساب الإجماليات (بعد التحويل إلى العملة الأساسية)
       let subtotal = 0;
       let totalTax = 0;
@@ -213,10 +253,10 @@ export class SalesService {
       await this.assertProductCostsPositive(tx, input.items);
       const baseLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
-        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
-        const originalLineSubtotal = round2(item.quantity * originalUnitPrice);
-        const lineSubtotal = round2(item.quantity * baseUnitPrice);
-        subtotal = round2(subtotal + lineSubtotal);
+        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : rBase(originalUnitPrice * fxRate);
+        const originalLineSubtotal = rDoc(item.quantity * originalUnitPrice);
+        const lineSubtotal = rBase(item.quantity * baseUnitPrice);
+        subtotal = rBase(subtotal + lineSubtotal);
         return {
           item,
           originalUnitPrice,
@@ -228,8 +268,8 @@ export class SalesService {
 
       // الخصم يُرسل بعملة الفاتورة (عملة المستند)؛ الخادم يحوّله للأساسي بسعر الفاتورة المجمّد.
       // إذا كانت الفاتورة بالأساسية فإن السعر = 1 فلا تغيير على السلوك القديم.
-      const discountOriginal = round2(input.discount ?? 0);
-      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
+      const discountOriginal = rDoc(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : rBase(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -241,6 +281,7 @@ export class SalesService {
           taxRate: l.item.taxRate ?? 0,
         })),
         discount,
+        baseDecimals,
       );
       totalTax = taxed.totalTax;
 
@@ -257,9 +298,11 @@ export class SalesService {
         };
       });
 
-      const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
-      const remainingBeforeCredit = round2(total - cashPaid);
+      const total = rBase(Math.max(0, subtotal + totalTax - discount));
+      const cashPaid = rBase(
+        Math.min(total, Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total))),
+      );
+      const remainingBeforeCredit = rBase(total - cashPaid);
       if (walkInName) {
         assertWalkInFullyPaid("customers", {
           remaining: remainingBeforeCredit,
@@ -284,10 +327,43 @@ export class SalesService {
       if (partitioned && "error" in partitioned) throw new BusinessRuleError(partitioned.error);
       const splitSettlement = partitioned && "value" in partitioned ? partitioned.value : null;
       const tenderSplits = splitSettlement?.tenders ?? [];
+      const directPaymentCurrency = (input.paymentCurrencyCode ?? "").trim().toUpperCase();
+      let directPaymentRate: number | undefined =
+        input.paymentExchangeRate != null && input.paymentExchangeRate > 0
+          ? input.paymentExchangeRate
+          : undefined;
+      if (
+        tenderSplits.length === 0 &&
+        cashPaid > 0 &&
+        directPaymentCurrency &&
+        !directPaymentRate
+      ) {
+        if (directPaymentCurrency === effective.currencyCode) {
+          directPaymentRate = fxRate;
+        } else if (directPaymentCurrency === effective.baseCurrencyCode) {
+          directPaymentRate = 1;
+        } else if (
+          this.currencyService &&
+          typeof this.currencyService.resolveRateInner === "function"
+        ) {
+          const resolved = await this.currencyService.resolveRateInner(
+            tx,
+            directPaymentCurrency,
+            effective.baseCurrencyCode,
+            input.saleDate ?? businessTodayKey(),
+            resolveCompanyContext(session).companyId,
+          );
+          directPaymentRate = resolved.rate;
+        } else {
+          throw new BusinessRuleError(
+            `يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency} — لا يمكن افتراض السعر 1`,
+          );
+        }
+      }
       // الدفع المباشر قد يكون بعملة أجنبية حتى مع بقاء الفاتورة بالعملة الأساسية.
       // نحوله إلى سطر دفع موثق ليستفيد منه سجل العميل والخزينة والتقارير.
       const directTenderSplits =
-        tenderSplits.length === 0 && cashPaid > 0 && input.paymentCurrencyCode
+        tenderSplits.length === 0 && cashPaid > 0 && directPaymentCurrency
           ? [
               {
                 method: input.paymentMethod,
@@ -296,11 +372,10 @@ export class SalesService {
                 cashboxId: input.cashboxId ?? null,
                 bankAccountId: input.bankAccountId ?? null,
                 reference: input.paymentReference ?? null,
-                currencyCode: input.paymentCurrencyCode,
-                exchangeRate: input.paymentExchangeRate ?? 1,
+                currencyCode: directPaymentCurrency,
+                exchangeRate: directPaymentRate ?? 1,
                 originalAmount:
-                  input.paymentOriginalAmount ??
-                  round2(cashPaid / (input.paymentExchangeRate ?? 1)),
+                  input.paymentOriginalAmount ?? round2(cashPaid / (directPaymentRate ?? 1)),
               },
             ]
           : [];
@@ -376,8 +451,8 @@ export class SalesService {
         customerId: input.customerId ?? null,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -512,7 +587,11 @@ export class SalesService {
             amount: split.amount,
             currencyCode: split.currencyCode ?? null,
             exchangeRate: split.exchangeRate ?? 1,
-            originalAmount: split.originalAmount ?? split.amount,
+            originalAmount:
+              split.originalAmount ??
+              (split.exchangeRate && split.exchangeRate > 0 && split.exchangeRate !== 1
+                ? round2(split.amount / split.exchangeRate)
+                : split.amount),
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
@@ -560,17 +639,30 @@ export class SalesService {
             debit: cashPaid,
             // M2: سطر الدفع المباشر يحمل عملة الدفع الصريحة إن وُجدت (قد تخالف
             // عملة الفاتورة)، وإلا يُوسم بعملة الفاتورة في الخطوة التالية.
-            currency_code: input.paymentCurrencyCode ?? undefined,
-            exchange_rate: input.paymentExchangeRate ?? undefined,
-            original_debit: input.paymentOriginalAmount ?? undefined,
+            currency_code: directPaymentCurrency || undefined,
+            exchange_rate: directPaymentRate ?? undefined,
+            original_debit:
+              input.paymentOriginalAmount ??
+              (directPaymentRate && directPaymentRate > 0
+                ? round2(cashPaid / directPaymentRate)
+                : undefined),
             memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
           });
         }
       }
-      if (remainingBeforeCredit > 0) {
+      if (advanceApplied > 0) {
+        journalLines.push({
+          account_code: "2121",
+          debit: advanceApplied,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
+          memo: `استخدام رصيد دائن / دفعة مقدمة عميل — فاتورة ${invoiceNumber}`,
+        });
+      }
+      if (finalRemaining > 0) {
         journalLines.push({
           account_code: "1211",
-          debit: remainingBeforeCredit,
+          debit: finalRemaining,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
           memo: `ذمم عملاء — فاتورة ${invoiceNumber}`,
         });
       }
@@ -646,15 +738,18 @@ export class SalesService {
         const baseCode = effective.baseCurrencyCode;
         const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
         const taggedLines = journalLines.map((l) => {
-          if (l.currency_code != null) return l; // سطر دفع موسوم صراحةً — يُحترم كما هو
+          if (l.currency_code != null) return ensureLineOriginalAmounts(l, baseCode); // سطر دفع موسوم صراحةً — يُحترم كما هو
           if (cogsMarkers.test(l.memo ?? "")) {
             return { ...l, currency_code: baseCode, exchange_rate: 1 };
           }
-          return {
-            ...l,
-            currency_code: effective.currencyCode,
-            exchange_rate: effective.exchangeRate,
-          };
+          return ensureLineOriginalAmounts(
+            {
+              ...l,
+              currency_code: effective.currencyCode,
+              exchange_rate: effective.exchangeRate,
+            },
+            baseCode,
+          );
         });
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة بيع ${invoiceNumber}`,
@@ -712,7 +807,7 @@ export class SalesService {
       }>(
         `SELECT customer_id::text, warehouse_id::text, status::text,
                 subtotal::text, discount::text, total::text, paid::text,
-                (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date,
+                coalesce(to_jsonb(sales_invoices) ->> 'invoice_date', (created_at AT TIME ZONE 'Asia/Aden')::date::text) AS invoice_date,
                 currency_code::text AS currency_code, exchange_rate::text AS exchange_rate
            FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
         [input.invoiceId],
@@ -766,12 +861,13 @@ export class SalesService {
           tax: string;
           product_id: string;
           item_class: string | null;
+          item_nature: string | null;
         }>(
           `SELECT sii.quantity::text, coalesce(sii.uom_conversion_factor, 1)::text AS factor,
                   coalesce(sii.base_unit_price, sii.unit_price)::text AS unit_price,
                   sii.entered_unit_price::text AS entered_unit_price,
                   coalesce(sii.tax, 0)::text AS tax,
-                  sii.product_id::text, p.item_class::text
+                  sii.product_id::text, p.item_class::text, p.item_nature::text
              FROM public.sales_invoice_items sii
              JOIN public.products p ON p.id = sii.product_id
             WHERE sii.id = $1::uuid AND sii.invoice_id = $2::uuid
@@ -805,12 +901,10 @@ export class SalesService {
             : baseQuantity * Number(origin.unit_price);
         const lineSubtotal = round2(grossLine * discountFactor);
         const lineTax = originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0;
-        const revenueCode =
-          origin.item_class === "SERVICE"
-            ? "4311"
-            : origin.item_class === "BY_PRODUCT"
-              ? "4211"
-              : "4111";
+        const revenueCode = revenueAccountCodeFromClassification(
+          origin.item_class,
+          origin.item_nature,
+        );
         const inventoryCode = inventoryAccountCodeForClass(origin.item_class);
         priced.push({
           item,
@@ -1022,6 +1116,29 @@ export class SalesService {
         }
       }
 
+      const returnBaseCode =
+        typeof this.salesRepo.getBaseCurrency === "function"
+          ? await this.salesRepo.getBaseCurrency(tx)
+          : returnExchangeRate === 1 && returnCurrencyCode
+            ? returnCurrencyCode
+            : "YER";
+      const returnStockMarkers =
+        /^(مخزون مرتجع|عكس تكلفة المبيعات|تسوية تكلفة المبيعات لمرتجع|تسوية مخزون مرتجع)/;
+      const taggedReturnLines = journalLines.map((l) => {
+        if (l.currency_code != null) return ensureLineOriginalAmounts(l, returnBaseCode);
+        if (returnStockMarkers.test(l.memo ?? "")) {
+          return { ...l, currency_code: returnBaseCode, exchange_rate: 1 };
+        }
+        return ensureLineOriginalAmounts(
+          {
+            ...l,
+            currency_code: returnCurrencyCode ?? returnBaseCode,
+            exchange_rate: returnCurrencyCode ? returnExchangeRate : 1,
+          },
+          returnBaseCode,
+        );
+      });
+
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `مرتجع مبيعات ${returnNumber}`,
         entryDate: input.returnDate ?? null,
@@ -1030,7 +1147,7 @@ export class SalesService {
         isSystem: true,
         currencyCode: returnCurrencyCode,
         exchangeRate: returnExchangeRate,
-        lines: journalLines,
+        lines: taggedReturnLines,
       });
 
       // 3) الفاتورة: المتبقي ينخفض بالجزء المسوّى عليها فقط، والحالة `returned`
@@ -1235,16 +1352,28 @@ export class SalesService {
       // إلى الأساسي، مطابقةً لعقد الإنشاء. القيمة الأساسية القديمة للفواتير الحالية لا تُعاد صياغتها.
       const editRateRaw = Number(header.exchange_rate ?? 1);
       const fxRate = editRateRaw > 0 ? editRateRaw : 1;
+      // M-8: تقريب حسسب منازل عملة المستند والأساسية (عملة 3 منازل مثل KWD تُحفظ بدقة).
+      const editBaseCodeForPrecision =
+        header.base_currency_code?.trim().toUpperCase() ||
+        (typeof this.salesRepo.getBaseCurrency === "function"
+          ? await this.salesRepo.getBaseCurrency(tx)
+          : (header.currency_code ?? "YER"));
+      const precision = new CurrencyPrecision(tx as any);
+      const baseDecimals = await precision.decimals(editBaseCodeForPrecision);
+      const docDecimals = await precision.decimals(
+        header.currency_code ?? editBaseCodeForPrecision,
+      );
+      const rBase = (v: number) => roundMoney(v, baseDecimals);
+      const rDoc = (v: number) => roundMoney(v, docDecimals);
       let subtotal = 0;
       let totalTax = 0;
       assertSalePricesPositive(input.items);
       await this.assertProductCostsPositive(tx, input.items);
       const baseUpdateLines = input.items.map((item) => {
         const originalUnitPrice = item.unitPrice;
-        const baseUnitPrice =
-          fxRate === 1 ? originalUnitPrice : round2(originalUnitPrice * fxRate);
-        const lineSubtotal = round2(item.quantity * baseUnitPrice);
-        subtotal = round2(subtotal + lineSubtotal);
+        const baseUnitPrice = fxRate === 1 ? originalUnitPrice : rBase(originalUnitPrice * fxRate);
+        const lineSubtotal = rBase(item.quantity * baseUnitPrice);
+        subtotal = rBase(subtotal + lineSubtotal);
         return {
           item,
           originalUnitPrice,
@@ -1253,8 +1382,8 @@ export class SalesService {
         };
       });
 
-      const discountOriginal = round2(input.discount ?? 0);
-      const discount = fxRate === 1 ? discountOriginal : round2(discountOriginal * fxRate);
+      const discountOriginal = rDoc(input.discount ?? 0);
+      const discount = fxRate === 1 ? discountOriginal : rBase(discountOriginal * fxRate);
       if (discount > subtotal) {
         throw new ValidationError("لا يمكن أن يتجاوز الخصم إجمالي قيمة البنود قبل الضريبة");
       }
@@ -1266,6 +1395,7 @@ export class SalesService {
           taxRate: l.item.taxRate ?? 0,
         })),
         discount,
+        baseDecimals,
       );
       totalTax = taxed.totalTax;
 
@@ -1281,9 +1411,11 @@ export class SalesService {
         };
       });
 
-      const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
-      const remainingBeforeCredit = round2(total - cashPaid);
+      const total = rBase(Math.max(0, subtotal + totalTax - discount));
+      const cashPaid = rBase(
+        Math.min(total, Math.max(0, input.paid ?? (input.paymentMethod === "credit" ? 0 : total))),
+      );
+      const remainingBeforeCredit = rBase(total - cashPaid);
       if (walkInName) {
         assertWalkInFullyPaid("customers", {
           remaining: remainingBeforeCredit,
@@ -1311,13 +1443,18 @@ export class SalesService {
         header.base_currency_code?.trim().toUpperCase() ||
         (typeof this.salesRepo.getBaseCurrency === "function"
           ? await this.salesRepo.getBaseCurrency(tx)
-          : header.currency_code ?? null);
+          : (header.currency_code ?? null));
       const directPaymentCurrency = (input.paymentCurrencyCode ?? "").trim().toUpperCase();
       let directPaymentRate: number | undefined =
         input.paymentExchangeRate != null && input.paymentExchangeRate > 0
           ? input.paymentExchangeRate
           : undefined;
-      if (tenderSplits.length === 0 && cashPaid > 0 && directPaymentCurrency && !directPaymentRate) {
+      if (
+        tenderSplits.length === 0 &&
+        cashPaid > 0 &&
+        directPaymentCurrency &&
+        !directPaymentRate
+      ) {
         if (directPaymentCurrency === (header.currency_code ?? "").trim().toUpperCase()) {
           directPaymentRate = fxRate;
         } else if (editBaseCurrency && directPaymentCurrency === editBaseCurrency) {
@@ -1332,9 +1469,7 @@ export class SalesService {
           );
           directPaymentRate = resolved.rate;
         } else {
-          throw new BusinessRuleError(
-            `يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency}`,
-          );
+          throw new BusinessRuleError(`يجب تحديد سعر صرف الدفعة للعملة ${directPaymentCurrency}`);
         }
       }
       const directTenderSplits =
@@ -1506,8 +1641,8 @@ export class SalesService {
         customerId: input.customerId ?? null,
         warehouseId: input.warehouseId,
         paymentMethod: input.paymentMethod,
-        cashboxId: input.cashboxId ?? null,
-        bankAccountId: input.bankAccountId ?? null,
+        cashboxId: input.paymentMethod === "split" ? null : (input.cashboxId ?? null),
+        bankAccountId: input.paymentMethod === "split" ? null : (input.bankAccountId ?? null),
         paymentMethodId: input.paymentMethodId ?? null,
         paymentReference: input.paymentReference ?? null,
         subtotal,
@@ -1560,7 +1695,7 @@ export class SalesService {
           enteredQuantity: factor !== 1 ? line.quantity : null,
           baseQuantity: factor !== 1 ? baseQuantity : null,
           uomConversionFactor: factor !== 1 ? factor : null,
-          enteredUnitPrice: factor !== 1 ? (line.originalUnitPrice ?? line.unitPrice) : null,
+          enteredUnitPrice: factor !== 1 ? line.unitPrice : null,
           uomQuantityIncrement: factor !== 1 ? increment : null,
           lineType,
           stockEffect,
@@ -1568,9 +1703,7 @@ export class SalesService {
           currencyCode: header.currency_code ?? null,
           exchangeRate: fxRate,
           originalUnitPrice: line.originalUnitPrice ?? line.unitPrice,
-          originalTotal: round2(
-            (line.originalUnitPrice ?? line.unitPrice) * line.quantity,
-          ),
+          originalTotal: round2((line.originalUnitPrice ?? line.unitPrice) * line.quantity),
         });
 
         const revenueCode = await this.salesRepo.revenueAccountCodeForProduct(
@@ -1618,10 +1751,13 @@ export class SalesService {
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
       }
 
-      if (tenderSplits.length > 0 && input.customerId) {
-        for (const split of tenderSplits) {
+      // نفس قاعدة الإنشاء: تُسجَّل كل قنوات الخزينة (مجزأة أو دفع مباشر موثق بعملته)،
+      // ولو كان العميل نقديًا عابرًا بلا حساب — وإلا اختفت أجزاء الدفع من كشف
+      // الصندوق/البنك/المحفظة ومن جلسة الكاشير بعد تعديل الفاتورة.
+      if (recordedTenderSplits.length > 0) {
+        for (const split of recordedTenderSplits) {
           await this.salesRepo.insertCustomerPaymentSplit(tx, {
-            customerId: input.customerId,
+            customerId: input.customerId ?? null,
             invoiceId,
             paymentMethod: split.method,
             paymentMethodId: split.paymentMethodId ?? null,
@@ -1630,7 +1766,11 @@ export class SalesService {
             amount: split.amount,
             currencyCode: split.currencyCode ?? null,
             exchangeRate: split.exchangeRate ?? 1,
-            originalAmount: split.originalAmount ?? split.amount,
+            originalAmount:
+              split.originalAmount ??
+              (split.exchangeRate && split.exchangeRate > 0 && split.exchangeRate !== 1
+                ? round2(split.amount / split.exchangeRate)
+                : split.amount),
             reference: split.reference ?? null,
             createdBy: session.userId,
           });
@@ -1677,10 +1817,19 @@ export class SalesService {
           });
         }
       }
-      if (remainingBeforeCredit > 0) {
+      if (advanceApplied > 0) {
+        journalLines.push({
+          account_code: "2121",
+          debit: advanceApplied,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
+          memo: `استخدام رصيد دائن / دفعة مقدمة عميل — فاتورة معدّلة ${header.invoice_number} (v${nextRevision})`,
+        });
+      }
+      if (finalRemaining > 0) {
         journalLines.push({
           account_code: "1211",
-          debit: remainingBeforeCredit,
+          debit: finalRemaining,
+          ...(input.customerId ? { partner_type: "customer", partner_id: input.customerId } : {}),
           memo: `ذمم عملاء — فاتورة معدّلة ${header.invoice_number} (v${nextRevision})`,
         });
       }
@@ -1746,15 +1895,18 @@ export class SalesService {
         }
         const cogsMarkers = /^(تكلفة بضاعة مباعة|صرف مخزون بضاعة مباعة)/;
         const taggedLines = journalLines.map((l) => {
-          if (l.currency_code != null) return l;
+          if (l.currency_code != null) return ensureLineOriginalAmounts(l, baseCode);
           if (cogsMarkers.test(l.memo ?? "")) {
             return { ...l, currency_code: baseCode, exchange_rate: 1 };
           }
-          return {
-            ...l,
-            currency_code: header.currency_code ?? baseCode,
-            exchange_rate: fxRate,
-          };
+          return ensureLineOriginalAmounts(
+            {
+              ...l,
+              currency_code: header.currency_code ?? baseCode,
+              exchange_rate: fxRate,
+            },
+            baseCode,
+          );
         });
         const je = await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة بيع معدّلة ${header.invoice_number} (v${nextRevision})`,
