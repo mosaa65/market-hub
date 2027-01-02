@@ -32,10 +32,10 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { SettingsPanel, SettingsReadOnlyNote } from "../settings-blocks";
+import { ACCEPTED_LOGO_TYPES, uploadCompanyLogo } from "@/lib/printing/company-logo-upload";
 
 interface CompanySectionProps {
   form: Record<string, unknown>;
@@ -56,7 +56,6 @@ type FieldKey =
   | "address";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const ACCEPTED_LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 /**
  * Company profile — the identity printed on every invoice, voucher and report.
@@ -122,35 +121,6 @@ export function CompanySection({ form, setForm, canEdit, lang }: CompanySectionP
     (el as HTMLInputElement | null)?.focus({ preventScroll: true });
   };
 
-  const fileToCompactLogoDataUrl = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("Failed to read image file"));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error("Invalid image file"));
-        img.onload = () => {
-          const maxDim = 360;
-          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-          const width = Math.max(1, Math.round((img.width || 1) * scale));
-          const height = Math.max(1, Math.round((img.height || 1) * scale));
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            resolve(String(reader.result));
-            return;
-          }
-          ctx.drawImage(img, 0, 0, width, height);
-          const mime = file.type === "image/png" ? "image/png" : "image/webp";
-          resolve(canvas.toDataURL(mime, 0.9));
-        };
-        img.src = String(reader.result);
-      };
-      reader.readAsDataURL(file);
-    });
-
   const uploadLogo = async (file?: File) => {
     if (!file || !canEdit) return;
     if (!ACCEPTED_LOGO_TYPES.includes(file.type)) {
@@ -163,25 +133,10 @@ export function CompanySection({ form, setForm, canEdit, lang }: CompanySectionP
     }
 
     setIsUploadingLogo(true);
-    const extension =
-      file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-    const path = `company/logo-${Date.now()}.${extension}`;
     try {
-      let nextLogoUrl: string | null = null;
-      const { error } = await supabase.storage.from("company-logos").upload(path, file, {
-        contentType: file.type,
-        cacheControl: "31536000",
-        upsert: false,
-      });
-
-      if (!error) {
-        const { data } = supabase.storage.from("company-logos").getPublicUrl(path);
-        nextLogoUrl = data.publicUrl;
-      } else {
-        // Fallback to a compact embedded data URL if the bucket is unavailable.
-        nextLogoUrl = await fileToCompactLogoDataUrl(file);
-      }
-
+      const result = await uploadCompanyLogo(file);
+      if (!result.ok) return;
+      const nextLogoUrl = result.url;
       setField("logo_url", nextLogoUrl);
       toast.success(
         isAr ? "تم رفع الشعار. احفظ التغييرات لتطبيقه." : "Logo uploaded. Save to apply it.",
